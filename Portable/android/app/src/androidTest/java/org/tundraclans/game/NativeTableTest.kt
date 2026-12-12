@@ -7,12 +7,15 @@ import android.graphics.Bitmap
 import android.os.Process
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.webkit.WebView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -27,13 +30,46 @@ class NativeTableTest {
         view is WebView ||
             view is ViewGroup && (0 until view.childCount).any { hasWebView(view.getChildAt(it)) }
 
-    private fun screenshot(name: String) {
-        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-        requireNotNull(bitmap)
-        File(ui.activity.filesDir, name).outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+    private fun awaitDrawnFrames() {
+        val view = ui.activity.window.decorView
+        val frames = CountDownLatch(2)
+        val listener = ViewTreeObserver.OnDrawListener {
+            frames.countDown()
+            if (frames.count > 0) view.postInvalidateOnAnimation()
         }
-        bitmap.recycle()
+        ui.runOnUiThread {
+            view.viewTreeObserver.addOnDrawListener(listener)
+            view.postInvalidateOnAnimation()
+        }
+        try {
+            assertTrue("Game window did not draw two frames", frames.await(15, TimeUnit.SECONDS))
+        } finally {
+            ui.runOnUiThread { view.viewTreeObserver.removeOnDrawListener(listener) }
+        }
+    }
+
+    private fun screenshot(name: String) {
+        ui.waitForIdle()
+        val screen = InstrumentationRegistry.getInstrumentation().uiAutomation
+        repeat(3) {
+            awaitDrawnFrames()
+            val bitmap = screen.takeScreenshot() ?: return@repeat
+            try {
+                assertTrue("Empty display capture", bitmap.width > 0 && bitmap.height > 0)
+                File(ui.activity.filesDir, name).outputStream().use { output ->
+                    assertTrue(
+                        "Could not encode the display capture",
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output),
+                    )
+                }
+            } finally {
+                bitmap.recycle()
+            }
+            return
+        }
+        fail(
+            "Android returned no display capture for " + name + " after three drawn-frame attempts"
+        )
     }
 
     // The smoke flavor has no network permission. These actions must execute

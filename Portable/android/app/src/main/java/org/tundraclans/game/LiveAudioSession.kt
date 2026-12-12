@@ -42,6 +42,21 @@ internal enum class AudioState {
 
 internal data class VoicePeer(val id: String, val name: String, val volume: Float)
 
+internal fun nativeVoiceAudioOptions() =
+    AudioOptions(
+        // Start capture during the player's microphone publication. Prewarming
+        // can race the first frame: https://github.com/livekit/libwebrtc/issues/358
+        disableAudioPrewarming = true,
+        javaAudioDeviceModuleCustomizer = { builder ->
+            // Android can resample the hardware route. Keep LiveKit's playout
+            // and acoustic processing defaults and supply its capture PCM format.
+            builder
+                .setInputSampleRate(48_000)
+                .setUseStereoInput(false)
+                .setAudioFormat(AudioFormat.ENCODING_PCM_16BIT)
+        },
+    )
+
 internal fun publisherPermissions(identities: Set<String>) = identities.map {
     // LiveKit 2.32.0 forwards both values to non-null protobuf string
     // setters. Empty is the wire default for the unused SID; identity
@@ -124,25 +139,7 @@ internal class LiveAudioSession(
                                 LiveKit.create(
                                     context.applicationContext,
                                     overrides =
-                                        LiveKitOverrides(
-                                            audioOptions =
-                                                AudioOptions(
-                                                    javaAudioDeviceModuleCustomizer = { builder ->
-                                                        // The input presented to WebRTC is a single
-                                                        // 10 ms PCM
-                                                        // frame at a declared rate. Android can
-                                                        // resample the
-                                                        // hardware route; keep LiveKit's output and
-                                                        // routing.
-                                                        builder
-                                                            .setInputSampleRate(48_000)
-                                                            .setUseStereoInput(false)
-                                                            .setAudioFormat(
-                                                                AudioFormat.ENCODING_PCM_16BIT
-                                                            )
-                                                    }
-                                                )
-                                        ),
+                                        LiveKitOverrides(audioOptions = nativeVoiceAudioOptions()),
                                 )
                         }
                         requireNotNull(constructing).also { constructing = null }

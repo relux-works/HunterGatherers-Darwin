@@ -7,6 +7,8 @@ import android.os.SystemClock
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -76,8 +78,23 @@ class NativeArchiveFaultTest {
                 archivePid.get() > 0,
             )
             ui.waitUntil(45_000) {
-                ui.onAllNodesWithTag("archive-retry").fetchSemanticsNodes().isNotEmpty()
+                // The separate archive process can die before Android has resumed
+                // our task. During that handover there is genuinely no Compose root.
+                val resumed = ui.runOnUiThread {
+                    ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<GameActivity>()
+                        .any {
+                            val decor = it.window.decorView
+                            decor.isAttachedToWindow && decor.isShown && decor.isLaidOut
+                        }
+                }
+                resumed &&
+                    ui.onAllNodesWithTag("archive-retry")
+                        .fetchSemanticsNodes(atLeastOneRootRequired = false)
+                        .isNotEmpty()
             }
+            ui.onNodeWithTag("archive-retry").assertIsDisplayed()
             assertEquals(nativePid, Process.myPid())
             assertEquals(old, store.getString("local", null))
             ui.onNodeWithTag("close-sheet").performScrollTo().performClick()

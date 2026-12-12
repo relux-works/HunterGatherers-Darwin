@@ -12,6 +12,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class VoiceConsentTest {
+    // The configuration passed to LiveKit must keep its recorder cold until
+    // microphone publication. The device/peer test verifies actual media.
+    @Test
+    fun roomAudioOptionsDisableMicrophonePrewarming() {
+        assertTrue(nativeVoiceAudioOptions().disableAudioPrewarming)
+    }
+
     // A grant which arrives after leaving the foreground cannot bind the service
     // or revive audio. Denying microphone access must not start a media session.
     @Test

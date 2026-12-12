@@ -332,6 +332,16 @@ extension UI.GameBoard {
             }
         }
 
+        /// A Tundra table can choose new terrain without overwriting the player's memorial classic skin.
+        func prepareArtwork(for ruleset: GameRuleset) {
+            let previous = preferences.string(for: .lastArtworkRuleset).flatMap(GameRuleset.init(rawValue:)) ?? .classic
+            guard previous != ruleset else { return }
+            preferences.set(tileSkin.rawValue, for: previous == .classic ? .classicTileSkin : .tundraTileSkin)
+            let preferred = preferences.string(for: ruleset == .classic ? .classicTileSkin : .tundraTileSkin)
+            tileSkin = preferred.flatMap(TileSkin.init(rawValue:)) ?? (ruleset == .tundra ? .northern : .fallback)
+            preferences.set(ruleset.rawValue, for:.lastArtworkRuleset)
+        }
+
         // MARK: - Computed Properties
         var isSetupPhase: Bool {
             phase == .setup

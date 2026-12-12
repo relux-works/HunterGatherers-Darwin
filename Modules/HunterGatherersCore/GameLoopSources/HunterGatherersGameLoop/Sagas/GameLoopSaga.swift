@@ -26,6 +26,8 @@ public actor GameLoopSaga: Relux.Saga {
 
     private var definitions: [TileDefinition.ID: TileDefinition] = [:]
     private var deck: TileDeckSet = .init(startTileID: "", regularDeck: [], menhirDeck: [])
+    private var ruleset: GameRuleset = .classic
+    private var hasFinalized = false
     private var board: BoardSnapshot = .init()
     private var activePlayerIndex: Int = 0
     private var currentTile: TileDefinition?
@@ -160,11 +162,14 @@ public actor GameLoopSaga: Relux.Saga {
         placementMessageToken += 1
         let deduplicated = deduplicateDefinitions(setup.tileDefinitions)
         definitions = deduplicated.lookup
+        hasFinalized = false
+        ruleset = setup.ruleset
         deck = setup.decks
         totalRegularCount = deck.regularDeck.count
         totalMenhirCount = deck.menhirDeck.count
         activePlayerIndex = 0
         players = setup.players
+        for index in players.indices { players[index].winterCamp = nil }
         playerCount = max(1, players.count)
         currentRotation = .degrees0
         await topologyManager.reset()
@@ -219,7 +224,7 @@ public actor GameLoopSaga: Relux.Saga {
 
     private func drawNextTile() async {
         // A draw while a tile is already in hand would silently replace (destroy) it.
-        guard currentTile == nil else { return }
+        guard !hasFinalized, currentTile == nil else { return }
         let totalAttempts = isBonusTurn ? deck.menhirDeck.count : (deck.regularDeck.count + deck.menhirDeck.count)
         var remainingAttempts = totalAttempts
         while remainingAttempts > 0 {
@@ -1217,6 +1222,9 @@ public actor GameLoopSaga: Relux.Saga {
         let occupant = PieceOccupant(player: players[activePlayerIndex].id, piece: .hut, placement: placement)
         let snapshot = await topologyManager.occupy(feature: request.featureID, with: occupant)
         players[activePlayerIndex].inventory.hutCount -= 1
+        if ruleset == .tundra, players[activePlayerIndex].winterCamp == nil {
+            players[activePlayerIndex].winterCamp = request.coordinate
+        }
 
         let updatedPlayers = players
         let player = players[activePlayerIndex]
@@ -1447,6 +1455,9 @@ public actor GameLoopSaga: Relux.Saga {
     }
 
     private func startFinalScoring(rotateActivePlayer: Bool = true) async {
+        // A replayed draw or pass must never score a permanent winter camp again.
+        guard !hasFinalized else { return }
+        hasFinalized = true
         await scorePendingFeatures()
         isBonusTurn = false
         menhirBonusPending = false
@@ -1505,6 +1516,8 @@ public actor GameLoopSaga: Relux.Saga {
             }
         }
 
+        let campAwards = players.map { ($0.id, ruleset.campPoints(at: $0.winterCamp, on: board)) }.filter { $0.1 > 0 }
+        for (color, points) in campAwards { scoreDeltas[color, default: 0] += points }
         var updatedPlayers = players
         for idx in updatedPlayers.indices {
             let player = updatedPlayers[idx].id
@@ -1536,6 +1549,12 @@ public actor GameLoopSaga: Relux.Saga {
             GameAction.setBonusStatus(nil)
             GameAction.setPhase(.finalScoring)
         }
+        for (color, points) in campAwards {
+            await actions {
+                GameAction.log(.init(category: .scoring, message: "Winter camp", detail: "+\(points) for \(color.rawValue)", relatedPlayer: color))
+            }
+        }
+
 
         for event in scoreEvents {
             await actions { GameAction.didScoreFeature(event) }

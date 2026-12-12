@@ -10,6 +10,7 @@ import Foundation
 /// and `TileDefinition.deck` already mean the regular/menhir draw piles.
 public enum TileSkin: String, CaseIterable, Identifiable, Sendable {
     case raster = "Raster"
+    case northern = "Northern"
     case illustrated = "Illustrated"
     case schematic = "Schematic"
 
@@ -21,6 +22,7 @@ public enum TileSkin: String, CaseIterable, Identifiable, Sendable {
     public var displayName: String {
         switch self {
         case .raster: return "Woodcut"
+        case .northern: return "Northern paintings"
         case .illustrated: return "Living Ink"
         case .schematic: return "Scout Marks"
         }
@@ -29,6 +31,7 @@ public enum TileSkin: String, CaseIterable, Identifiable, Sendable {
     /// Asset-catalog namespace group holding this skin's imagesets.
     public var assetNamespace: String {
         switch self {
+        case .northern: return "TILES_TUNDRA"
         case .illustrated: return "TILES_ILLUSTRATED"
         case .raster: return "TILES_RASTER"
         case .schematic: return "TILES_DEBUG_SVG1"

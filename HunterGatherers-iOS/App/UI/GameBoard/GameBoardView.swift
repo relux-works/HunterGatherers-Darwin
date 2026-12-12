@@ -144,7 +144,8 @@ extension UI.GameBoard {
 
             var body: some View {
                 VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    DisclosureGroup("Diagnostics") {
+                        VStack(alignment: .leading, spacing: 2) {
                         Text("Phase: \(state.phase.label)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -155,9 +156,11 @@ extension UI.GameBoard {
                             .truncationMode(.tail)
                     }
 
+                    }
+
                     Picker("Landscape", selection: $state.renderMode) {
                         ForEach(RenderMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
+                            Text(LocalizedStringKey(mode.displayName)).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -165,16 +168,15 @@ extension UI.GameBoard {
 
                     Picker("Tile Art", selection: $state.tileSkin) {
                         ForEach(TileSkin.allCases) { skin in
-                            Text(skin.displayName).tag(skin)
+                            Text(LocalizedStringKey(skin.displayName)).tag(skin)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    .pickerStyle(.menu)
                     .disabled(state.renderMode != .assets)
 
                     Picker("Tile Set", selection: $state.databaseMode) {
                         ForEach(TileDatabaseMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
+                            Text(LocalizedStringKey(mode.displayName)).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -641,6 +643,7 @@ extension UI.GameBoard {
 
         private var boardCanvas: some View {
             Canvas { context, size in
+                let camps = Set(state.players.compactMap(\.winterCamp))
                 let origin = GameBoardLogic.boardOrigin(size: size, offset: boardOffset)
                 let visibleBounds = GameBoardLogic.visibleCoordinateBounds(canvasSize: size,
                                                                           boardOffset: boardOffset,
@@ -689,6 +692,11 @@ extension UI.GameBoard {
 	                            topology: state.topology
 	                        )
 	                        
+	                        if camps.contains(coordinate) {
+	                            let side = tileSize * zoom
+	                            let outline = CGRect(x:center.x - side/2 + 2, y:center.y - side/2 + 2, width:max(1,side-4), height:max(1,side-4))
+	                            layer.stroke(Path(roundedRect:outline,cornerRadius:3), with:.color(.orange), lineWidth:2)
+	                        }
 	                        var shouldDrawDebug: Bool
 	                        switch state.featureOverlayMode {
 	                        case .hidden: shouldDrawDebug = false

@@ -1,22 +1,50 @@
 import Foundation
 import HunterGatherersCore
 
+public enum GameRuleset: String, Codable, CaseIterable, Sendable {
+    case classic = "hg-classic"
+    case tundra = "tundra-clans"
+
+    public func campPoints(at location: Coordinate?, on board: BoardSnapshot) -> Int {
+        guard self == .tundra, let location else { return 0 }
+        return board.neighbors(of: location).count
+    }
+}
+
 public struct GameSetup: Codable, Sendable {
     public let tileDefinitions: [TileDefinition]
     public let decks: TileDeckSet
     public let players: [Player]
+    public let ruleset: GameRuleset
+    public let rulesetVersion: Int
     public let startCoordinate: Coordinate
 
     public init(
         tileDefinitions: [TileDefinition],
         decks: TileDeckSet,
         players: [Player],
-        startCoordinate: Coordinate = .init(x: 0, y: 0)
+        startCoordinate: Coordinate = .init(x: 0, y: 0),
+        ruleset: GameRuleset = .classic
     ) {
         self.tileDefinitions = tileDefinitions
         self.decks = decks
         self.players = players
         self.startCoordinate = startCoordinate
+        self.ruleset = ruleset
+        self.rulesetVersion = 1
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try c.decodeIfPresent(Int.self, forKey: .rulesetVersion) ?? 1
+        guard version == 1 else {
+            throw DecodingError.dataCorruptedError(forKey: .rulesetVersion, in: c, debugDescription: "Unsupported ruleset version")
+        }
+        try self.init(tileDefinitions: c.decode([TileDefinition].self, forKey: .tileDefinitions),
+                      decks: c.decode(TileDeckSet.self, forKey: .decks),
+                      players: c.decode([Player].self, forKey: .players),
+                      startCoordinate: c.decode(Coordinate.self, forKey: .startCoordinate),
+                      ruleset: c.decodeIfPresent(GameRuleset.self, forKey: .ruleset) ?? .classic)
     }
 }
 

@@ -179,6 +179,8 @@ extension UI.GameBoard {
 
         private func startGame() {
             guard state.canStartGame else { return }
+            let ruleset = UserDefaults.standard.string(forKey:GameBoardPreferenceKey.sharedRuleset.rawValue).flatMap(GameRuleset.init(rawValue:)) ?? .classic
+            state.prepareArtwork(for:ruleset)
             let configs = state.setupPlayers
             Task {
                 await EntryPoint.startGame(with: configs)
@@ -456,6 +458,14 @@ extension UI.GameBoard {
 
 extension UI.GameBoard.PlayerSetupView {
     struct ModeSelectionView: View {
+        @EnvironmentObject private var multiplayer: MultiplayerState
+        private var appleTransportIsActive: Bool {
+            switch multiplayer.snapshot.connection {
+            case .connecting, .connected: return true
+            case .idle, .disconnected: return false
+            }
+        }
+        @EnvironmentObject private var sharedTable: SharedTablePresentation
         let playerCount: Int
         let sharePlayStatusText: String
         let sharePlayParticipantCount: Int
@@ -466,6 +476,16 @@ extension UI.GameBoard.PlayerSetupView {
             let appVersionText = Self.appVersionText()
             ScrollView {
                 VStack(spacing: 16) {
+                    AppleCampBanner()
+                    Button {
+                        sharedTable.show()
+                    } label: {
+                        Label("Shared table · Web, Android & Apple", systemImage: "person.3.sequence.fill")
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(appleTransportIsActive)
+                    .accessibilityIdentifier("shared.entry")
                     ModeCard(
                         title: "Hot-seat",
                         subtitle: "Pass & play on one device • \(playerCount) players",
@@ -483,8 +503,8 @@ extension UI.GameBoard.PlayerSetupView {
                     )
 
                     ModeCard(
-                        title: "Online",
-                        subtitle: "Play over the internet with a room code",
+                        title: "Classic Apple relay",
+                        subtitle: "Join an earlier Apple-only relay table",
                         systemImage: "network",
                         tint: .teal,
                         route: .online
@@ -570,9 +590,9 @@ extension UI.GameBoard.PlayerSetupView {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
+                        Text(LocalizedStringKey(title))
                             .font(.headline)
-                        Text(subtitle)
+                        Text(LocalizedStringKey(subtitle))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -645,9 +665,20 @@ extension UI.GameBoard.PlayerSetupView {
         let onUpdateSymbol: (UUID, String) -> Void
         let onStartGame: () -> Void
 
+        @AppStorage(GameBoardPreferenceKey.sharedRuleset.rawValue) private var ruleset = GameRuleset.classic.rawValue
+
         var body: some View {
             ScrollView {
                 VStack(spacing: 20) {
+                    Picker("Ruleset", selection: $ruleset) {
+                        Text("HG Classic").tag(GameRuleset.classic.rawValue)
+                        Text("Tundra Clans").tag(GameRuleset.tundra.rawValue)
+                    }
+                    .pickerStyle(.segmented)
+                    if ruleset == GameRuleset.tundra.rawValue {
+                        Text("Your first hut becomes a winter camp. Each neighboring tile scores one extra point at the end.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     PlayerListSection(
                         players: players,
                         availableColorsProvider: availableColorsProvider,

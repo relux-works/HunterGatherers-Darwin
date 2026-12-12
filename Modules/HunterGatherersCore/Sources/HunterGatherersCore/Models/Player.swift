@@ -31,6 +31,7 @@ public struct Player: Identifiable, Codable, Sendable {
     public var controller: PlayerType
     public var score: Int
     public var inventory: PlayerInventory
+    public var winterCamp: Coordinate?
 
     public init(color: PlayerColor, controller: PlayerType = .localHuman, score: Int = 0, inventory: PlayerInventory = .init()) {
         self.id = color

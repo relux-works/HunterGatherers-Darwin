@@ -176,6 +176,7 @@ private actor GameDataLoader {
     }
 
     func makeSetup(players: [Player]) async throws -> GameSetup {
+        let rules = GameRuleset(rawValue: UserDefaults.standard.string(forKey: GameBoardPreferenceKey.sharedRuleset.rawValue) ?? "") ?? .classic
         guard let definitions = cachedDefinitions, let decks = cachedDecks else {
             try await loadTileData()
             guard let definitions = cachedDefinitions, let decks = cachedDecks else {
@@ -184,14 +185,14 @@ private actor GameDataLoader {
             return GameSetup(
                 tileDefinitions: definitions,
                 decks: decks,
-                players: players
+                players: players, ruleset: rules
             )
         }
 
         return GameSetup(
             tileDefinitions: definitions,
             decks: decks,
-            players: players
+            players: players, ruleset: rules
         )
     }
 }

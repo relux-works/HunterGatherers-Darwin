@@ -21,20 +21,15 @@
     "xcodeVersion": "16.0"
   },
   "packages": {
+    "tundra-room-kit": {
+      "path": "Modules/TundraRoomKit"
+    },
+    "livekit-swift": {
+      "url": "https://github.com/livekit/client-sdk-swift.git",
+      "exactVersion": "2.21.0"
+    },
     "local-action-log": {
       "path": "Modules/ActionLog"
-    },
-    "local-darwin-foundationplus": {
-      "path": ".packages/darwin-foundationplus/"
-    },
-    "local-darwin-keychainaccess": {
-      "path": ".packages/darwin-keychainaccess/"
-    },
-    "local-darwin-logger": {
-      "path": ".packages/darwin-logger/"
-    },
-    "local-hapticshelper-ios": {
-      "path": ".packages/hapticshelper-ios/"
     },
     "local-huntergatherers-core": {
       "path": "Modules/HunterGatherersCore"
@@ -45,58 +40,28 @@
     "local-multiplayer": {
       "path": "Modules/Multiplayer"
     },
-    "local-swift-algorithms": {
-      "path": ".packages/swift-algorithms/"
-    },
-    "local-swift-argument-parser": {
-      "path": ".packages/swift-argument-parser/"
-    },
-    "local-swift-async-algorithms": {
-      "path": ".packages/swift-async-algorithms/"
-    },
-    "local-swift-collections": {
-      "path": ".packages/swift-collections/"
-    },
-    "local-swift-docc-plugin": {
-      "path": ".packages/swift-docc-plugin/"
-    },
-    "local-swift-docc-symbolkit": {
-      "path": ".packages/swift-docc-symbolkit/"
-    },
-    "local-swift-ioc": {
-      "path": ".packages/swift-ioc/"
-    },
-    "local-swift-numerics": {
-      "path": ".packages/swift-numerics/"
-    },
-    "local-swift-stdlibplus": {
-      "path": ".packages/swift-stdlibplus/"
-    },
-    "local-swift-orderedidset": {
-      "path": ".packages/swift-orderedidset/"
+    "remote-swift-collections": {
+      "url": "https://github.com/apple/swift-collections.git",
+      "version": "1.1.4"
     },
     "remote-swift-orderedidset": {
-      "url": "git@github.com:ivalx1s/swift-orderedidset.git",
+      "url": "https://github.com/ivalx1s/swift-orderedidset.git",
       "version": "1.5.0"
     },
     "remote-darwin-foundationplus": {
-      "url": "git@github.com:ivalx1s/darwin-foundationplus.git",
+      "url": "https://github.com/ivalx1s/darwin-foundationplus.git",
       "version": "3.0.5"
     },
     "remote-darwin-logger": {
-      "url": "git@github.com:ivalx1s/darwin-logger.git",
+      "url": "https://github.com/ivalx1s/darwin-logger.git",
       "version": "1.1.0"
     },
     "remote-hapticshelper-ios": {
-      "url": "git@github.com:ivalx1s/hapticshelper-ios.git",
+      "url": "https://github.com/ivalx1s/hapticshelper-ios.git",
       "version": "0.1.0"
     },
-    "remote-swift-algorithms": {
-      "url": "git@github.com:apple/swift-algorithms.git",
-      "version": "1.2.0"
-    },
     "remote-swift-ioc": {
-      "url": "git@github.com:ivalx1s/swift-ioc.git",
+      "url": "https://github.com/ivalx1s/swift-ioc.git",
       "version": "1.0.1"
     },
     "remote-relux-connectionmonitor": {
@@ -291,6 +256,32 @@
         "config": "Debug",
         "commandLineArguments": {}
       }
+    },
+    "app-ios-shared-table": {
+      "build": {
+        "targets": {
+          "app-ios": "all",
+          "app-ios-room-ui-tests": [
+            "test"
+          ]
+        }
+      },
+      "test": {
+        "config": "Debug",
+        "targets": [
+          "app-ios-room-ui-tests"
+        ],
+        "environmentVariables": [
+          {
+            "variable": "TUNDRA_APPLE_TEST_SERVER",
+            "value": "$(TUNDRA_APPLE_TEST_SERVER)",
+            "isEnabled": true
+          }
+        ]
+      },
+      "run": {
+        "config": "Debug"
+      }
     }
   },
   "settingGroups": {
@@ -363,6 +354,14 @@
     "app-ios": {
       "dependencies": [
         {
+          "package": "tundra-room-kit",
+          "product": "TundraRoomKit"
+        },
+        {
+          "package": "livekit-swift",
+          "product": "LiveKit"
+        },
+        {
           "package": "local-action-log",
           "product": "ActionLog"
         },
@@ -400,7 +399,7 @@
           "product": "HapticsHelper"
         },
         {
-          "package": "local-swift-orderedidset",
+          "package": "remote-swift-orderedidset",
           "product": "OrderedIDSet"
         },
         {
@@ -428,7 +427,7 @@
           "product": "MultiplayerRelay"
         },
         {
-          "package": "local-swift-collections",
+          "package": "remote-swift-collections",
           "product": "Collections"
         }
       ],
@@ -452,7 +451,15 @@
           "CFBundleInfoDictionaryVersion": "6.0",
           "CFBundlePackageType": "$(PRODUCT_BUNDLE_PACKAGE_TYPE)",
           "CFBundleShortVersionString": "$(MARKETING_VERSION)",
-          "CFBundleURLTypes": [],
+          "CFBundleURLTypes": [
+            {
+              "CFBundleURLName": "org.tundraclans.table",
+              "CFBundleURLSchemes": [
+                "tundraclans"
+              ]
+            }
+          ],
+          "NSMicrophoneUsageDescription": "Use your microphone only when you choose to speak at your Tundra Clans table.",
           "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
           "DTPlatformName": "iphoneos",
           "DTPlatformVersion": "17.0",
@@ -524,12 +531,26 @@
           "group": "Specs",
           "path": "Specs/tile_db_new.json",
           "type": "file"
+        },
+        {
+          "path": "Portable/visuals/valley.webp",
+          "buildPhase": "resources",
+          "group": "Shared artwork",
+          "type": "file"
         }
       ],
       "type": "application"
     },
     "app-macos": {
       "dependencies": [
+        {
+          "package": "tundra-room-kit",
+          "product": "TundraRoomKit"
+        },
+        {
+          "package": "livekit-swift",
+          "product": "LiveKit"
+        },
         {
           "package": "local-action-log",
           "product": "ActionLog"
@@ -555,7 +576,7 @@
           "product": "Logger"
         },
         {
-          "package": "local-swift-orderedidset",
+          "package": "remote-swift-orderedidset",
           "product": "OrderedIDSet"
         },
         {
@@ -583,7 +604,7 @@
           "product": "MultiplayerRelay"
         },
         {
-          "package": "local-swift-collections",
+          "package": "remote-swift-collections",
           "product": "Collections"
         }
       ],
@@ -597,7 +618,15 @@
           "CFBundleInfoDictionaryVersion": "6.0",
           "CFBundlePackageType": "$(PRODUCT_BUNDLE_PACKAGE_TYPE)",
           "CFBundleShortVersionString": "$(MARKETING_VERSION)",
-          "CFBundleURLTypes": [],
+          "CFBundleURLTypes": [
+            {
+              "CFBundleURLName": "org.tundraclans.table",
+              "CFBundleURLSchemes": [
+                "tundraclans"
+              ]
+            }
+          ],
+          "NSMicrophoneUsageDescription": "Use your microphone only when you choose to speak at your Tundra Clans table.",
           "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
           "ITSAppUsesNonExemptEncryption": "NO",
           "LSApplicationCategoryType": "public.app-category.board-games",
@@ -657,6 +686,12 @@
           "buildPhase": "resources",
           "group": "Specs",
           "path": "Specs/tile_db_new.json",
+          "type": "file"
+        },
+        {
+          "path": "Portable/visuals/valley.webp",
+          "buildPhase": "resources",
+          "group": "Shared artwork",
           "type": "file"
         }
       ],
@@ -825,6 +860,29 @@
       ],
       "subtype": "widget-extension",
       "type": "app-extension"
+    },
+    "app-ios-room-ui-tests": {
+      "type": "bundle.ui-testing",
+      "platform": "iOS",
+      "deploymentTarget": "17.0",
+      "sources": [
+        {
+          "path": "HunterGatherers-iOS/UITests"
+        }
+      ],
+      "dependencies": [
+        {
+          "target": "app-ios"
+        }
+      ],
+      "settings": {
+        "base": {
+          "PRODUCT_BUNDLE_IDENTIFIER": "org.tundraclans.room-ui-tests",
+          "GENERATE_INFOPLIST_FILE": "YES",
+          "TEST_TARGET_NAME": "app-ios",
+          "SWIFT_VERSION": "6.0"
+        }
+      }
     }
   }
 }

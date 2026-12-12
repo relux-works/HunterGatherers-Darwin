@@ -9,6 +9,8 @@ import ConnectionMonitor
 @main
 @MainActor
 struct HunterGatherers: App {
+    @StateObject private var sharedTable = SharedTablePresentation()
+    @Environment(\.scenePhase) private var appPhase
 
     init() {
         HunterGatherers.Registry.configure()
@@ -63,6 +65,8 @@ struct HunterGatherers: App {
     private func appContent(relux: Relux) -> some View {
         // now relux is ready, we can use it strait forward
         EntryPoint.ContentContainer()
+            .environmentObject(sharedTable)
+            .onChange(of: appPhase) { _, value in sharedTable.scene(active: value == .active) }
     }
 
     private func resolveModules() async -> Relux {

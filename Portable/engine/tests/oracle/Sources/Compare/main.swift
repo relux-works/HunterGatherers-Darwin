@@ -4,6 +4,7 @@ import HunterGatherersGameLoop
 import Relux
 
 struct Trace: Decodable {
+    let mode: GameRuleset?
     let count: Int
     let regular, menhir: [String]
     let turns: [Turn]
@@ -34,7 +35,7 @@ func compare(_ trace: Trace, tiles: [TileDefinition]) async throws {
     guard let start = tiles.first(where: { $0.deck == .start }) else { throw Difference("Missing start tile") }
     let setup = GameSetup(tileDefinitions: tiles,
         decks: .init(startTileID: start.id, regularDeck: trace.regular, menhirDeck: trace.menhir),
-        players: colors.map { Player(color: $0) })
+        players: colors.map { Player(color: $0) }, ruleset: trace.mode ?? .classic)
     await relux.dispatcher.actions { GameEffect.startGame(setup) }
     let state = relux.store.getState(GameState.self)
     for (index, turn) in trace.turns.enumerated() {
@@ -76,7 +77,13 @@ func compare(_ trace: Trace, tiles: [TileDefinition]) async throws {
               result.map(\.inventory.hutCount) == turn.huts
         else { throw Difference(context + ": expected \(turn.scores), \(turn.meeples), \(turn.huts); native \(result)") }
     }
-    guard await state.snapshot().phase == .finalScoring else { throw Difference("Game did not finish in Swift") }
+    let finished = await state.snapshot()
+    guard finished.phase == .finalScoring else { throw Difference("Game did not finish in Swift") }
+    // Duplicate transport or restore input cannot award a winter camp twice or change final results.
+    await relux.dispatcher.actions { GameEffect.drawTile; GameEffect.passMeepleAction }
+    let repeated = await state.snapshot()
+    guard repeated.phase == .finalScoring, repeated.activePlayerIndex == finished.activePlayerIndex,
+          repeated.players.map(\.score) == finished.players.map(\.score) else { throw Difference("Final state advanced twice") }
 }
 
 do {

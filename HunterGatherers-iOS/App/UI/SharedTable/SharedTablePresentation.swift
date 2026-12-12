@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import LiveKit
 import Network
@@ -15,6 +16,7 @@ final class SharedTablePresentation: ObservableObject {
     @Published private(set) var table: TableRoom?
     @Published private(set) var joinedAddress: TableAddress?
     @Published private(set) var connected = false
+    @Published private(set) var conversationReady = false
     @Published private(set) var pendingAdmission = false
     @Published private(set) var messages: [TableChatEvent] = []
     @Published private(set) var pendingMessage: TableChatDraft?
@@ -27,19 +29,25 @@ final class SharedTablePresentation: ObservableObject {
     let handoff = AppleTableHandoff()
     private var service: TableSession?
     private let file: URL
-    private var boardTask: Task<Void, Never>?
-    private var chatTask: Task<Void, Never>?
+    private var observation: TableObservation?
+    private var lastChange: UInt64?
     private var monitor: NWPathMonitor?
+    private var monitorID: UUID?
     private var chatHead = 0
     private var groupListener: Task<Void, Never>?
     private var foreground = true
     private var networkAvailable = true
-    private var generation = 0
-
     init() {
         file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("TundraClans/SharedTable/seat.json")
-        do { service = try TableSession(file: file) } catch { archiveError = true }
+        do { install(try TableSession(file: file)) } catch { archiveError = true }
+    }
+
+    private func install(_ session: TableSession) {
+        observation?.stop()
+        service = session
+        observation = TableObservation(session: session)
+        lastChange = nil
     }
 
     func show() {
@@ -87,40 +95,43 @@ final class SharedTablePresentation: ObservableObject {
         pause()
     }
 
-    func scene(active: Bool) {
+    func scene(_ phase: ScenePhase) {
+        // The system permission sheet may briefly make the scene inactive. It was opened
+        // while listening, before capture. A fresh gesture is required after it returns.
+        if phase == .inactive, voice.requestingPermission, voice.status == .listening { return }
+        let active = phase == .active
         guard foreground != active else { return }
         foreground = active
         if active && visible { reconnect() } else { pause() }
     }
 
-    private func pause() {
-        generation += 1
-        boardTask?.cancel()
-        chatTask?.cancel()
-        monitor?.cancel()
-        boardTask = nil
-        chatTask = nil
-        monitor = nil
-        voice.leave()
+    private func stopObservation() {
+        observation?.stop()
         connected = false
-        if let service { Task { await service.markOffline() } }
+        conversationReady = false
+        voice.leave()
+    }
+
+    private func pause() {
+        stopObservation()
+        monitorID = nil
+        monitor?.cancel()
+        monitor = nil
     }
 
     private func observeNetwork() {
         guard monitor == nil else { return }
         let watch = NWPathMonitor()
+        let id = UUID()
+        monitorID = id
         watch.pathUpdateHandler = { [weak self] path in
             let reachable = path.status != .unsatisfied
             Task { @MainActor in
-                guard let self, self.visible, self.networkAvailable != reachable else { return }
+                guard let self, self.monitorID == id, self.visible, self.foreground,
+                    self.networkAvailable != reachable
+                else { return }
                 self.networkAvailable = reachable
-                if reachable {
-                    self.reconnect()
-                } else {
-                    self.connected = false
-                    self.voice.leave()
-                    if let service = self.service { await service.markOffline() }
-                }
+                if reachable { self.reconnect() } else { self.stopObservation() }
             }
         }
         monitor = watch
@@ -128,86 +139,60 @@ final class SharedTablePresentation: ObservableObject {
     }
 
     func reconnect() {
-        guard visible, foreground, let service else { return }
+        guard visible, foreground, let observation, let service else { return }
         observeNetwork()
-        boardTask?.cancel()
-        chatTask?.cancel()
-        generation += 1
-        let tick = generation
-        boardTask = Task { [weak self] in
-            guard let self else { return }
-            await refresh(service)
-            guard table != nil || pendingAdmission else { return }
-            var backoff = 1
-            var first = true
-            while !Task.isCancelled, tick == generation, !terminal {
-                guard networkAvailable else {
-                    first = true
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                    continue
-                }
-                do {
-                    if first { try await service.resume() } else { try await service.poll() }
-                    guard !Task.isCancelled, tick == generation else { return }
-                    await refresh(service)
-                    if chatTask == nil, table != nil { watchChat(service, tick: tick) }
-                    first = false
-                    backoff = 1
-                } catch {
-                    guard !Task.isCancelled, tick == generation else { return }
-                    connected = false
-                    voice.leave()
-                    if case TableRoomError.server(let status, _) = error, [401, 404].contains(status) {
-                        terminal = true
-                        notice = "This room or seat no longer exists on the server."
-                        return
-                    }
-                    if case TableRoomError.unsupported = error {
-                        terminal = true
-                        notice = "Update Tundra Clans to open this version of the table."
-                        return
-                    }
-                    first = true
-                    try? await Task.sleep(nanoseconds: UInt64(backoff) * 1_000_000_000)
-                    backoff = min(backoff * 2, 8)
-                }
-            }
+        connected = false
+        conversationReady = false
+        voice.leave()
+        terminal = false
+        guard networkAvailable else {
+            observation.stop()
+            Task { [weak self] in await self?.refresh(service) }
+            return
         }
-    }
-
-    private func watchChat(_ service: TableSession, tick: Int) {
-        chatTask = Task { [weak self] in
+        observation.restart { [weak self] state in
+            self?.apply(state)
+        } failure: { [weak self] failure in
             guard let self else { return }
-            var first = true
-            while !Task.isCancelled, generation == tick, !terminal {
-                guard connected else {
-                    try? await Task.sleep(nanoseconds: 800_000_000)
-                    continue
-                }
-                do {
-                    try await service.pollChat(immediate: first)
-                    guard !Task.isCancelled, generation == tick else { return }
-                    let snapshot = await service.state
-                    chatHead = snapshot.chatHead
-                    if messages != snapshot.chat { messages = snapshot.chat }
-                    first = false
-                } catch {
-                    first = true
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                }
+            self.connected = false
+            self.voice.leave()
+            switch failure {
+            case .lostSeat:
+                self.terminal = true
+                self.notice = "This room or seat no longer exists on the server."
+            case .incompatible:
+                self.terminal = true
+                self.notice = "Update Tundra Clans to open this version of the table."
+            case .offline: break
             }
         }
     }
 
     private func refresh(_ service: TableSession) async {
         let state = await service.state
+        guard self.service === service else { return }
+        apply(state)
+    }
+
+    private func apply(_ state: TableState) {
+        if let lastChange, state.change < lastChange { return }
+        lastChange = state.change
         if state.room != table {
+            if let previous = table,
+                state.room?.epoch != previous.epoch || state.room?.memberId != previous.memberId
+            {
+                voice.leave()
+            }
             table = state.room
             voice.setRoster(Set(state.room?.players.map(\.id) ?? []))
         }
-        let live = state.connected && foreground && visible && networkAvailable
+        let live =
+            observation?.authenticated == true && state.connected && !terminal && foreground && visible
+            && networkAvailable
         if !live, voice.status != .disconnected { voice.leave() }
         if connected != live { connected = live }
+        let chatReady = live && observation?.conversationReady == true
+        if conversationReady != chatReady { conversationReady = chatReady }
         if joinedAddress != state.endpoint { joinedAddress = state.endpoint }
         if pendingAdmission != state.pendingAdmission { pendingAdmission = state.pendingAdmission }
         chatHead = state.chatHead
@@ -280,7 +265,7 @@ final class SharedTablePresentation: ObservableObject {
             do {
                 let fm = FileManager.default
                 if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
-                service = try TableSession(file: file)
+                install(try TableSession(file: file))
                 archiveError = false
                 notice = nil
             } catch { report(error) }
@@ -309,7 +294,7 @@ final class SharedTablePresentation: ObservableObject {
         type: TableChatKind = .text, text: String? = nil, pin: TablePoint? = nil, reaction: String? = nil,
         replyTo: Int? = nil, acknowledged: @escaping @MainActor () -> Void = {}
     ) {
-        guard let service, connected, !sendingMessage else { return }
+        guard let service, conversationReady, !sendingMessage else { return }
         let draft =
             pendingMessage
             ?? TableChatDraft(
@@ -363,6 +348,8 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     @Published private(set) var status = Status.disconnected
     @Published private(set) var changing = false
     @Published private(set) var microphoneDenied = false
+    @Published private(set) var requestingPermission = false
+    @Published private(set) var permissionReady = false
     private var activeRoom: LiveKit.Room?
     private var generation = 0
 
@@ -483,6 +470,32 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     /// The release edge can arrive while the asynchronous publication is still being set up.
     func requestMicrophone(_ enabled: Bool) {
         guard let room = activeRoom, status == .speaking || status == .listening else { return }
+        if enabled {
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .notDetermined:
+                // The first press requests consent only. In particular PTT must not start
+                // recording asynchronously after that physical press has already ended.
+                guard !requestingPermission else { return }
+                requestingPermission = true
+                changing = true
+                wantsMicrophone = false
+                let epoch = generation
+                Task {
+                    let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+                    guard generation == epoch, activeRoom === room else { return }
+                    requestingPermission = false
+                    changing = false
+                    microphoneDenied = !allowed
+                    permissionReady = allowed
+                }
+                return
+            case .authorized: permissionReady = false
+            default:
+                wantsMicrophone = false
+                microphoneDenied = true
+                return
+            }
+        }
         wantsMicrophone = enabled
         if enabled { microphoneDenied = false }
         guard !changing else { return }
@@ -523,6 +536,8 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
         let old = activeRoom
         activeRoom = nil
         changing = false
+        requestingPermission = false
+        permissionReady = false
         microphoneDenied = false
         wantsMicrophone = false
         gains = [:]

@@ -459,6 +459,7 @@
               ]
             }
           ],
+          "NSLocalNetworkUsageDescription": "Connect to the Tundra Clans server you choose on your local network to play and talk with your table.",
           "NSMicrophoneUsageDescription": "Use your microphone only when you choose to speak at your Tundra Clans table.",
           "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
           "DTPlatformName": "iphoneos",
@@ -626,6 +627,7 @@
               ]
             }
           ],
+          "NSLocalNetworkUsageDescription": "Connect to the Tundra Clans server you choose on your local network to play and talk with your table.",
           "NSMicrophoneUsageDescription": "Use your microphone only when you choose to speak at your Tundra Clans table.",
           "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
           "ITSAppUsesNonExemptEncryption": "NO",

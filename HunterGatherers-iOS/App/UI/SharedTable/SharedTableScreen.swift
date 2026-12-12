@@ -24,12 +24,16 @@ struct SharedTableScreen: View {
                 if let room = model.table {
                     VStack(spacing: 0) {
                         if !model.connected {
-                            Label(
-                                model.terminal
-                                    ? "Room unavailable · saved board" : "Offline · last confirmed table",
-                                systemImage: "wifi.slash"
-                            )
-                            .font(.footnote.weight(.semibold)).padding(8).frame(maxWidth: .infinity)
+                            HStack {
+                                Label(
+                                    model.terminal
+                                        ? "Room unavailable · saved board" : "Offline · last confirmed table",
+                                    systemImage: "wifi.slash")
+                                Spacer()
+                                Button("Reconnect") { model.reconnect() }
+                                    .disabled(model.busy).accessibilityIdentifier("shared.reconnect")
+                            }
+                            .font(.footnote.weight(.semibold)).padding(8)
                             .background(.orange.opacity(0.18))
                         }
                         Picker("View", selection: $segment) {
@@ -278,6 +282,10 @@ private struct TableCampfire: View {
                         model: model, voice: model.voice, handoff: model.handoff, consent: $voiceConsent)
                 }
                 Section("Conversation") {
+                    if !model.conversationReady {
+                        Text("Waiting for conversation history. Confirmed messages are available offline.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if model.messages.isEmpty { Text("Start the conversation.").foregroundStyle(.secondary) }
                     if !hiddenMembers.isEmpty {
                         Button("Show hidden messages") { hiddenMembers.removeAll() }
@@ -305,7 +313,8 @@ private struct TableCampfire: View {
                             if let text = event.text { Text(verbatim: text).textSelection(.enabled) }
                             if let reaction = event.reaction { Text(reactionName(reaction)) }
                             HStack {
-                                Button("Reply") { replying = event }.font(.caption).disabled(!model.connected)
+                                Button("Reply") { replying = event }.font(.caption).disabled(
+                                    !model.conversationReady)
                                 if event.memberId != model.table?.memberId {
                                     Menu {
                                         Button("Hide messages from this clan") {
@@ -327,7 +336,7 @@ private struct TableCampfire: View {
                         if pinned?.x == draft.x && pinned?.y == draft.y { pinned = nil }
                         if replying?.seq == draft.replyTo { replying = nil }
                     }
-                }.disabled(!model.connected || model.sendingMessage)
+                }.disabled(!model.conversationReady || model.sendingMessage)
             }
             if let replying {
                 HStack {
@@ -369,7 +378,7 @@ private struct TableCampfire: View {
                 .disabled(
                     (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pinned == nil)
                         || text.unicodeScalars.count > 280)
-            }.disabled(!model.connected || model.sendingMessage || model.pendingMessage != nil).padding(
+            }.disabled(!model.conversationReady || model.sendingMessage || model.pendingMessage != nil).padding(
                 .horizontal)
         }
         .confirmationDialog("Join voice in listen-only mode?", isPresented: $voiceConsent) {
@@ -394,6 +403,8 @@ private struct TableVoiceControls: View {
     @ObservedObject var voice: AppleTableVoice
     @ObservedObject var handoff: AppleTableHandoff
     @Binding var consent: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @GestureState private var pressed = false
     @State private var holding = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -424,6 +435,10 @@ private struct TableVoiceControls: View {
                     .disabled(!model.connected || voice.changing)
                 case .connecting: ProgressView("Connecting voice…")
                 case .listening, .speaking:
+                    if voice.permissionReady {
+                        Text("Microphone access granted. Tap or hold again to speak.")
+                            .font(.footnote).accessibilityIdentifier("shared.voice.permissionReady")
+                    }
                     if voice.microphoneDenied {
                         Text(
                             "Microphone access was denied. You can keep listening. Allow microphone access in Settings to speak."
@@ -441,20 +456,27 @@ private struct TableVoiceControls: View {
                         Button("Leave voice", role: .destructive) { voice.leave() }
                     }
                     Text("Hold to talk").padding(8).background(.teal.opacity(0.15), in: Capsule())
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { _ in
-                                    guard model.connected, !holding, voice.status == .listening else { return }
-                                    holding = true
-                                    voice.requestMicrophone(true)
+                        .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, down, _ in down = true })
+                        // Respond to touch edges, not repeated drag updates. A cancelled gesture also
+                        // resets GestureState, so neither the permission sheet nor a lost pointer can latch PTT.
+                        .onChange(of: pressed) { _, down in
+                            if down {
+                                guard scenePhase == .active, model.connected, voice.status == .listening else {
+                                    return
                                 }
-                                .onEnded { _ in
-                                    if holding {
-                                        holding = false
-                                        voice.requestMicrophone(false)
-                                    }
-                                }
-                        )
+                                holding = true
+                                voice.requestMicrophone(true)
+                            } else if holding {
+                                holding = false
+                                voice.requestMicrophone(false)
+                            }
+                        }
+                        .onChange(of: scenePhase) { _, phase in
+                            if phase != .active, holding {
+                                holding = false
+                                voice.requestMicrophone(false)
+                            }
+                        }
                         .onDisappear {
                             if holding {
                                 holding = false

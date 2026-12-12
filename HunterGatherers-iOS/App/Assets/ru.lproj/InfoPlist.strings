@@ -1,1 +1,3 @@
 "NSMicrophoneUsageDescription" = "Микрофон нужен только тогда, когда вы сами решите говорить за столом Tundra Clans.";
+
+"NSLocalNetworkUsageDescription" = "Подключение к выбранному серверу Tundra Clans в вашей локальной сети для игры и общения за одним столом.";

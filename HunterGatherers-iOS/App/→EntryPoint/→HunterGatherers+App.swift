@@ -66,7 +66,7 @@ struct HunterGatherers: App {
         // now relux is ready, we can use it strait forward
         EntryPoint.ContentContainer()
             .environmentObject(sharedTable)
-            .onChange(of: appPhase) { _, value in sharedTable.scene(active: value == .active) }
+            .onChange(of: appPhase) { _, value in sharedTable.scene(value) }
     }
 
     private func resolveModules() async -> Relux {

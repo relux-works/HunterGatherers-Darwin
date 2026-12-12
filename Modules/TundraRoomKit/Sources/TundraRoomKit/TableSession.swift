@@ -13,6 +13,7 @@ private struct TableSeat: Codable, Sendable {
 }
 
 public struct TableState: Sendable {
+    public let change: UInt64
     public let chatHead: Int
     public let room: TableRoom?
     public let endpoint: TableAddress?
@@ -31,7 +32,8 @@ public actor TableSession {
     private let file: URL
     private let api: TableService
     private var seat: TableSeat?
-    private var connected = false
+    private var change: UInt64 = 0
+    private var connected = false { didSet { if connected != oldValue { change &+= 1 } } }
     private var sending = false
     private var connectionGeneration: UInt64 = 0
     public init(file: URL, api: TableService = TableService()) throws {
@@ -63,7 +65,7 @@ public actor TableSession {
 
     public var state: TableState {
         .init(
-            chatHead: seat?.chatHead ?? 0, room: seat?.last, endpoint: seat?.endpoint,
+            change: change, chatHead: seat?.chatHead ?? 0, room: seat?.last, endpoint: seat?.endpoint,
             requestedCode: seat?.requestedCode,
             pendingAdmission: seat != nil && seat?.last == nil,
             connected: connected, chat: seat?.chat ?? [], pendingChat: seat?.outgoing)
@@ -91,6 +93,7 @@ public actor TableSession {
             try fm.removeItem(at: file)
         }
         seat = next
+        change &+= 1
     }
 
     private func requireSeat() throws -> TableSeat {
@@ -120,13 +123,19 @@ public actor TableSession {
         }
     }
 
-    private func accept(_ view: TableRoom, token: String, fresh: Bool = false, observedGeneration: UInt64) throws {
+    private func accept(
+        _ view: TableRoom, token: String, requestedEpoch: String?, fresh: Bool = false, observedGeneration: UInt64
+    ) throws {
         guard var current = seat, current.token == token else { throw CancellationError() }
         try Self.verify(view)
         if let old = current.last {
             guard old.tableId == view.tableId else { throw TableRoomError.invalidResponse }
             if old.epoch == view.epoch && view.revision < old.revision { return }
-            if !fresh && old.epoch != view.epoch { return }
+            if old.epoch != view.epoch {
+                guard fresh, !Task.isCancelled, observedGeneration == connectionGeneration,
+                    old.epoch == requestedEpoch
+                else { return }
+            }
         }
         if view != current.last || current.pending != nil {
             current.pending = nil
@@ -169,11 +178,17 @@ public actor TableSession {
                 let response = try await api.request(
                     RoomEnvelope.self, at: current.endpoint, path: path, token: current.token, body: admission,
                     query: projection)
-                try accept(response.view, token: current.token, fresh: true, observedGeneration: observed)
+                try accept(
+                    response.view, token: current.token, requestedEpoch: current.last?.epoch, fresh: true,
+                    observedGeneration: observed)
             } catch let TableRoomError.server(status, message)
                 where [400, 401, 403, 404, 409, 422].contains(status)
             {
-                if seat?.token == current.token { try persist(nil) }
+                if !Task.isCancelled, observed == connectionGeneration, seat?.token == current.token,
+                    seat?.pending == current.pending
+                {
+                    try persist(nil)
+                }
                 throw TableRoomError.server(status, message)
             }
         } else if current.last == nil, let code = current.requestedCode {
@@ -181,9 +196,37 @@ public actor TableSession {
                 RoomEnvelope.self, at: current.endpoint, path: "rooms/\(try TableAddress.code(code))",
                 token: current.token,
                 body: Optional<EmptyBody>.none, query: projection)
-            try accept(response.view, token: current.token, fresh: true, observedGeneration: observed)
+            try accept(
+                response.view, token: current.token, requestedEpoch: current.last?.epoch, fresh: true,
+                observedGeneration: observed)
         } else {
             try await poll(immediate: true)
+        }
+    }
+
+    /// Optional chat/media failures such as HTTP 503 do not change gameplay authority.
+    /// A transport interruption or a rejected seat invalidates outstanding grants and controls.
+    private func authorized<Response: Decodable & Sendable, Body: Encodable & Sendable>(
+        _ response: Response.Type, for current: TableSeat, path: String, body: Body? = nil,
+        query: [URLQueryItem] = [], optionalFeature: Bool = false
+    ) async throws -> Response {
+        let issued = connectionGeneration
+        do {
+            return try await api.request(
+                response, at: current.endpoint, path: path, token: current.token,
+                body: body, query: query)
+        } catch {
+            guard !Task.isCancelled, issued == connectionGeneration, seat?.token == current.token,
+                seat?.last?.epoch == current.last?.epoch
+            else { throw CancellationError() }
+            if error is URLError, !optionalFeature {
+                markOffline()
+            } else if case TableRoomError.server(let status, _) = error,
+                status == 401 || (status == 404 && !optionalFeature)
+            {
+                markOffline()
+            }
+            throw error
         }
     }
 
@@ -197,14 +240,20 @@ public actor TableSession {
         do {
             let result = try await api.request(
                 RoomEnvelope.self, at: current.endpoint, path: "rooms/\(last.code)", token: current.token,
-                body: Optional<EmptyBody>.none, query: projection + [.init(name: "after", value: String(after))])
-            // An epoch change during a long poll can follow a restart from backup; fetch the authority again.
-            if !immediate && seat?.last?.epoch != result.view.epoch && seat?.last?.epoch != last.epoch { return }
+                body: Optional<EmptyBody>.none,
+                query: projection + [
+                    .init(name: "after", value: String(after)), .init(name: "epoch", value: last.epoch),
+                ])
+            try Task.checkCancellation()
+            guard observed == connectionGeneration else { throw CancellationError() }
             try accept(
-                result.view, token: current.token, fresh: immediate || seat?.last?.epoch == last.epoch,
+                result.view, token: current.token, requestedEpoch: last.epoch, fresh: true,
                 observedGeneration: observed)
         } catch {
-            if !Task.isCancelled, seat?.token == current.token { connected = false }
+            guard !Task.isCancelled, observed == connectionGeneration, seat?.token == current.token,
+                seat?.last?.epoch == last.epoch
+            else { throw CancellationError() }
+            markOffline()
             throw error
         }
     }
@@ -233,25 +282,22 @@ public actor TableSession {
         guard !sending else { throw TableRoomError.busy }
         sending = true
         defer { sending = false }
-        do {
-            let result = try await api.request(
-                RoomEnvelope.self, at: current.endpoint, path: "rooms/\(last.code)/\(op)", token: current.token,
-                body: CommandBody(revision: last.revision, move: move), query: projection)
-            try accept(result.view, token: current.token, observedGeneration: observed)
-        } catch let error as URLError {
-            if seat?.token == current.token { connected = false }
-            throw error
-        }
+        let result = try await authorized(
+            RoomEnvelope.self, for: current, path: "rooms/\(last.code)/\(op)",
+            body: CommandBody(revision: last.revision, move: move), query: projection)
+        try accept(result.view, token: current.token, requestedEpoch: last.epoch, observedGeneration: observed)
     }
 
     /// Departure from a live lobby is committed before the sole seat capability can be removed.
     public func leaveLobby() async throws {
         let current = try requireSeat()
         guard let last = current.last, last.phase == .lobby, connected else { throw TableRoomError.offline }
-        let result = try await api.request(
-            LeftEnvelope.self, at: current.endpoint, path: "rooms/\(last.code)/leave", token: current.token,
+        let result = try await authorized(
+            LeftEnvelope.self, for: current, path: "rooms/\(last.code)/leave",
             body: EmptyBody())
-        guard result.left, seat?.token == current.token else { throw TableRoomError.invalidResponse }
+        guard result.left, seat?.token == current.token, seat?.last?.epoch == last.epoch else {
+            throw CancellationError()
+        }
         try persist(nil)
         connected = false
     }
@@ -263,16 +309,19 @@ public actor TableSession {
     }
 
     public func pollChat(immediate: Bool = false) async throws {
+        let observed = connectionGeneration
         let current = try requireSeat()
-        guard let last = current.last else { throw TableRoomError.noSeat }
+        guard connected, let last = current.last else { throw TableRoomError.offline }
         let fresh = immediate || current.chatEpoch != last.epoch
-        let response = try await api.request(
-            ChatEnvelope.self, at: current.endpoint, path: "rooms/\(last.code)/chat", token: current.token,
+        let response = try await authorized(
+            ChatEnvelope.self, for: current, path: "rooms/\(last.code)/chat",
             body: Optional<EmptyBody>.none,
-            query: [.init(name: "after", value: String(fresh ? -1 : current.chatHead))])
+            query: [.init(name: "after", value: String(fresh ? -1 : current.chatHead))], optionalFeature: true)
+        try Task.checkCancellation()
+        guard observed == connectionGeneration else { throw CancellationError() }
         guard response.chat.version == 1 else { throw TableRoomError.unsupported }
         guard var next = seat, next.token == current.token else { throw CancellationError() }
-        guard next.last?.epoch == last.epoch else { return }
+        guard next.last?.epoch == last.epoch else { throw CancellationError() }
         if !response.chat.reset && !fresh && response.chat.head < current.chatHead { return }
         // A POST receipt may have arrived after the server prepared this GET. Preserve later
         // acknowledgements within the same epoch without skipping intervening messages.
@@ -297,9 +346,9 @@ public actor TableSession {
         pending.outgoing = draft
         try persist(pending)
         do {
-            let receipt = try await api.request(
-                ChatReceipt.self, at: current.endpoint, path: "rooms/\(last.code)/chat", token: current.token,
-                body: draft)
+            let receipt = try await authorized(
+                ChatReceipt.self, for: current, path: "rooms/\(last.code)/chat",
+                body: draft, optionalFeature: true)
             guard var next = seat, next.token == current.token, next.outgoing?.id == receipt.event.id else {
                 throw CancellationError()
             }
@@ -307,21 +356,21 @@ public actor TableSession {
             else {
                 throw TableRoomError.invalidResponse
             }
-            if next.last?.epoch == last.epoch {
-                if let epoch = next.chatEpoch, epoch != last.epoch {
-                    next.chat = []
-                    next.chatHead = 0
-                }
-                var bySeq = Dictionary(uniqueKeysWithValues: next.chat.map { ($0.seq, $0) })
-                bySeq[receipt.event.seq] = receipt.event
-                next.chat = Array(bySeq.values.sorted { $0.seq < $1.seq }.suffix(160))
-                while bySeq[next.chatHead + 1] != nil { next.chatHead += 1 }
-                next.chatEpoch = last.epoch
+            // The previous server's receipt cannot settle a still-pending draft on a restored authority.
+            guard next.last?.epoch == last.epoch else { throw CancellationError() }
+            if let epoch = next.chatEpoch, epoch != last.epoch {
+                next.chat = []
+                next.chatHead = 0
             }
+            var bySeq = Dictionary(uniqueKeysWithValues: next.chat.map { ($0.seq, $0) })
+            bySeq[receipt.event.seq] = receipt.event
+            next.chat = Array(bySeq.values.sorted { $0.seq < $1.seq }.suffix(160))
+            while bySeq[next.chatHead + 1] != nil { next.chatHead += 1 }
+            next.chatEpoch = last.epoch
             next.outgoing = nil
             try persist(next)
         } catch let TableRoomError.server(status, message) where [400, 401, 403, 404, 409, 422].contains(status) {
-            if var next = seat, next.token == current.token {
+            if var next = seat, next.token == current.token, next.outgoing?.id == draft.id {
                 next.outgoing = nil
                 try persist(next)
             }
@@ -330,11 +379,16 @@ public actor TableSession {
     }
 
     public func voice() async throws -> TableVoiceGrant {
+        let observed = connectionGeneration
         let current = try requireSeat()
         guard let room = current.last, room.voiceAvailable, connected else { throw TableRoomError.offline }
-        let result = try await api.request(
-            VoiceEnvelope.self, at: current.endpoint, path: "rooms/\(room.code)/voice", token: current.token,
-            body: VersionBody())
+        let result = try await authorized(
+            VoiceEnvelope.self, for: current, path: "rooms/\(room.code)/voice",
+            body: VersionBody(), optionalFeature: true)
+        try Task.checkCancellation()
+        guard connected, observed == connectionGeneration, seat?.token == current.token,
+            seat?.last?.epoch == room.epoch
+        else { throw TableRoomError.offline }
         guard result.voice.version == 1, seat?.token == current.token, result.voice.identity == room.memberId,
             result.voice.room == "tc-" + room.tableId,
             result.voice.expiresAt > Int(Date().timeIntervalSince1970 * 1000),

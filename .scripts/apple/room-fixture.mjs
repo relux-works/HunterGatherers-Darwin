@@ -1,4 +1,5 @@
 import { once } from 'node:events';
+import http from 'node:http';
 import fs from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
@@ -23,12 +24,53 @@ const port = server.address().port;
 const endpoint = 'http://127.0.0.1:' + port + '/';
 const memory = new Map(), storage = { getItem: k => memory.get(k), setItem: (k,v) => memory.set(k,v), removeItem: k => memory.delete(k) };
 const peer = new RoomClient({ endpoint, tiles, storage });
-console.log(JSON.stringify({ endpoint: 'http://localhost:'+port+'/' }));
+// A test can hold a real, fully generated response in transit while the service restarts.
+// Only the native client goes through this loopback proxy; the browser peer uses its ordinary HTTP client.
+let gate, proxy, dropChat = false;
+if (process.argv.includes('--hold-http')) {
+  proxy = http.createServer((request, response) => {
+    const path = new URL(request.url, 'http://localhost').pathname;
+    if (dropChat && path.endsWith('/chat')) { response.destroy(); return; }
+    const match = gate && !gate.used && (gate.kind === 'board'
+      ? request.method === 'GET' && /\/rooms\/[A-Z2-9]{6}$/.test(path)
+      : request.method === 'POST' && path.endsWith('/'+gate.kind));
+    const hold = match ? gate : null;
+    if (hold) hold.used = true;
+    const upstream = http.request(new URL(request.url, endpoint), {method:request.method,headers:request.headers}, async reply => {
+      if (!hold) { response.writeHead(reply.statusCode,reply.headers); reply.pipe(response); return; }
+      const chunks = [];
+      for await (const bytes of reply) chunks.push(bytes);
+      hold.prepared();
+      await hold.release;
+      if (!response.destroyed) { response.writeHead(reply.statusCode,reply.headers);response.end(Buffer.concat(chunks)); }
+    });
+    upstream.on('error',()=>response.destroy());
+    request.pipe(upstream);
+  });
+  proxy.listen(0,'127.0.0.1');await once(proxy,'listening');
+}
+const clientPort = proxy?.address().port ?? port;
+console.log(JSON.stringify({ endpoint: 'http://localhost:'+clientPort+'/' }));
 for await (const line of createInterface({ input: process.stdin, terminal: false })) {
   const cmd = JSON.parse(line);
   if (cmd.op === 'stop') break;
   try {
-    if (cmd.op === 'join') await peer.join({ code: cmd.code, name: 'Browser' });
+    if (cmd.op === 'drop-chat' || cmd.op === 'restore-chat') {
+      if (!proxy) throw Error('The timing proxy is required');
+      dropChat = cmd.op === 'drop-chat';
+    } else if (['hold-board','hold-voice','hold-chat'].includes(cmd.op)) {
+      if(!proxy || gate)throw Error('invalid gate');
+      let prepared, resume;
+      const ready = new Promise(resolve=>{prepared=resolve}), release=new Promise(resolve=>{resume=resolve});
+      gate={kind:cmd.op.slice(5),used:false,prepared,resume,ready,release};
+    } else if (cmd.op === 'wait-held') {
+      if(!gate)throw Error('missing gate');
+      let timeout;
+      try { await Promise.race([gate.ready,new Promise((_,no)=>{timeout=setTimeout(()=>no(Error('No response')),5000);})]); }
+      finally { clearTimeout(timeout); }
+    } else if (cmd.op === 'release') {
+      gate.resume();gate=null;
+    } else if (cmd.op === 'join') await peer.join({ code: cmd.code, name: 'Browser' });
     else if (cmd.op === 'offline') {
       const closed = once(server, 'close'); server.close(); server.closeAllConnections(); await closed;
     } else if (cmd.op === 'online') {
@@ -51,5 +93,5 @@ for await (const line of createInterface({ input: process.stdin, terminal: false
     console.log(JSON.stringify({ok:true}));
   } catch { console.log(JSON.stringify({ok:false})); }
 }
-peer.disconnect();
+gate?.resume();proxy?.closeAllConnections();proxy?.close();peer.disconnect();
 if (server.listening) { server.closeAllConnections(); server.close(); }

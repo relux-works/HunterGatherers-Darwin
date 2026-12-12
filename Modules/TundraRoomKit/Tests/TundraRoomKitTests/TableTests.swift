@@ -22,7 +22,7 @@ import Testing
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
             "tundra-native-" + UUID().uuidString)
         let process = Process(), input = Pipe(), output = Pipe()
-        init(voice: Bool = true) throws {
+        init(voice: Bool = true, holdHTTP: Bool = false) throws {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var root = URL(fileURLWithPath: #filePath)
             for _ in 0..<5 { root.deleteLastPathComponent() }
@@ -31,6 +31,7 @@ import Testing
                 "node", root.appendingPathComponent(".scripts/apple/room-fixture.mjs").path, dir.path,
             ]
             if !voice { process.arguments?.append("no-voice") }
+            if holdHTTP { process.arguments?.append("--hold-http") }
             process.standardInput = input
             process.standardOutput = output
             try process.run()
@@ -199,4 +200,164 @@ import Testing
         #expect(await recovered.state.room == nil)
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
+    private struct ObservationTimeout: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    @MainActor
+    private func eventually(_ claim: String, _ condition: () -> Bool) async throws {
+        let clock = ContinuousClock()
+        let limit = ContinuousClock.now.advanced(by: .seconds(8))
+        while !condition() {
+            if clock.now >= limit { throw ObservationTimeout(description: claim) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// Drive the same observation owner SwiftUI starts on initial display, explicit retry and network recovery.
+    @MainActor @Test func reconnectRestartsBothBoardAndIncomingChat() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let address = try TableAddress(try #require(fixture.line()["endpoint"] as? String))
+        let session = try TableSession(file: fixture.dir.appendingPathComponent("watch/seat.json"))
+        try await session.open(address: address, name: "Apple observer")
+        let code = try #require(await session.state.room?.code)
+        try fixture.tell("join", code: code)
+        let watch = TableObservation(session: session)
+        defer { watch.stop() }
+        var snapshot: TableState?
+        var failures = [TableObservation.Failure]()
+        func startWatch() {
+            watch.restart {
+                snapshot = $0
+            } failure: {
+                failures.append($0)
+            }
+        }
+        startWatch()
+        try await eventually("initial board and chat never became ready") {
+            watch.authenticated && watch.conversationReady && snapshot?.room?.players.count == 2
+        }
+        try fixture.tell("chat")
+        try await eventually("initial incoming message was not observed") { snapshot?.chat.count == 1 }
+        startWatch()
+        startWatch()
+        #expect(!watch.authenticated && !watch.conversationReady)
+        try await eventually("repeated manual retry never reauthenticated") { watch.authenticated }
+        try fixture.tell("chat")
+        try await eventually("no incoming message after explicit restart") { snapshot?.chat.count == 2 }
+
+        try fixture.tell("offline")
+        try await eventually("outage did not invalidate authority") {
+            !failures.isEmpty && !watch.authenticated && snapshot?.connected == false
+        }
+        let before = try #require(snapshot?.room)
+        await #expect(throws: TableRoomError.offline) { try await session.voice() }
+        watch.stop()
+        try fixture.tell("online")
+        startWatch()
+        try await eventually("fresh epoch never became authoritative") {
+            watch.authenticated && snapshot?.room?.epoch != before.epoch
+        }
+        try fixture.tell("chat")
+        try await eventually("no incoming message after network recovery") { snapshot?.chat.count == 3 }
+        #expect(snapshot?.chat.compactMap(\.text) == Array(repeating: "From the browser", count: 3))
+        // A terminal room loss keeps the saved transcript visible and cannot authorize audio or a move.
+        try fixture.tell("offline")
+        try FileManager.default.removeItem(at: fixture.dir.appendingPathComponent("rooms/\(code).json"))
+        try fixture.tell("online")
+        try await eventually("missing room did not close both live subscriptions") { failures.contains(.lostSeat) }
+        #expect(!watch.authenticated && !watch.conversationReady && snapshot?.connected == false)
+        #expect(snapshot?.chat.count == 3 && snapshot?.room?.code == code)
+        await #expect(throws: TableRoomError.offline) { try await session.start() }
+    }
+
+    // Stale genuine HTTP responses cannot revive a replaced authority or yield a voice credential after loss.
+    @Test func aReplacedEpochCannotBeRestoredByAnOlderImmediatePollOrVoiceGrant() async throws {
+        let fixture = try Fixture(holdHTTP: true)
+        defer { fixture.close() }
+        let address = try TableAddress(try #require(fixture.line()["endpoint"] as? String))
+        let session = try TableSession(file: fixture.dir.appendingPathComponent("order/seat.json"))
+        try await session.open(address: address, name: "Apple")
+        let original = try #require(await session.state.room)
+        try fixture.tell("hold-board")
+        let old = Task.detached { try await session.poll(immediate: true) }
+        try fixture.tell("wait-held")
+        try fixture.tell("offline")
+        try fixture.tell("online")
+        try await session.poll(immediate: true)
+        let replacement = try #require(await session.state.room)
+        #expect(original.epoch != replacement.epoch)
+        try fixture.tell("release")
+        try await old.value
+        #expect(await session.state.room == replacement)
+
+        try fixture.tell("hold-chat")
+        let draft = TableChatDraft(type: .text, text: "Prior epoch", base: 0)
+        let oldMessage = Task.detached { try await session.send(draft) }
+        try fixture.tell("wait-held")
+        try fixture.tell("offline")
+        try fixture.tell("online")
+        try await session.poll(immediate: true)
+        try fixture.tell("release")
+        await #expect(throws: CancellationError.self) { try await oldMessage.value }
+        #expect(await session.state.pendingChat?.id == draft.id)
+        try await session.send(draft)
+        try await session.pollChat(immediate: true)
+        #expect(await session.state.chat.compactMap(\.text) == ["Prior epoch"])
+
+        try fixture.tell("hold-voice")
+        let grant = Task.detached { try await session.voice() }
+        try fixture.tell("wait-held")
+        await session.markOffline()
+        try fixture.tell("release")
+        await #expect(throws: TableRoomError.offline) { try await grant.value }
+        #expect(await session.state.connected == false)
+    }
+    // Drop only the optional chat transport, then revoke a separate real seat. A healthy
+    // board keeps accepting moves in the first case; an authenticated 401 cuts authority in the second.
+    @Test func optionalChatTransportFailureCannotTakeDownAHealthyTable() async throws {
+        let fixture = try Fixture(holdHTTP: true)
+        defer { fixture.close() }
+        let address = try TableAddress(try #require(fixture.line()["endpoint"] as? String))
+        let session = try TableSession(file: fixture.dir.appendingPathComponent("isolated/seat.json"))
+        try await session.open(address: address, name: "Apple")
+        let code = try #require(await session.state.room?.code)
+        try fixture.tell("join", code: code)
+        try await session.poll(immediate: true)
+        let before = await session.state
+        try fixture.tell("drop-chat")
+        do {
+            try await session.pollChat(immediate: true)
+            Issue.record("The fixture dropped the optional request, but the client reported success")
+        } catch is URLError {}
+        let after = await session.state
+        #expect(after.connected && after.room == before.room)
+        try await session.start()
+        let started = try #require(await session.state.room?.projection)
+        try await session.play(.init(placement: try #require(started.legalPlacements.first)))
+        let moved = await session.state
+        #expect(moved.connected && moved.room?.record?.moves.count == 1)
+        try fixture.tell("restore-chat")
+        try fixture.tell("chat")
+        try await session.pollChat(immediate: true)
+        #expect(await session.state.chat.last?.text == "From the browser")
+
+        let ownerFile = fixture.dir.appendingPathComponent("revoked/seat.json")
+        let oldView = try TableSession(file: ownerFile)
+        try await oldView.open(address: address, name: "Departing host")
+        let guest = try TableSession(file: fixture.dir.appendingPathComponent("guest/seat.json"))
+        try await guest.open(
+            address: address, code: try #require(await oldView.state.room?.code), name: "Remaining guest")
+        let sameSeat = try TableSession(file: ownerFile)
+        try await sameSeat.resume()
+        try await sameSeat.leaveLobby()
+        do {
+            try await oldView.pollChat(immediate: true)
+            Issue.record("The departed seat retained chat access")
+        } catch let TableRoomError.server(status, _) { #expect(status == 401) }
+        #expect(await oldView.state.connected == false)
+        await #expect(throws: TableRoomError.offline) { try await oldView.voice() }
+    }
+
 #endif

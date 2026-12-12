@@ -51,9 +51,7 @@ class VoiceService : Service() {
                     Bundle().apply {
                         putString("state", state.name)
                         putString("problem", failure)
-                        putStringArrayList("ids", ArrayList(peers.map { it.id }))
-                        putStringArrayList("names", ArrayList(peers.map { it.name }))
-                        putFloatArray("levels", peers.map { it.volume }.toFloatArray())
+                        putVoicePeers(peers)
                     }
                 }
                 .collect { data ->

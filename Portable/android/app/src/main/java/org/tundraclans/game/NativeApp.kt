@@ -28,6 +28,7 @@ internal fun NativeApp(model: TableModel, openArchive: () -> Unit, askMic: (Bool
     val w = LocalWords.current
     val room by model.rooms.view.collectAsStateWithLifecycle()
     val audio by model.voice.state.collectAsStateWithLifecycle()
+    val peers by model.voice.peers.collectAsStateWithLifecycle()
     var panel by rememberSaveable { mutableStateOf<String?>(null) }
     val snack = remember { SnackbarHostState() }
     val game =
@@ -156,6 +157,13 @@ internal fun NativeApp(model: TableModel, openArchive: () -> Unit, askMic: (Bool
                 }
             }
             HorizontalDivider(color = Soft.copy(alpha = .17f))
+            if (
+                panel == null &&
+                    room?.connected == true &&
+                    (model.page == Page.LOBBY || model.page == Page.ONLINE_TABLE)
+            ) {
+                VoiceSubscriptionNotice(audio, peers, room!!.roster) { panel = "voice" }
+            }
             if (audio == AudioState.SPEAKING)
                 TextButton(
                     onClick = { model.voice.microphone(false) },

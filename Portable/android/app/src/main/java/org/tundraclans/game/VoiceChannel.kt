@@ -92,12 +92,7 @@ internal class VoiceChannel(
                                 deadline?.cancel()
                                 deadline = null
                             }
-                            val ids = b.getStringArrayList("ids").orEmpty()
-                            val names = b.getStringArrayList("names").orEmpty()
-                            val levels = b.getFloatArray("levels")
-                            people.value = ids.mapIndexed { i, id ->
-                                VoicePeer(id, names.getOrNull(i) ?: id, levels?.getOrNull(i) ?: 1f)
-                            }
+                            people.value = b.voicePeers()
                         }
                     }
                     true

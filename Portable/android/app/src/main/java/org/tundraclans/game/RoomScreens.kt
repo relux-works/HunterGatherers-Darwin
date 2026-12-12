@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -422,6 +425,40 @@ private fun reactionName(w: Words, r: String) =
     }
 
 @Composable
+internal fun VoiceSubscriptionNotice(
+    state: AudioState,
+    peers: List<VoicePeer>,
+    members: Set<String>,
+    openVoice: (() -> Unit)? = null,
+) {
+    if (state != AudioState.LISTENING && state != AudioState.SPEAKING) return
+    val unavailable = peers.filter { it.subscriptionFailed && it.id in members }
+    if (unavailable.isEmpty()) return
+    val w = LocalWords.current
+    val notice = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    if (openVoice != null) {
+        TextButton(onClick = openVoice, modifier = notice.testTag("voice-reception-details")) {
+            Text(
+                w("Audio missing · Open voice channel", "Не всех слышно · Открыть голосовую связь"),
+                color = Ember,
+            )
+        }
+    } else {
+        val names = unavailable.joinToString { peer ->
+            peer.name.takeUnless { it.isBlank() || it == peer.id } ?: w("another player", "игрок")
+        }
+        Text(
+            w(
+                "Couldn’t receive a voice stream ($names). Disconnect audio, then join as a listener to try again.",
+                "Не удалось подключить звук ($names). Отключите звук и снова подключитесь слушателем.",
+            ),
+            modifier = notice.testTag("voice-reception-notice"),
+            color = Ember,
+        )
+    }
+}
+
+@Composable
 internal fun VoicePanel(
     model: TableModel,
     room: RoomView,
@@ -434,6 +471,7 @@ internal fun VoicePanel(
     val peers by model.voice.peers.collectAsStateWithLifecycle()
     val problem by model.voice.problem.collectAsStateWithLifecycle()
     Sheet(w("Voice channel", "Голосовая связь"), close) {
+        if (room.connected) VoiceSubscriptionNotice(state, peers, room.roster)
         if (!room.connected || problem != null)
             Text(
                 when {

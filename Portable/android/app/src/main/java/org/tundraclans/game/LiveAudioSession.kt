@@ -10,7 +10,9 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.ParticipantTrackPermission
+import io.livekit.android.room.participant.RemoteParticipant
 import io.livekit.android.room.track.RemoteAudioTrack
+import io.livekit.android.room.track.RemoteTrackPublication
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -39,8 +41,6 @@ internal enum class AudioState {
     LISTENING,
     SPEAKING,
 }
-
-internal data class VoicePeer(val id: String, val name: String, val volume: Float)
 
 internal fun nativeVoiceAudioOptions() =
     AudioOptions(
@@ -114,6 +114,7 @@ internal class LiveAudioSession(
     private var watchdog: Job? = null
     private var teardown: Job? = null
     private var mediaWatch = MediaWatch()
+    private var subscriptions = VoiceSubscriptions()
 
     fun listen() {
         if (mutable.value != AudioState.OFF) return
@@ -163,9 +164,85 @@ internal class LiveAudioSession(
                                 is RoomEvent.Disconnected,
                                 is RoomEvent.Reconnecting ->
                                     failed("connection", IllegalStateException("voice"))
+                                is RoomEvent.TrackSubscriptionFailed -> {
+                                    val peer = event.participant
+                                    val id = peer.identity ?: return@collect
+                                    if (
+                                        current.remoteParticipants[id] !== peer ||
+                                            id.value !in members()
+                                    )
+                                        return@collect
+                                    val publication = peer.trackPublications[event.sid]
+                                    if (BuildConfig.DEBUG) {
+                                        val category =
+                                            subscriptionFailureCategory(
+                                                event.exception,
+                                                publication != null,
+                                                (publication as? RemoteTrackPublication)
+                                                    ?.subscriptionAllowed,
+                                            )
+                                        diagnostic("subscription-" + category)
+                                    }
+                                    subscriptions.failed(
+                                        peer.sid.value,
+                                        event.sid,
+                                        publication?.kind,
+                                        publication?.track is RemoteAudioTrack &&
+                                            publication.subscribed,
+                                    )
+                                    refreshPeers(current)
+                                }
+                                is RoomEvent.TrackSubscribed -> {
+                                    val peer = event.participant
+                                    if (
+                                        event.track is RemoteAudioTrack &&
+                                            current.hasCurrentPeer(peer) &&
+                                            peer.trackPublications[event.publication.sid]?.track ===
+                                                event.track
+                                    ) {
+                                        subscriptions.received(
+                                            peer.sid.value,
+                                            event.publication.sid,
+                                            peer.trackPublications.keys,
+                                        )
+                                    }
+                                    refreshPeers(current)
+                                }
+                                is RoomEvent.TrackPublished -> {
+                                    val peer =
+                                        event.participant as? RemoteParticipant ?: return@collect
+                                    if (
+                                        !current.hasCurrentPeer(peer) ||
+                                            peer.trackPublications[event.publication.sid] !==
+                                                event.publication
+                                    )
+                                        return@collect
+                                    subscriptions.published(
+                                        event.participant.sid.value,
+                                        event.publication.sid,
+                                        event.publication.kind,
+                                    )
+                                    refreshPeers(current)
+                                }
+                                is RoomEvent.TrackUnpublished -> {
+                                    val peer =
+                                        event.participant as? RemoteParticipant ?: return@collect
+                                    if (
+                                        !current.hasCurrentPeer(peer) ||
+                                            event.publication.sid in peer.trackPublications
+                                    )
+                                        return@collect
+                                    subscriptions.unpublished(
+                                        event.participant.sid.value,
+                                        event.publication.sid,
+                                    )
+                                    refreshPeers(current)
+                                }
+                                is RoomEvent.ParticipantDisconnected -> {
+                                    subscriptions.departed(event.participant.sid.value)
+                                    refreshPeers(current)
+                                }
                                 is RoomEvent.ParticipantConnected,
-                                is RoomEvent.ParticipantDisconnected,
-                                is RoomEvent.TrackSubscribed,
                                 is RoomEvent.TrackUnsubscribed -> refreshPeers(current)
                                 else -> Unit
                             }
@@ -255,6 +332,9 @@ internal class LiveAudioSession(
         teardown?.join()
     }
 
+    private fun Room.hasCurrentPeer(peer: RemoteParticipant): Boolean =
+        peer.identity?.let { remoteParticipants[it] === peer } == true
+
     private fun refreshPeers(current: Room) {
         mutablePeers.value =
             current.remoteParticipants.map { (id, participant) ->
@@ -271,6 +351,7 @@ internal class LiveAudioSession(
                     id.value,
                     participant.name?.takeIf { it.isNotBlank() } ?: id.value,
                     volume,
+                    subscriptions.unavailable(participant.sid.value),
                 )
             }
     }
@@ -379,6 +460,7 @@ internal class LiveAudioSession(
         publication?.cancel()
         publication = null
         mutablePeers.value = emptyList()
+        subscriptions = VoiceSubscriptions()
         volumes.clear()
         mutable.value = AudioState.OFF
         observer?.cancel()

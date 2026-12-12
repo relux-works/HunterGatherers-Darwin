@@ -4,6 +4,7 @@
 import argparse
 import json
 import struct
+import subprocess
 from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
@@ -36,6 +37,29 @@ def verify(path, expected_abis):
         names = archive.namelist()
         if len(set(names)) != len(names):
             raise ValueError("Duplicate archive entries")
+        runtime = [
+            ("data/tiles.json", repo / "Specs/tile_db_new.json"),
+            ("data/tile_db.json", repo / "Specs/tile_db.json"),
+            ("native/table.js", repo / "Portable/android/app/src/main/assets/native/table.js"),
+        ]
+        runtime += [
+            (p.relative_to(repo / "Portable").as_posix(), p)
+            for p in (repo / "Portable/engine").rglob("*.js")
+            if "tests" not in p.relative_to(repo / "Portable/engine").parts
+        ]
+        for asset, source in runtime:
+            target = prefix + "assets/" + asset
+            expected = source.read_bytes()
+            if asset.startswith("data/"):
+                # The shared builder compacts both source catalogs using Node.
+                # Keep its exact number/string serialization, array order and
+                # booleans, rather than equating different JSON scalar types.
+                expected = subprocess.run(
+                    ["node", "-e", "process.stdout.write(JSON.stringify(JSON.parse(require('node:fs').readFileSync(0,'utf8'))))"],
+                    input=expected, stdout=subprocess.PIPE, check=True
+                ).stdout
+            if target not in names or archive.read(target) != expected:
+                raise ValueError("Packaged rules differ from source: " + asset)
         pictures = {n for n in names if n.startswith(prefix + "assets/native-tiles/") and not n.endswith("/")}
         expected = {prefix + "assets/native-tiles/" + t["id"] + ".png" for t in catalog}
         if pictures != expected or len(expected) != len(catalog):
@@ -60,7 +84,7 @@ def verify(path, expected_abis):
                     raise ValueError("APK native library ZIP alignment: " + member.filename)
         if set(libs) != expected_abis or any(not REQUIRED <= items for items in libs.values()):
             raise ValueError("Incomplete rules or voice ABI set")
-    print(f"{path.name}: {len(pictures)} paintings, {', '.join(sorted(libs))}, alignment verified")
+    print(f"{path.name}: {len(runtime)} rules/catalog files, {len(pictures)} paintings, {', '.join(sorted(libs))}, alignment verified")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
         android:theme="@style/TundraTheme">
         <service android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService" tools:node="remove"/>
         <service android:name=".VoiceService" android:exported="false" android:process=":voice"/>
-        <activity android:name=".LegacyActivity" android:exported="false"
+        <activity android:name=".LegacyActivity" android:exported="false" android:process=":archive"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout"/>
         <activity android:name=".GameActivity" android:exported="true" android:launchMode="singleTop"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout">

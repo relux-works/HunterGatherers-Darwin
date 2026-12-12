@@ -30,7 +30,7 @@ internal val ClanColors =
         Color(0xff8ac5e0),
         Color(0xffcdb0df),
     )
-internal val DisplayFace = FontFamily(Font(R.font.cormorant_garamond))
+internal val DisplayFace = FontFamily(Font(R.font.cormorant_garamond, weight = FontWeight.SemiBold))
 
 internal class Words(val russian: Boolean) {
     operator fun invoke(en: String, ru: String) = if (russian) ru else en

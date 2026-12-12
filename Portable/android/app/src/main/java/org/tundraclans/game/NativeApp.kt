@@ -227,6 +227,20 @@ internal fun NativeApp(model: TableModel, openArchive: () -> Unit, askMic: (Bool
                 )
             }
     }
+    if (model.archiveFailure)
+        Sheet(w("Web table unavailable", "Веб-стол недоступен"), model::dismissArchiveFailure) {
+            Detail(
+                w(
+                    "The system web display closed unexpectedly. Your previous games remain on this device. You can continue at the native table, or update Android System WebView or Chrome before trying again.",
+                    "Системный веб-экран неожиданно закрылся. Прежние сохранения остались на устройстве. Можно продолжить за нативным столом или обновить Android System WebView либо Chrome перед повторной попыткой.",
+                )
+            )
+            Secondary(
+                w("Try the web table again", "Ещё раз открыть веб-стол"),
+                openArchive,
+                "archive-retry",
+            )
+        }
     if (model.pendingImport != null)
         Sheet(w("Import archived game?", "Перенести архивную партию?"), model::cancelImport) {
             Detail(

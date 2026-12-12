@@ -12,6 +12,7 @@ import sys
 APP = "org.tundraclans.game.smoke"
 TEST_APP = APP + ".test"
 RUNNER = "androidx.test.runner.AndroidJUnitRunner"
+ARCHIVE_RUNNER = "org.tundraclans.game.ArchiveTestRunner"
 NATIVE_CASE = "org.tundraclans.game.NativeTableTest#offlineTurnAndColdRestore"
 ARCHIVE_CASE = "org.tundraclans.game.PackagedGameTest#offlineTurnAndRestore"
 PORTABLE = Path(__file__).resolve().parents[1]
@@ -39,7 +40,7 @@ def run(argv, timeout=90):
     return completed.stdout.strip()
 
 
-def verify_apks(aapt, app, tests):
+def verify_apks(aapt, app, tests, archive=False):
     # Reject production or unrelated packages before the first installation command.
     for apk, expected in ((app, APP), (tests, TEST_APP)):
         info = run([aapt, "dump", "badging", str(apk)])
@@ -49,8 +50,21 @@ def verify_apks(aapt, app, tests):
         if "uses-permission: name='android.permission.INTERNET'" in info:
             raise ValueError(f"{apk.name} must be an offline-only test package.")
     manifest = run([aapt, "dump", "xmltree", str(tests), "AndroidManifest.xml"])
-    if not re.search(r'android:targetPackage\([^)]*\)="' + re.escape(APP) + '"', manifest):
-        raise ValueError("Instrumentation is not scoped to the smoke application.")
+    wanted = ARCHIVE_RUNNER if archive else RUNNER
+    blocks = re.split(r"(?m)^\s*E: instrumentation\b", manifest)[1:]
+    for section in blocks:
+        attributes = re.split(r"(?m)^\s*E: ", section, maxsplit=1)[0]
+        fields = dict(re.findall(r'android:(name|targetPackage|targetProcesses)\([^)]*\)="([^"]+)"', attributes))
+        if fields.get("name") != wanted:
+            continue
+        if fields.get("targetPackage") != APP:
+            raise ValueError("The chosen instrumentation does not target the disposable smoke application.")
+        expected_process = APP + ":archive" if archive else APP
+        if fields.get("targetProcesses", APP) != expected_process:
+            raise ValueError("The chosen instrumentation does not target the expected smoke process.")
+        break
+    else:
+        raise ValueError(f"The test APK does not contain the requested instrumentation: {wanted}.")
 
 
 def main():
@@ -70,9 +84,11 @@ def main():
     adb += ["-s", args.serial]
     aapt = tool(args.aapt, "build-tools/37.0.0", "aapt")
     app, tests = args.apk.resolve(strict=True), args.test_apk.resolve(strict=True)
-    verify_apks(aapt, app, tests)
+    verify_apks(aapt, app, tests, args.archive)
     if run(adb + ["get-state"]) != "device":
         raise RuntimeError("The selected device is unavailable.")
+    if args.archive and int(run(adb + ["shell", "getprop", "ro.build.version.sdk"])) < 26:
+        raise ValueError("The archive instrumentation requires API 26+ for android:targetProcesses. Native smoke and normal archive use support API 24+.")
     is_virtual = any(run(adb + ["shell", "getprop", prop]) == "1"
                      for prop in ("ro.kernel.qemu", "ro.boot.qemu"))
     if not is_virtual and not args.lab_device:
@@ -84,8 +100,9 @@ def main():
     for phase in ("turn", "restore"):
         run(adb + ["shell", "am", "force-stop", APP])
         case = ARCHIVE_CASE if args.archive else NATIVE_CASE
+        runner = ARCHIVE_RUNNER if args.archive else RUNNER
         output = run(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case,
-                            "-e", "phase", phase, TEST_APP + "/" + RUNNER], timeout=300)
+                            "-e", "phase", phase, TEST_APP + "/" + runner], timeout=300)
         print(f"Android smoke phase {phase}\n{output}", flush=True)
         if not re.search(r"^OK \(1 tests?\)\s*$", output, re.MULTILINE):
             raise RuntimeError(f"The {phase} phase did not report one passing instrumented test.")

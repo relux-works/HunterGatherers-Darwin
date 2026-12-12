@@ -154,6 +154,17 @@ internal class TableModel(app: Application) : AndroidViewModel(app) {
         warning = null
     }
 
+    var archiveFailure by mutableStateOf(false)
+        private set
+
+    fun archiveFailed() {
+        archiveFailure = true
+    }
+
+    fun dismissArchiveFailure() {
+        archiveFailure = false
+    }
+
     var pendingInvite by mutableStateOf<NativeInvite?>(null)
         private set
 

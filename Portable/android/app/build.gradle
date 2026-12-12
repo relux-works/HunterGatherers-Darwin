@@ -55,6 +55,20 @@ android {
         throw new GradleException('Instrumentation uses a dedicated smoke or onlineSmoke app ID')
     }
     testBuildType instrumentationBuild
+    def archiveProbe = providers.gradleProperty('tundraArchiveInstrumentation').orElse('false').get() == 'true'
+    if (archiveProbe && instrumentationBuild != 'smoke') {
+        throw new GradleException('Archive instrumentation requires the offline smoke app')
+    }
+    if (archiveProbe) {
+        sourceSets.androidTest {
+            java.setSrcDirs(['src/archiveProbe/java'])
+            kotlin.setSrcDirs(['src/archiveProbe/kotlin'])
+            manifest.srcFile 'src/archiveProbe/AndroidManifest.xml'
+        }
+    }
+    if (instrumentationBuild == 'onlineSmoke') {
+        sourceSets.androidTest.kotlin.srcDir 'src/onlineProbe/kotlin'
+    }
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {
@@ -69,7 +83,7 @@ android {
         targetSdk 36
         versionCode 2
         versionName '0.2.0'
-        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        testInstrumentationRunner(archiveProbe ? 'org.tundraclans.game.ArchiveTestRunner' : 'androidx.test.runner.AndroidJUnitRunner')
         buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'false'
         // The native rules, LiveKit FFI and WebRTC libraries all ship these ABIs.
         // A single-ABI sideload uses -PtundraAbi=arm64-v8a without changing the app ID.

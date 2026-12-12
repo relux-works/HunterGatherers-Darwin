@@ -1,9 +1,11 @@
 <resources>
-    <style name="TundraTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#122d32</item>
+    <color name="tundra_launch">#122d32</color>
+    <style name="TundraBaseTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/tundra_launch</item>
         <item name="android:colorAccent">#dfb878</item>
-        <item name="android:statusBarColor">#122d32</item>
-        <item name="android:navigationBarColor">#122d32</item>
+        <item name="android:statusBarColor">@color/tundra_launch</item>
+        <item name="android:navigationBarColor">@color/tundra_launch</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+    <style name="TundraTheme" parent="@style/TundraBaseTheme"/>
 </resources>

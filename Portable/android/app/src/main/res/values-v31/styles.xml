@@ -1,0 +1,8 @@
+<resources>
+    <style name="TundraTheme" parent="@style/TundraBaseTheme">
+        <item name="android:windowSplashScreenBackground">@color/tundra_launch</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/tundra_launch</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/tundra_icon</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

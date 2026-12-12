@@ -168,13 +168,6 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                             )
                         }
                     }
-                    if (model.prefs.hints)
-                        Detail(
-                            w(
-                                "Tap a + cell or choose one below. Rivers, forest and grass must match every neighbour.",
-                                "Нажмите клетку с + или выберите её кнопкой. Реки, лес и луг должны совпасть со всеми соседями.",
-                            )
-                        )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Secondary(
                             w("Rotate ↻", "Повернуть ↻"),
@@ -187,6 +180,13 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                         )
                         Secondary(w("Next cell", "Другая клетка"), ::step, "next-cell", active)
                     }
+                    if (model.prefs.hints)
+                        Detail(
+                            w(
+                                "Tap a + cell or choose one below. Rivers, forest and grass must match every neighbour.",
+                                "Нажмите клетку с + или выберите её кнопкой. Реки, лес и луг должны совпасть со всеми соседями.",
+                            )
+                        )
                 } else {
                     val player = game.players[game.current]
                     Detail(

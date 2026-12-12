@@ -1,7 +1,11 @@
 package org.tundraclans.game
 
 import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKit
+import io.livekit.android.LiveKitOverrides
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
@@ -94,7 +98,7 @@ internal class LiveAudioSession(
     private var observer: Job? = null
     private var watchdog: Job? = null
     private var teardown: Job? = null
-    private var lastInboundPackets = 0L
+    private var mediaWatch = MediaWatch()
 
     fun listen() {
         if (mutable.value != AudioState.OFF) return
@@ -116,14 +120,37 @@ internal class LiveAudioSession(
                 val current =
                     try {
                         withContext(Dispatchers.Default) {
-                            constructing = LiveKit.create(context.applicationContext)
+                            constructing =
+                                LiveKit.create(
+                                    context.applicationContext,
+                                    overrides =
+                                        LiveKitOverrides(
+                                            audioOptions =
+                                                AudioOptions(
+                                                    javaAudioDeviceModuleCustomizer = { builder ->
+                                                        // The input presented to WebRTC is a single
+                                                        // 10 ms PCM
+                                                        // frame at a declared rate. Android can
+                                                        // resample the
+                                                        // hardware route; keep LiveKit's output and
+                                                        // routing.
+                                                        builder
+                                                            .setInputSampleRate(48_000)
+                                                            .setUseStereoInput(false)
+                                                            .setAudioFormat(
+                                                                AudioFormat.ENCODING_PCM_16BIT
+                                                            )
+                                                    }
+                                                )
+                                        ),
+                                )
                         }
                         requireNotNull(constructing).also { constructing = null }
                     } finally {
                         // A canceled setup cannot orphan a just-created native room.
                         constructing?.release()
                     }
-                lastInboundPackets = 0
+                mediaWatch = MediaWatch()
                 room = current
                 val connected = CompletableDeferred<Unit>()
                 observer =
@@ -153,20 +180,21 @@ internal class LiveAudioSession(
                     if (current.state != Room.State.CONNECTED) connected.await()
                 }
                 stage = "transport"
-                withTimeout(32_000) { while (!activeTransport(current)) delay(600) }
+                withTimeout(32_000) {
+                    while (observeTransport(current) != MediaVerdict.VERIFIED) delay(600)
+                }
                 if (room === current) {
                     mutable.value = AudioState.LISTENING
                     stage = "peers"
                     refreshPeers(current)
                     diagnostic("listening")
                     watchdog = scope.launch {
-                        var misses = 0
                         while (room === current) {
                             delay(3000)
-                            if (current.state == Room.State.CONNECTED && activeTransport(current))
-                                misses = 0
-                            else misses++
-                            if (misses >= 3) {
+                            if (
+                                current.state != Room.State.CONNECTED ||
+                                    observeTransport(current) == MediaVerdict.LOST
+                            ) {
                                 failed("transport", IllegalStateException("voice"))
                                 break
                             }
@@ -187,8 +215,8 @@ internal class LiveAudioSession(
 
     // Signalling can join a room before ICE selects a usable pair. Only a
     // succeeded selected transport can promote the native UI to listening.
-    private suspend fun activeTransport(current: Room): Boolean = coroutineScope {
-        suspend fun sample(publisher: Boolean): AudioPathEvidence =
+    private suspend fun observeTransport(current: Room): MediaVerdict = coroutineScope {
+        suspend fun sample(publisher: Boolean): AudioPathEvidence? =
             withTimeoutOrNull(6000) {
                 withContext(Dispatchers.IO) {
                     suspendCancellableCoroutine { continuation ->
@@ -197,13 +225,15 @@ internal class LiveAudioSession(
                                 report.statsMap.values.map { stat ->
                                     MediaStat(stat.id, stat.type, stat.members)
                                 }
-                            val evidence = audioPathEvidence(rows)
+                            val evidence =
+                                audioPathEvidence(rows)
+                                    .copy(timestamp = report.timestampUs.toLong())
                             if (BuildConfig.DEBUG) {
                                 // Counts and state categories only. No addresses, SDP, track
                                 // IDs, candidate IDs, display names or credentials enter logs.
                                 android.util.Log.d(
                                     "TundraVoice",
-                                    "stats publisher=$publisher selected=${evidence.selected} inbound=${evidence.packets>0} types=${rows.size} closed=${evidence.closed}",
+                                    "stats publisher=$publisher selected=${evidence.selected} inbound=${evidence.packets>0} types=${rows.size} closed=${evidence.closed} onTime=${continuation.isActive}",
                                 )
                             }
                             if (continuation.isActive) continuation.resume(evidence)
@@ -212,14 +242,16 @@ internal class LiveAudioSession(
                         else current.getSubscriberRTCStats(callback)
                     }
                 }
-            } ?: AudioPathEvidence(false, 0, false)
+            }
         val subscriber = async { sample(false) }
         val publisher = async { sample(true) }
-        val pair = listOf(subscriber.await(), publisher.await())
-        val packets = pair.maxOf { it.packets }
-        val fresh = packets > lastInboundPackets
-        lastInboundPackets = packets
-        pair.any { it.selected } || (fresh && pair.any { it.packets == packets && !it.closed })
+        val verdict =
+            mediaWatch.observe(
+                android.os.SystemClock.elapsedRealtime(),
+                mapOf("sub" to subscriber.await(), "pub" to publisher.await()),
+            )
+        diagnostic("transport-" + verdict.name.lowercase())
+        verdict
     }
 
     suspend fun awaitStopped() {
@@ -276,6 +308,17 @@ internal class LiveAudioSession(
     fun microphone(enabled: Boolean) {
         val current = room ?: return
         if (mutable.value !in listOf(AudioState.LISTENING, AudioState.SPEAKING)) return
+        if (
+            enabled &&
+                AudioRecord.getMinBufferSize(
+                    48_000,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                ) <= 0
+        ) {
+            lastProblem.value = "input"
+            return
+        }
         wantsMic = enabled
         lastProblem.value = null
         if (publication?.isActive == true) return

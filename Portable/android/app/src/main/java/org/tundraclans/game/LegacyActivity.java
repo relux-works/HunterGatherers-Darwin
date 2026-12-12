@@ -9,8 +9,6 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.SystemClock;
-import android.view.Gravity;
 import android.view.WindowInsets;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
@@ -22,8 +20,6 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.TextView;
 
 import androidx.webkit.WebViewAssetLoader;
 
@@ -35,16 +31,18 @@ public final class LegacyActivity extends Activity {
     private static final String HOST = WebViewAssetLoader.DEFAULT_DOMAIN;
     private static final String START = "https://" + HOST + "/assets/index.html";
     private static final int BACKGROUND = Color.rgb(18, 45, 50);
-    private final RendererRecovery recovery = new RendererRecovery();
-    private final Runnable reopen = this::openGame;
+    static final int RETURNED = RESULT_FIRST_USER;
+    static final int PROVIDER_UNAVAILABLE = RESULT_FIRST_USER + 1;
     private WebViewAssetLoader assets;
     private FrameLayout screen;
     private WebView game;
-    private boolean resumed;
-    private boolean awaitingAutomaticRestart;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (!ArchiveVisit.claim(getIntent())) {
+            providerUnavailable();
+            return;
+        }
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackgroundColor(BACKGROUND);
@@ -62,7 +60,7 @@ public final class LegacyActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         Button back = new Button(this);
         back.setText(R.string.archive_back);
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> returnToGame());
         Button transfer = new Button(this);
         transfer.setText(R.string.archive_import);
         transfer.setOnClickListener(v -> importLocal());
@@ -84,8 +82,6 @@ public final class LegacyActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     private void openGame() {
         if (isFinishing() || isDestroyed() || game != null) return;
-        awaitingAutomaticRestart = false;
-        screen.removeCallbacks(reopen);
         screen.removeAllViews();
         try {
             game = new WebView(this);
@@ -103,7 +99,7 @@ public final class LegacyActivity extends Activity {
             game.loadUrl(START);
         } catch (RuntimeException unavailableProvider) {
             discardGame();
-            showRecovery(false);
+            providerUnavailable();
         }
     }
 
@@ -130,7 +126,7 @@ public final class LegacyActivity extends Activity {
             if (view == game) {
                 discardGame();
                 if (!isFinishing() && !isDestroyed()) {
-                    showRecovery(recovery.shouldRestartAutomatically(SystemClock.elapsedRealtime()));
+                    providerUnavailable();
                 }
             }
             return true;
@@ -146,49 +142,25 @@ public final class LegacyActivity extends Activity {
         }
     }
 
-    private void showRecovery(boolean automatic) {
-        awaitingAutomaticRestart = automatic;
-        screen.removeAllViews();
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setGravity(Gravity.CENTER);
-        int padding = Math.round(24 * getResources().getDisplayMetrics().density);
-        panel.setPadding(padding, padding, padding, padding);
-        TextView title = new TextView(this);
-        title.setText(automatic ? R.string.reopening : R.string.renderer_stopped);
-        title.setTextSize(22);
-        title.setGravity(Gravity.CENTER);
-        title.setTextColor(Color.WHITE);
-        panel.addView(title);
-        if (automatic) {
-            panel.addView(new ProgressBar(this));
-            if (resumed) screen.postDelayed(reopen, 450);
-        } else {
-            TextView detail = new TextView(this);
-            detail.setText(R.string.renderer_recovery);
-            detail.setGravity(Gravity.CENTER);
-            detail.setPadding(0, padding, 0, padding);
-            panel.addView(detail);
-            Button retry = new Button(this);
-            retry.setText(R.string.retry);
-            retry.setOnClickListener(v -> {
-                recovery.userRequestedRestart(SystemClock.elapsedRealtime());
-                openGame();
-            });
-            panel.addView(retry);
-        }
-        screen.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+    private void returnToGame() {
+        setResult(RETURNED);
+        finish();
+    }
+
+    private void providerUnavailable() {
+        setResult(PROVIDER_UNAVAILABLE);
+        finish();
     }
 
     @Override public void onBackPressed() { onGameBack(); }
 
     private void onGameBack() {
         if (game == null) {
-            finish();
+            returnToGame();
             return;
         }
         game.evaluateJavascript("typeof window.tundraBack === 'function' && window.tundraBack() === true",
-                handled -> { if (!"true".equals(handled)) finish(); });
+                handled -> { if (!"true".equals(handled)) returnToGame(); });
     }
 
     private void importLocal() {
@@ -209,21 +181,16 @@ public final class LegacyActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        resumed = false;
-        screen.removeCallbacks(reopen);
         if (game != null) game.onPause();
         super.onPause();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        resumed = true;
         if (game != null) game.onResume();
-        if (awaitingAutomaticRestart) screen.postDelayed(reopen, 450);
     }
 
     @Override protected void onDestroy() {
-        screen.removeCallbacks(reopen);
         discardGame();
         super.onDestroy();
     }

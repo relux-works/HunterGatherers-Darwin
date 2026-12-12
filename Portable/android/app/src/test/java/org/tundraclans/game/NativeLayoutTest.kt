@@ -12,6 +12,8 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -21,7 +23,41 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "en-rUS-w393dp-h820dp-port-mdpi")
 class NativeLayoutTest {
-    @get:Rule val ui = createAndroidComposeRule<GameActivity>()
+    private val ui = createAndroidComposeRule<GameActivity>()
+    @get:Rule
+    val fixture: RuleChain =
+        RuleChain.outerRule(
+                object : ExternalResource() {
+                    override fun before() {
+                        // Each simulated install starts without another layout test's
+                        // match or selected language. Only the test application's stores are used.
+                        val app =
+                            androidx.test.core.app.ApplicationProvider.getApplicationContext<
+                                Context
+                            >()
+                        for (name in
+                            listOf("native-table-v1", "native-rooms-v1", "native-chat-filters")) {
+                            check(
+                                app.getSharedPreferences(name, Context.MODE_PRIVATE)
+                                    .edit()
+                                    .clear()
+                                    .commit()
+                            )
+                        }
+                    }
+                }
+            )
+            .around(ui)
+
+    // Both authors remain visibly credited in native settings in both locales.
+    @Test
+    fun memorialCreditKeepsBothNames() {
+        ui.onNodeWithTag("settings").performClick()
+        ui.onNodeWithText("Game by Ivan Oparin and Alesia Cherniavskaia").assertExists()
+        ui.onNodeWithTag("lang-ru").performClick()
+        ui.onNodeWithText("Авторы игры — Ivan Oparin и Alesia Cherniavskaia").assertExists()
+        ui.onNodeWithTag("lang-en").performClick()
+    }
 
     private fun capture(file: String) {
         val image = ui.onRoot().captureToImage().asAndroidBitmap()
@@ -70,6 +106,21 @@ class NativeLayoutTest {
         capture("phone-table.png")
     }
 
+    // On a compact phone the actionable tile controls precede the explanatory
+    // paragraph. Keep placement confirmation visible while the tray scrolls.
+    @Test
+    @Config(qualifiers = "en-rUS-w384dp-h683dp-port-mdpi")
+    fun compactPhoneCanChooseCellBeforeScrolling() {
+        openTable()
+        val next =
+            ui.onNodeWithTag("next-cell").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val rotate =
+            ui.onNodeWithTag("rotate").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val place = ui.onNodeWithTag("place").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(next.bottom <= place.top + 1 && rotate.bottom <= place.top + 1)
+        assertTrue(next.height >= 44 && rotate.height >= 44)
+    }
+
     // This fixture was exported by the 0.1.0 release archive itself. The code
     // exercised here is the same result/confirmation path used by LegacyActivity.
     // A corrupt legal-history claim must preserve the previous accepted disk bytes.
@@ -77,7 +128,12 @@ class NativeLayoutTest {
     fun archivedReleaseImportIsTransactional() {
         openTable()
         val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TableModel::class.java] }
-        val store = ui.activity.getSharedPreferences("native-table-v1", Context.MODE_PRIVATE)
+        assertSame(ui.activity.application, model.getApplication<android.app.Application>())
+        val store =
+            ui.activity.applicationContext.getSharedPreferences(
+                "native-table-v1",
+                Context.MODE_PRIVATE,
+            )
         val initial = store.getString("local", null)
         val raw =
             javaClass.getResourceAsStream("/archive-0.1.0.json")!!.bufferedReader().use {

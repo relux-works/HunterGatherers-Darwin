@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+    <!-- Selected only for the explicit archive instrumentation APK. -->
+    <instrumentation android:name="org.tundraclans.game.ArchiveTestRunner"
+        android:targetPackage="org.tundraclans.game.smoke"
+        android:targetProcesses="org.tundraclans.game.smoke:archive"/>
+</manifest>

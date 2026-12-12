@@ -18,11 +18,17 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.content.ContextCompat
 
 class GameActivity : ComponentActivity() {
-    private val table by viewModels<TableModel>()
+    private val table by
+        viewModels<TableModel> {
+            androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory(application)
+        }
     private val archive =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK)
-                result.data?.getStringExtra("archived-record")?.let(table::imported)
+            when (result.resultCode) {
+                RESULT_OK -> result.data?.getStringExtra("archived-record")?.let(table::imported)
+                LegacyActivity.RETURNED -> Unit
+                else -> table.archiveFailed()
+            }
         }
     private var activateAfterGrant = false
     private val microphone =
@@ -52,7 +58,14 @@ class GameActivity : ComponentActivity() {
                 Feedback(table)
                 NativeApp(
                     table,
-                    openArchive = { archive.launch(Intent(this, LegacyActivity::class.java)) },
+                    openArchive = {
+                        table.dismissArchiveFailure()
+                        try {
+                            archive.launch(ArchiveVisit.intent(this))
+                        } catch (_: RuntimeException) {
+                            table.archiveFailed()
+                        }
+                    },
                     askMic = { activate ->
                         if (
                             ContextCompat.checkSelfPermission(

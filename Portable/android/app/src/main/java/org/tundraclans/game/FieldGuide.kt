@@ -72,6 +72,12 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
     var license by remember { mutableStateOf<String?>(null) }
     val deck = game?.deck ?: prefs.deck
     Sheet(w("Settings", "Настройки"), close) {
+        Detail(
+            w(
+                "Game by Ivan Oparin and Alesia Cherniavskaia",
+                "Авторы игры — Ivan Oparin и Alesia Cherniavskaia",
+            )
+        )
         Text(w("Language", "Язык"), color = Paper, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((k, t) in

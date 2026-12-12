@@ -467,6 +467,11 @@ internal fun VoicePanel(
                             "Voice could not connect. Check your connection and try again. Your game is still open.",
                             "Не удалось подключить звук. Проверьте соединение и попробуйте ещё раз. Партия по-прежнему открыта.",
                         )
+                    problem == "input" ->
+                        w(
+                            "This input cannot supply the microphone format. Listening is still available.",
+                            "Этот источник не поддерживает формат микрофона. Вы по-прежнему можете слушать.",
+                        )
                     problem == "publish" ->
                         w(
                             "Your microphone is off. Check the audio input and Android permission before trying again.",

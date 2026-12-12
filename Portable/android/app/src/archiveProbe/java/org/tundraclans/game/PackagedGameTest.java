@@ -44,7 +44,9 @@ public final class PackagedGameTest {
                 target.checkSelfPermission(Manifest.permission.INTERNET));
         SharedPreferences witness = target.getSharedPreferences("instrumented-turn", Context.MODE_PRIVATE);
         String phase = InstrumentationRegistry.getArguments().getString("phase", "turn");
-        try (ActivityScenario<LegacyActivity> activity = ActivityScenario.launch(LegacyActivity.class)) {
+        assertEquals("The optional archive runner must target the real WebView host", APP + ":archive",
+                processName(target));
+        try (ActivityScenario<LegacyActivity> activity = ActivityScenario.launch(ArchiveVisit.intent(target))) {
             waitFor(activity, "document.querySelector('[data-do=setup]')?.getClientRects().length > 0"
                             + " && document.documentElement.dataset.runtime !== 'unavailable'",
                     "offline game home");
@@ -87,6 +89,45 @@ public final class PackagedGameTest {
                     .putInt("pid", Process.myPid()).commit());
             activity.recreate();
             verifyResume(activity, record, nextPlayer);
+        }
+    }
+
+    private static String processName(Context target) {
+        android.app.ActivityManager manager = target.getSystemService(android.app.ActivityManager.class);
+        for (android.app.ActivityManager.RunningAppProcessInfo entry : manager.getRunningAppProcesses()) {
+            if (entry.pid == Process.myPid()) return entry.processName;
+        }
+        throw new AssertionError("Current instrumentation process not found");
+    }
+
+    // Checks the optional runner independently of WebView availability on the device.
+    @Test public void archiveRunnerHasRealProcessAndSandbox() throws Exception {
+        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        android.content.pm.ActivityInfo info = target.getPackageManager().getActivityInfo(
+                new android.content.ComponentName(target, LegacyActivity.class), 0);
+        assertEquals(APP, target.getPackageName());
+        assertEquals(APP + ":archive", processName(target));
+        assertEquals(info.processName, processName(target));
+        assertFalse(info.exported);
+        assertEquals(target.getApplicationInfo().dataDir, info.applicationInfo.dataDir);
+    }
+
+    // On a functioning WebView, the ordinary return button must produce the
+    // neutral, user-directed result instead of a provider-failure prompt.
+    @Test public void normalArchiveReturnIsNeutral() throws Exception {
+        Context target = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertEquals(APP + ":archive", processName(target));
+        try (ActivityScenario<LegacyActivity> activity = ActivityScenario.launchActivityForResult(ArchiveVisit.intent(target))) {
+            waitFor(activity, "document.readyState === 'complete' && typeof window.tundraBack === 'function'",
+                    "healthy compatibility table");
+            activity.onActivity(a -> {
+                java.util.ArrayList<android.view.View> matches = new java.util.ArrayList<>();
+                a.getWindow().getDecorView().findViewsWithText(matches, a.getString(R.string.archive_back),
+                        android.view.View.FIND_VIEWS_WITH_TEXT);
+                assertEquals(1, matches.size());
+                assertTrue(matches.get(0).performClick());
+            });
+            assertEquals(LegacyActivity.RETURNED, activity.getResult().getResultCode());
         }
     }
 

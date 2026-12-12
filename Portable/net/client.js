@@ -77,7 +77,11 @@ function baseAddress(value) {
   return url.href.replace(/\/?$/, '/');
 }
 
-async function request(base, path, { token, body, signal, method = body ? 'POST' : 'GET' } = {}) {
+async function request(
+  base,
+  path,
+  { token, body, signal, method = body ? 'POST' : 'GET', expected = 'room' } = {}
+) {
   const headers = { Accept: 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body) headers['Content-Type'] = 'application/json';
@@ -92,7 +96,8 @@ async function request(base, path, { token, body, signal, method = body ? 'POST'
     referrerPolicy: 'no-referrer'
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok || (!result.view && !result.left)) {
+  const valid = expected === 'room' ? result.view || result.left : result[expected];
+  if (!response.ok || !valid) {
     const error = new Error(result.error || 'Game server unavailable. Check the server address.');
     error.status = response.status;
     throw error;
@@ -301,6 +306,18 @@ export class RoomClient {
     return this.view;
   }
 
+  async tableRequest(action, expected, options = {}) {
+    const session = this.session;
+    if (!session || !this.view?.connected) throw new Error('Reconnect to the room first.');
+    const data = await request(session.endpoint, 'rooms/' + session.code + '/' + action, {
+      ...options,
+      token: session.token,
+      expected
+    });
+    if (session !== this.session) throw new Error('The active room changed.');
+    return data;
+  }
+
   async start() {
     return this.command('start', {});
   }
@@ -386,6 +403,9 @@ export class RoomClient {
     }
     this.view = {
       code: raw.code,
+      tableId: raw.tableId || null,
+      memberId: raw.memberId || null,
+      voiceAvailable: raw.voiceAvailable === true,
       mode: raw.mode,
       seat: raw.seat,
       players: raw.players,

@@ -58,21 +58,25 @@ export function credits() {
     `<p class="panel-lead">${msg('credits.intro')}</p>
   <p>${msg('credits.art')}</p>
   <p>${msg('credits.fonts')}</p>
-  <div class="fields">${show(msg('credits.cormorant'), 'font-cormorant', 'text-btn')}${show(msg('credits.inter'), 'font-inter', 'text-btn')}</div>`
+  <div class="fields">${show(msg('credits.cormorant'), 'font-cormorant', 'text-btn')}${show(msg('credits.inter'), 'font-inter', 'text-btn')}${show(msg('credits.voiceSDK'), 'voice-notices', 'text-btn')}</div>`
   );
 }
-export async function fontNotice(family) {
-  const cormorant = family === 'cormorant';
-  const filename = cormorant ? 'cormorantgaramond-OFL.txt' : 'inter-OFL.txt';
+export async function licenseNotice(kind) {
+  const notices = {
+    'font-cormorant': ['credits.cormorant', './visuals/fonts/cormorantgaramond-OFL.txt'],
+    'font-inter': ['credits.inter', './visuals/fonts/inter-OFL.txt'],
+    'voice-notices': ['credits.voiceSDK', './vendor/LiveKit-NOTICES.txt']
+  };
+  const [title, resource] = notices[kind];
   panel(
-    msg(cormorant ? 'credits.cormorant' : 'credits.inter'),
+    msg(title),
     show(icon('back') + msg('credits.back'), 'credits') +
       '<pre class="font-notice" id="font-notice"></pre>'
   );
   const element = document.getElementById('font-notice');
   element.textContent = msg('credits.reading');
   try {
-    const response = await fetch(new URL('./visuals/fonts/' + filename, import.meta.url));
+    const response = await fetch(new URL(resource, import.meta.url));
     if (!response.ok) throw Error('Notice unavailable');
     element.textContent = await response.text();
   } catch {
@@ -148,6 +152,7 @@ export function lobby(view) {
     msg('lobby.title'),
     `${roomPersistence(view)}<p class="panel-lead">${modeName(view.mode)} ${msg('lobby.forFriends')}</p><p class="network-code">${esc(view.code)}</p>
     <div class="button-row">${show(icon('copy') + msg('lobby.copy'), 'copy-code')}${show(msg('lobby.share'), 'share')}</div>
+    ${view.tableId ? '<button type="button" class="talk-launch" data-table-open>' + msg('table.open') + ' <span data-table-badge hidden></span></button>' : ''}
     <h3 class="panel-sub">${msg('lobby.players')}</h3>${view.players.map((p, i) => `<div class="lobby-seat"><span><span class="player-color" style="background:${colors[i]}"></span> ${esc(p.name)}${i === view.seat ? ` ${msg('lobby.you')}` : ''}</span><small>${p.connected ? msg('lobby.present') : msg('lobby.away')}</small></div>`).join('')}
     <p class="field-help">${!view.connected ? connectionNotice(view, 'lobby.offline') : view.host ? msg('lobby.ready') : msg('lobby.wait')}</p>
     <p class="field-error" id="form-error" role="alert"></p><div class="step-actions">${view.host ? `<button class="primary" data-do="start-room" ${!view.connected || view.players.length < 2 ? 'disabled' : ''}>${msg('action.start')}</button>` : ''}${view.terminal ? '' : show(msg('room.leave'), 'leave-room', 'quiet')}</div>${roomRecovery(view)}`

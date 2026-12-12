@@ -3,6 +3,12 @@
 > Institutional memory. Concise, factual, high-signal.
 > Newest entries first. One block per insight.
 
+## 2026-12-12 · Shared table communication
+
+- Version 0.2.0 adds authenticated, bounded chat history and an optional self-hosted voice service. Each table incarnation and seat gets a stable public identity. Chat cursors, media admission, and game revisions remain distinct.
+- Web and native room clients share the documented v1 HTTP contract. Opt-in native projections use the same validated engine state and seat-specific legal choices. Legacy match records remain readable.
+- A real local LiveKit/browser test checks two seats, silent admission, microphone consent, received Opus audio, mute and reconnect boundaries. Operator guidance, SDK rebuild instructions, and rollback steps are in `Portable/TABLE-SERVER.md` and `Portable/README.md`.
+
 ## 2026-12-12
 
 ### Portable edition and classic art archive

@@ -14,7 +14,11 @@ const required = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'engine/index.js',
-  'net/client.js'
+  'net/client.js',
+  'table-talk.js',
+  'table-talk.css',
+  'vendor/livekit-browser.js',
+  'vendor/LiveKit-NOTICES.txt'
 ];
 for (const name of required) await fs.access(path.join(portable, name));
 const catalog = await fs.readFile(path.join(portable, '../Specs/tile_db_new.json'), 'utf8');
@@ -41,9 +45,9 @@ async function walk(dir, base = '') {
 const paths = (await fs.readdir(portable, { withFileTypes: true }))
   .filter((e) => e.isFile() && /\.(html|js|css|webmanifest)$/.test(e.name))
   .map((e) => e.name);
-for (const dir of ['engine', 'visuals', 'icons'])
+for (const dir of ['engine', 'visuals', 'icons', 'net', 'vendor'])
   paths.push(...(await walk(path.join(portable, dir), dir + '/')));
-paths.push('net/client.js');
+
 const content = new Map();
 for (const name of paths.sort()) content.set(name, await fs.readFile(path.join(portable, name)));
 content.set('data/tiles.json', Buffer.from(JSON.stringify(JSON.parse(catalog))));

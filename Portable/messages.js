@@ -1,5 +1,7 @@
 // Player-facing copy. Each stable key pairs English and Russian; game identifiers stay language-neutral.
+import { tableMessages } from './table-messages.js';
 export const messages = Object.freeze({
+  ...tableMessages,
   'clan.cedar': ['Cedar', 'Кедр'],
   'clan.willow': ['Willow', 'Ива'],
   'clan.larch': ['Larch', 'Лиственница'],

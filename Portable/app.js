@@ -10,6 +10,7 @@ import {
   restoreGame
 } from './engine/index.js';
 import { RoomClient } from './net/client.js';
+import { TableTalk } from './table-talk.js';
 import { BoardView } from './board-view.js';
 import {
   colors,
@@ -29,7 +30,7 @@ import {
   guide,
   settings,
   credits,
-  fontNotice,
+  licenseNotice,
   roomPersistence,
   roomRecovery,
   connectionNotice,
@@ -109,6 +110,11 @@ let choices = [],
   actions = [],
   game = null,
   lastScreen = 'home';
+const tableTalk = new TableTalk((position) => {
+  if (!room?.game) return;
+  openOnline();
+  board?.focusPin(position);
+}, coords);
 configureDiagnostics(() => ({
   game: active === 'online' ? room?.game : local,
   deck: active === 'online' ? 'new-horizons' : localDeck,
@@ -204,6 +210,7 @@ function makeClient(endpoint) {
     },
     onChange: (view) => {
       room = view;
+      tableTalk.update(client, view);
       if (!view) {
         if (active === 'online') home();
         refreshSaved();
@@ -219,6 +226,7 @@ function makeClient(endpoint) {
         else lobby(view);
       }
       refreshSaved();
+      tableTalk.render();
     }
   });
 }
@@ -264,6 +272,7 @@ function refreshSaved() {
   $('#saved-area').hidden = !rows.length;
 }
 function home() {
+  tableTalk.camp();
   dismiss();
   board?.destroy();
   board = null;
@@ -571,11 +580,22 @@ function inspectTile(t) {
           ' · ' +
           esc(game.players[t.occupant.player].name) +
           '</p>'
+        : '') +
+      (active === 'online' &&
+      room?.tableId &&
+      game.board.some((tile) => tile.x === t.x && tile.y === t.y && tile.id === t.id)
+        ? '<button type="button" class="talk-launch" data-room-pin="' +
+          t.x +
+          ',' +
+          t.y +
+          '">' +
+          msg('table.pin') +
+          '</button>'
         : '')
   );
 }
 function boardLayout() {
-  roots.game.innerHTML = `<div class="game-head"><div><h1 class="game-title" id="table-name"></h1><div id="table-meta" class="subtle"></div></div><div class="board-tools">${control('guide', icon('book'), 'icon-btn')}${control('game-menu', icon('menu'), 'icon-btn')}</div></div>
+  roots.game.innerHTML = `<div class="game-head"><div><h1 class="game-title" id="table-name"></h1><div id="table-meta" class="subtle"></div></div><div class="board-tools">${active === 'online' && room?.tableId ? '<button type="button" class="talk-launch" data-table-open>' + msg('table.open') + ' <span data-table-badge hidden></span></button>' : ''}${control('guide', icon('book'), 'icon-btn')}${control('game-menu', icon('menu'), 'icon-btn')}</div></div>
     <div id="connection-state"></div><div class="game-layout"><div class="board-wrap"><canvas id="board" class="board-canvas" tabindex="0" data-i18n-aria-label="board.access" aria-label="${msg('board.access')}"></canvas><div class="board-caption" id="board-caption"></div><div class="camera-tools">${control('zoom-out', icon('minus'), '')}${control('zoom-in', icon('plus'), '')}${control('fit', icon('fit'), '')}</div></div>
     <aside class="hud"><div id="turn-panel" class="hud-block" aria-live="polite"></div><div class="hud-block score-box"><h3 data-i18n="board.clans">${msg('board.clans')}</h3><div id="scores"></div></div></aside></div>`;
   boardLabels();
@@ -905,8 +925,9 @@ document.addEventListener('click', async (e) => {
       break;
     case 'font-cormorant':
     case 'font-inter':
+    case 'voice-notices':
       modal = 'font-notice';
-      await fontNotice(el.dataset.do === 'font-cormorant' ? 'cormorant' : 'inter');
+      await licenseNotice(el.dataset.do);
       break;
     case 'close':
       dismiss();
@@ -1097,6 +1118,10 @@ $('#panel').addEventListener('click', (e) => {
   }
 });
 window.tundraBack = () => {
+  if (tableTalk.dialog.open) {
+    tableTalk.close();
+    return true;
+  }
   if ($('#panel').open && modal === 'font-notice') {
     modal = 'credits';
     credits();

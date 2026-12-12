@@ -1,0 +1,13 @@
+{
+  "name": "tundra-media-sdk-bundles",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "livekit-client": "2.26.3",
+    "livekit-server-sdk": "2.20.2",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

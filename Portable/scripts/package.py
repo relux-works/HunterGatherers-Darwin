@@ -65,14 +65,21 @@ def main():
               if file.is_file() and not file.name.startswith(".")}
     server = {"public/" + name: data for name, data in public.items()}
     server.update({name: data for name, data in public.items() if name.startswith("engine/")})
-    server["scripts/server.mjs"] = (PORTABLE / "scripts/server.mjs").read_bytes()
-    server["package.json"] = b'{"name":"tundra-clans-server","private":true,"type":"module","engines":{"node":">=22"}}\n'
+    for module in ("server.mjs", "room-chat.mjs", "media.mjs", "projection.mjs", "vendor/livekit-server.mjs"):
+        server["scripts/" + module] = (PORTABLE / "scripts" / module).read_bytes()
+    for name in ("scripts/livekit.py", "deploy/livekit-public.json", "deploy/Caddyfile", "TABLE-SERVER.md", "TABLE-PROTOCOL.md"):
+        server[name] = (PORTABLE / name).read_bytes()
+    server["scripts/vendor/LiveKit-NOTICES.txt"] = public["vendor/LiveKit-NOTICES.txt"]
+    version = json.loads((PORTABLE / "package.json").read_text())["version"]
+    server["package.json"] = (json.dumps({"name": "tundra-clans-server", "version": version,
+                                           "private": True, "type": "module", "engines": {"node": ">=22"}})
+                              + "\n").encode()
     server["start.mjs"] = START.encode()
     server["README.md"] = (PORTABLE / "README.md").read_bytes()
     server["START-HERE.txt"] = QUICKSTART.encode()
     if "LICENSE.txt" in public:
         server["LICENSE.txt"] = public["LICENSE.txt"]
-    manifest = {"webRelease": release, "archives": {}}
+    manifest = {"version": version, "webRelease": release, "archives": {}}
     for name, entries in [("tundra-clans-web.zip", public), ("tundra-clans-server.zip", server)]:
         manifest["archives"][name] = write_archive(args.output / name, entries)
     (args.output / "web-artifacts.json").write_text(json.dumps(manifest, indent=2) + "\n")

@@ -49,6 +49,7 @@ export class BoardView {
     this.listeners.abort();
     this.resize.disconnect();
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.pinTimer);
   }
   update(model) {
     this.model = model;
@@ -79,6 +80,20 @@ export class BoardView {
     );
     this.invalidate();
   }
+  focusPin(position) {
+    if (!this.model?.game.board.some((tile) => tile.x === position.x && tile.y === position.y))
+      return;
+    this.cx = position.x + 0.5;
+    this.cy = position.y + 0.5;
+    this.pin = position;
+    clearTimeout(this.pinTimer);
+    this.pinTimer = setTimeout(() => {
+      this.pin = null;
+      this.invalidate();
+    }, 4000);
+    this.invalidate();
+  }
+
   reveal(p) {
     if (!p) return;
     const [px, py] = this.screen(p.x + 0.5, p.y + 0.5);
@@ -233,6 +248,14 @@ export class BoardView {
         c.strokeStyle = '#ffd98b';
         c.lineWidth = 0.035;
         c.strokeRect(t.x + 0.03, t.y + 0.03, 0.94, 0.94);
+      }
+      if (this.pin?.x === t.x && this.pin?.y === t.y) {
+        c.strokeStyle = '#203731';
+        c.lineWidth = 0.1;
+        c.strokeRect(t.x + 0.05, t.y + 0.05, 0.9, 0.9);
+        c.strokeStyle = '#fff0b0';
+        c.lineWidth = 0.055;
+        c.strokeRect(t.x + 0.05, t.y + 0.05, 0.9, 0.9);
       }
       if (t.occupant) {
         const a = rotatedAnchor(t.occupant.anchor, t.rotation);

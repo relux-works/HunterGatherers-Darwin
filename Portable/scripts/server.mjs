@@ -5,6 +5,10 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { fileURLToPath } from 'node:url';
 import { applyMove, createGame, exportGame, restoreGame } from '../engine/index.js';
 
+import { ChatLog, atomicJSON } from './room-chat.mjs';
+import { configuredMedia } from './media.mjs';
+import { projectGame } from './projection.mjs';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const codePattern = /^[A-Z2-9]{6}$/;
@@ -59,7 +63,12 @@ function bearer(req) {
 }
 
 function newSeat(name, token, admission) {
-  return { name: nameForSeat(name), key: digest(token), admission };
+  return {
+    name: nameForSeat(name),
+    key: digest(token),
+    id: 'm-' + randomBytes(16).toString('hex'),
+    admission
+  };
 }
 
 async function bodyOf(req) {
@@ -96,12 +105,14 @@ export function createRoomServer({
   dataDir,
   allowedOrigins = [],
   maxRooms = 512,
-  pollMs = 12_000
+  pollMs = 12_000,
+  media = configuredMedia()
 }) {
   dist = path.resolve(dist);
   dataDir = path.resolve(dataDir);
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const tiles = JSON.parse(fs.readFileSync(path.join(dist, 'data/tiles.json'), 'utf8'));
+  const chat = new ChatLog(dataDir);
   const epoch = randomBytes(16).toString('hex');
   const rooms = new Map();
   const games = new Map();
@@ -111,7 +122,74 @@ export function createRoomServer({
   const unavailable = new Set();
   const allow = new Set(['https://appassets.androidplatform.net', ...allowedOrigins]);
   const filename = (code) => path.join(dataDir, code + '.json');
+  function member(room, seat) {
+    return {
+      id: seat.id || 'm-' + digest('member:' + room.tableId + ':' + seat.key).slice(0, 32),
+      name: seat.name
+    };
+  }
+  const retiredPattern = /^\.retired-([a-f0-9]{32})\.json$/;
+  let cleanupTimer;
+  function cleanArchive(id, marker) {
+    try {
+      chat.remove(id);
+      fs.rmSync(marker, { force: true });
+    } catch {
+      // The rename below already made departure durable. A private marker survives a crash
+      // and lets us retry housekeeping without reopening a seat or hiding the new host.
+      if (!cleanupTimer) cleanupTimer = setTimeout(sweepRetired, 5_000).unref();
+    }
+  }
+  function sweepRetired() {
+    cleanupTimer = null;
+    try {
+      for (const entry of fs.readdirSync(dataDir)) {
+        const match = retiredPattern.exec(entry);
+        if (match) cleanArchive(match[1], path.join(dataDir, entry));
+      }
+    } catch {
+      if (!cleanupTimer) cleanupTimer = setTimeout(sweepRetired, 5_000).unref();
+    }
+  }
+  function retire(room) {
+    const marker = path.join(dataDir, '.retired-' + room.tableId + '.json');
+    try {
+      fs.renameSync(filename(room.code), marker);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      // A missing active journal is already retired; keep an auxiliary marker if storage permits.
+      try {
+        atomicJSON(marker, { tableId: room.tableId });
+      } catch {
+        /* Membership is already absent on disk. */
+      }
+    }
+    rooms.delete(room.code);
+    games.delete(room.code);
+    for (const seat of room.players) presence.delete(seat.key);
+    wake(room.code);
+    chat.wake(room.tableId);
+    if (media)
+      Promise.resolve()
+        .then(() => media.close(room.tableId))
+        .catch(() => console.warn('LiveKit room cleanup unavailable.'));
+    cleanArchive(room.tableId, marker);
+  }
+  function expired(room, now) {
+    if (now - room.updated <= ttl) return false;
+    const chatTime = chat.lastActivity(room.tableId);
+    return chatTime !== null && now - Math.max(room.updated, chatTime) > ttl;
+  }
   for (const entry of fs.readdirSync(dataDir)) {
+    const marker = retiredPattern.exec(entry);
+    if (marker) {
+      if (media)
+        Promise.resolve()
+          .then(() => media.close(marker[1]))
+          .catch(() => console.warn('LiveKit room cleanup unavailable.'));
+      cleanArchive(marker[1], path.join(dataDir, entry));
+      continue;
+    }
     if (!/^[A-Z2-9]{6}\.json$/.test(entry)) continue;
     const code = entry.slice(0, 6);
     try {
@@ -128,14 +206,21 @@ export function createRoomServer({
         room.players.length < 1 ||
         room.players.length > 5 ||
         !room.players.every(
-          (player) => typeof player.name === 'string' && /^[a-f0-9]{64}$/.test(player.key)
+          (player) =>
+            typeof player.name === 'string' &&
+            /^[a-f0-9]{64}$/.test(player.key) &&
+            (player.id === undefined || /^m-[0-9a-f]{32}$/.test(player.id))
         ) ||
         (room.phase === 'lobby') !== (room.record === null)
       ) {
         throw new Error('Unsupported room record');
       }
-      if (Date.now() - room.updated > ttl) {
-        fs.unlinkSync(filename(code));
+      // Earlier saved tables did not carry an incarnation ID. Derive it once, before future membership changes.
+      if (room.tableId === undefined)
+        room.tableId = digest('legacy:' + code + ':' + room.players[0].key).slice(0, 32);
+      if (!/^[0-9a-f]{32}$/.test(room.tableId)) throw Error('Invalid table ID');
+      if (expired(room, Date.now())) {
+        retire(room);
         continue;
       }
       if (room.record) games.set(code, restoreGame(room.record, tiles));
@@ -154,11 +239,15 @@ export function createRoomServer({
       : -1;
   }
 
-  function view(r, key) {
+  function view(r, key, projected = false) {
     const seat = r.players.findIndex((s) => s.key === key);
     if (seat < 0) throw new HTTPError(401, 'This seat has left.');
     return {
       code: r.code,
+      tableId: r.tableId,
+      memberId: member(r, r.players[seat]).id,
+      voiceAvailable: Boolean(media),
+      ...(projected ? { projection: projectGame(games.get(r.code), seat) } : {}),
       epoch,
       mode: r.mode,
       revision: r.revision,
@@ -166,6 +255,7 @@ export function createRoomServer({
       seat,
       host: seat === 0,
       players: r.players.map((p) => ({
+        id: member(r, p).id,
         name: p.name,
         connected: Date.now() - (presence.get(p.key) || 0) < 40_000
       })),
@@ -181,16 +271,7 @@ export function createRoomServer({
 
   function save(before, updates, game) {
     const next = { ...before, ...updates, updated: Date.now(), revision: before.revision + 1 };
-    const target = filename(next.code),
-      tmp = target + '.tmp';
-    const fd = fs.openSync(tmp, 'w', 0o600);
-    try {
-      fs.writeFileSync(fd, JSON.stringify(next));
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(tmp, target);
+    atomicJSON(filename(next.code), next);
     rooms.set(next.code, next);
     if (game) games.set(next.code, game);
     wake(next.code);
@@ -212,17 +293,12 @@ export function createRoomServer({
   function collect() {
     const now = Date.now();
     for (const [k, v] of budgets) if (now - v.start > 60_000) budgets.delete(k);
-    for (const [code, r] of rooms) {
-      if (now - r.updated <= ttl) continue;
-      fs.unlinkSync(filename(code));
-      rooms.delete(code);
-      games.delete(code);
-      wake(code);
-    }
+    for (const r of rooms.values()) if (expired(r, now)) retire(r);
     for (const [k, last] of presence) if (now - last > 60_000) presence.delete(k);
   }
 
   async function api(req, res, url) {
+    const currentView = (room, key) => view(room, key, url.searchParams.get('projection') === '1');
     const origin = req.headers.origin;
     if (origin) {
       let sender;
@@ -248,6 +324,25 @@ export function createRoomServer({
           'Access-Control-Max-Age': '600'
         })
         .end();
+      return;
+    }
+    if (url.pathname === '/api/v1/media/webhook' && req.method === 'POST' && media) {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        if ((size += chunk.length) > 128 * 1024) throw new HTTPError(413, 'Webhook too large.');
+        chunks.push(chunk);
+      }
+      await media.webhook(
+        Buffer.concat(chunks).toString('utf8'),
+        req.headers.authorization,
+        (table, id) => {
+          for (const room of rooms.values())
+            if (room.tableId === table) return room.players.some((s) => member(room, s).id === id);
+          return false;
+        }
+      );
+      reply(res, 200, { ok: true });
       return;
     }
     const parts = url.pathname.slice('/api/v1/'.length).split('/');
@@ -276,7 +371,7 @@ export function createRoomServer({
           throw new HTTPError(409, 'This admission belongs to another room request.');
         }
         presence.set(key, Date.now());
-        reply(res, 200, { token: admissionToken, view: view(existing, key) });
+        reply(res, 200, { token: admissionToken, view: currentView(existing, key) });
         return;
       }
     }
@@ -296,6 +391,7 @@ export function createRoomServer({
         {
           schema: 1,
           code: newCode,
+          tableId: randomBytes(16).toString('hex'),
           mode: payload.mode,
           players: [seat],
           phase: 'lobby',
@@ -303,7 +399,7 @@ export function createRoomServer({
           gameRevision: 0
         }
       );
-      reply(res, 201, { token: admissionToken, view: view(r, seat.key) });
+      reply(res, 201, { token: admissionToken, view: currentView(r, seat.key) });
       return;
     }
     if (op === 'join' && payload) budget(req.socket.remoteAddress);
@@ -318,11 +414,12 @@ export function createRoomServer({
         if (r.phase !== 'lobby') throw new HTTPError(409, 'This game has already started.');
         const key = r.players[index].key;
         const remaining = r.players.filter((seat) => seat.key !== key);
-        if (remaining.length) save(r, { players: remaining });
-        else {
-          fs.unlinkSync(filename(code));
-          rooms.delete(code);
-          wake(code);
+        if (remaining.length) {
+          save(r, { players: remaining });
+          chat.wake(r.tableId);
+          media?.remove(r.tableId, member(r, r.players[index]).id);
+        } else {
+          retire(r);
         }
         presence.delete(key);
       }
@@ -336,13 +433,45 @@ export function createRoomServer({
       const seat = newSeat(payload.name, admissionToken, 'join');
       presence.set(seat.key, Date.now());
       const next = save(r, { players: [...r.players, seat] });
-      reply(res, 201, { token: admissionToken, view: view(next, seat.key) });
+      reply(res, 201, { token: admissionToken, view: currentView(next, seat.key) });
       return;
     }
     const seat = matchingSeat(req, r);
     if (seat < 0) throw new HTTPError(401, 'This seat is no longer available.');
     const key = r.players[seat].key;
     presence.set(key, Date.now());
+    if (op === 'chat' && req.method === 'GET') {
+      const raw = url.searchParams.get('after') ?? '-1';
+      if (!/^(?:-1|0|[1-9][0-9]*)$/.test(raw)) throw new HTTPError(400, 'Invalid chat cursor.');
+      const after = Number(raw);
+      let history = chat.history(r.tableId, after);
+      if (after === history.head) {
+        await chat.wait(r.tableId, res, pollMs);
+        const live = rooms.get(code);
+        if (!live || live.tableId !== r.tableId) throw new HTTPError(404, 'Room has closed.');
+        if (!live.players.some((p) => p.key === key))
+          throw new HTTPError(401, 'This seat has left.');
+        history = chat.history(r.tableId, after);
+      }
+      reply(res, 200, { chat: history });
+      return;
+    }
+    if (op === 'chat' && payload) {
+      reply(res, 200, chat.append(r.tableId, member(r, r.players[seat]), payload, games.get(code)));
+      return;
+    }
+    if (op === 'voice' && payload) {
+      if (payload.version !== 1) throw new HTTPError(400, 'Unsupported voice protocol.');
+      if (!media) throw new HTTPError(503, 'Voice is not configured for this server.');
+      const grant = await media.grant(r.tableId, member(r, r.players[seat]));
+      if (
+        rooms.get(code)?.tableId !== r.tableId ||
+        !rooms.get(code).players.some((p) => p.key === key)
+      )
+        throw new HTTPError(401, 'This seat has left.');
+      reply(res, 200, { voice: grant });
+      return;
+    }
     if (req.method === 'GET' && !op) {
       if (Number(url.searchParams.get('after') ?? -1) === r.revision) {
         const pending = watchers.get(code) || new Set();
@@ -363,7 +492,7 @@ export function createRoomServer({
       }
       const current = rooms.get(code);
       if (!current) throw new HTTPError(404, 'Room has closed.');
-      reply(res, 200, { view: view(current, key) });
+      reply(res, 200, { view: currentView(current, key) });
       return;
     }
     if (!payload || !['start', 'move'].includes(op)) throw new HTTPError(404, 'Unknown endpoint.');
@@ -398,7 +527,7 @@ export function createRoomServer({
       },
       game
     );
-    reply(res, 200, { view: view(next, key) });
+    reply(res, 200, { view: currentView(next, key) });
   }
 
   const server = http.createServer(async (req, res) => {
@@ -434,6 +563,7 @@ export function createRoomServer({
       });
     }
   });
+  server.on('close', () => clearTimeout(cleanupTimer));
   server.requestTimeout = 30_000;
   server.headersTimeout = 10_000;
   return server;

@@ -1,0 +1,7 @@
+{$GAME_DOMAIN} {
+    reverse_proxy 127.0.0.1:8080
+}
+
+{$VOICE_DOMAIN} {
+    reverse_proxy 127.0.0.1:7880
+}

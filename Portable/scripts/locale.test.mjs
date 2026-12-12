@@ -90,7 +90,27 @@ test(
         [en, 'font-inter', 'inter-OFL.txt'],
         [ru, 'font-cormorant', 'cormorantgaramond-OFL.txt']
       ]) {
+        const originalViewport = page.viewportSize();
+        await page.setViewportSize({ width: 320, height: 680 });
         await button(page, 'credits').click();
+        const creators =
+          page === en
+            ? 'Game by Ivan Oparin and Alesia Cherniavskaia.'
+            : 'Авторы игры — Ivan Oparin и Alesia Cherniavskaia.';
+        assert.equal(
+          await page.locator('#panel-content strong').filter({ hasText: creators }).isVisible(),
+          true
+        );
+        assert.ok(
+          await page
+            .locator('#panel-content strong')
+            .filter({ hasText: creators })
+            .evaluate((line) => {
+              const box = line.getBoundingClientRect();
+              return box.left >= 0 && box.right <= innerWidth + 1;
+            })
+        );
+        await page.setViewportSize(originalViewport);
         await button(page, action).click();
         const notice = await fs.readFile(path.join(dist, 'visuals/fonts', file), 'utf8');
         await page.waitForFunction(

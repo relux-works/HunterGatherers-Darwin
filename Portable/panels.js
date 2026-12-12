@@ -56,6 +56,7 @@ export function credits() {
   panel(
     msg('credits.title'),
     `<p class="panel-lead">${msg('credits.intro')}</p>
+  <p><strong>${msg('credits.creators')}</strong></p>
   <p>${msg('credits.art')}</p>
   <p>${msg('credits.fonts')}</p>
   <div class="fields">${show(msg('credits.cormorant'), 'font-cormorant', 'text-btn')}${show(msg('credits.inter'), 'font-inter', 'text-btn')}${show(msg('credits.voiceSDK'), 'voice-notices', 'text-btn')}</div>`

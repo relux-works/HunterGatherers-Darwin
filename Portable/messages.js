@@ -327,6 +327,10 @@ export const messages = Object.freeze({
     'A free board game about a northern valley, where each new settlement carries the story forward.',
     'Бесплатная настольная игра о северной долине, где каждое новое поселение продолжает историю предыдущего.'
   ],
+  'credits.creators': [
+    'Game by Ivan Oparin and Alesia Cherniavskaia.',
+    'Авторы игры — Ivan Oparin и Alesia Cherniavskaia.'
+  ],
   'credits.art': [
     'The illustrations and historical HG Classic tile sets are by Ivan Oparin. The valley panorama was created for Tundra Clans using image generation. The miniatures, new map and figure symbols are drawn in code for this game.',
     'Иллюстрации и исторические наборы тайлов HG Classic — работа Ивана Опарина. Панорама долины создана для Tundra Clans с помощью генерации изображений. Миниатюры, новая карта и знаки фигур нарисованы программно для этой игры.'

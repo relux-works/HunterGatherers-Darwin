@@ -18,6 +18,27 @@ The [portable guide](Portable/README.md) includes installable test and release a
 
 A shared room now includes ordered chat, one-hop replies, quick reactions and links to placed tiles, independent of turn ownership. Voice-enabled hosts can offer a listen-first LiveKit table with explicit microphone controls. The self-contained Node host includes the same protocol and deployment files as the source tree. Public DNS, HTTPS, the optional SFU, production signing and public licensing remain operator decisions. [Host a game and voice service](Portable/TABLE-SERVER.md) · [Native room protocol](Portable/TABLE-PROTOCOL.md).
 
+### Optional three-client check
+
+On Linux or macOS 14+, with Node 22+, Swift 6+, Python 3, Android Platform Tools and a running local adb server, select one dedicated device with the `.onlineqa` app and its instrumentation already installed. The QA app must be idle and have no retained online seat. Run these commands from the repository root.
+
+```sh
+(cd Portable && npm ci && npx playwright install chromium)
+node .scripts/mixed-table/run.mjs --serial emulator-5554
+```
+
+The check builds a fresh website and a small executable using the production Swift room actor. Chromium hosts the game, native Android plays the second turn and Swift restores its journal halfway through the third turn. It verifies six confirmed moves, a three-author exchange, an idempotent reply and a board pin. All traffic stays on literal loopback through a temporary, device-specific adb reverse. A private local adb server can be selected with `ADB_SERVER_SOCKET=tcp:127.0.0.1:PORT`. Results and screenshots go under `.temp/mixed-table/`. The QA app retains the test seat. Use its forget-room control before reusing the profile. Separate device tests cover SwiftUI and microphone behavior.
+
+## Tools and release outputs
+
+| Tool | Command and output |
+| --- | --- |
+| Node.js and Python | Run `npm run build` then `python3 scripts/package.py` from `Portable/` for the PWA and standalone host archives. [Web build and verification](Portable/README.md) |
+| Android Gradle wrapper | From `Portable/android/`, `./gradlew :app:assembleQa :app:bundleRelease` produces the installable QA APK and release App Bundle under `app/build/outputs/`. [Native Android](Portable/android/README.md) |
+| Swift, xcgen and Xcode | `.scripts/apple/check-mac.sh preflight` generates the Apple project and runs package tests. The macOS and iOS checks retain build and test outputs in `.temp/apple/`. [Apple build guide](Docs/11_Apple_Shared_Tables.md) |
+
+The [outstanding release decisions](UNRESOLVED_QUESTIONS.md) cover licensing, public hostnames and store publishing.
+
 ## Native iOS and macOS
 
 The Apple app uses SwiftUI and the original Relux game loop for hot-seat and Apple-only SharePlay games. Shared tables join the same authoritative room as web and Android players, including chat, board pins and opt-in voice. The two gameplay modes are available locally and online. Для сборки и проверки Apple-версии на Mac выполните команды ниже.
@@ -56,7 +77,7 @@ covering every tile definition ID in `Specs/tile_db_new.json` (97 today).
 | `Northern paintings` | `TILES_TUNDRA` | The project’s original northern terrain, exported from the shared portable renderer |
 | `Scout Marks` | `TILES_DEBUG_SVG1` | Flat diagram with edge-slot labels; useful for topology debugging |
 
-Players switch skins in the in-game debug panel (`Tile Art`); the choice persists via
+Players switch skins from the in-game settings gear (`Tile Art`); the choice persists via
 `GameBoardPreferenceKey.tileSkin`. `TileSkin` (`HunterGatherers-iOS/App/UI/GameBoard/TileSkin.swift`)
 owns the namespace mapping, and `GameBoardView` is the single render site that consumes it.
 
@@ -66,7 +87,7 @@ separate from persisted identifiers, so existing preferences remain readable.
 
 ### Raster comparison and asset tools
 
-To compare scrolling on the same board, open the debug panel, select `Living Lands`, and switch
+To compare scrolling on the same board, open settings using the gear, select `Living Lands`, and switch
 `Tile Art` between `Living Ink` (SVG) and `Woodcut` (PNG). Woodcut is the default for new or
 missing preferences; an explicitly saved artwork choice is preserved.
 Raster rendering selects a discrete resolution using tile size, zoom, and display scale; the

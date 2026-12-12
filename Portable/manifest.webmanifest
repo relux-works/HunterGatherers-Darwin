@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Tundra Clans",
+  "short_name": "Tundra Clans",
+  "description": "A northern tile-laying game for two to five clans.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#122d32",
+  "theme_color": "#122d32",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {"src":"./icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
+    {"src":"./icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}

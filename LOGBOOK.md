@@ -3,6 +3,14 @@
 > Institutional memory. Concise, factual, high-signal.
 > Newest entries first. One block per insight.
 
+## 2026-12-12
+
+### Portable edition and classic art archive
+
+- Added the portable web/PWA and Android entry points under `Portable/`, with browser and bundled offline delivery, shared rooms and versioned match records.
+- Both classic tile catalogs and all 97 original illustrated, Woodcut and Scout Marks imagesets are sourced from the existing repository. The portable release builder packages them alongside the Tundra Clans ruleset and its original visuals.
+- Build, testing, server deployment and artifact-signing instructions are in `Portable/README.md`. Apple-device verification is a separate release phase.
+
 ## 2026-09-12
 
 ### — Added a raster comparison path for detailed tile artwork

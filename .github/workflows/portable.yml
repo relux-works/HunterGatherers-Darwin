@@ -1,0 +1,92 @@
+name: Tundra portable clients
+
+on:
+  pull_request:
+    paths:
+      - 'Portable/**'
+      - 'Specs/tile_db*.json'
+      - 'HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_*/**'
+      - '.github/workflows/portable.yml'
+      - 'LICENSE'
+  push:
+    branches: [main]
+    paths:
+      - 'Portable/**'
+      - 'Specs/tile_db*.json'
+      - 'HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_*/**'
+      - '.github/workflows/portable.yml'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Portable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Portable/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: node --test engine/tests/*.test.mjs scripts/rooms.test.mjs scripts/locale.test.mjs
+        env:
+          TUNDRA_TEST_DIST: ${{ github.workspace }}/.temp/portable-dist
+      - run: npm run test:offline
+      - run: python3 scripts/package.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tundra-web-and-host
+          path: |
+            .temp/portable-artifacts/tundra-clans-web.zip
+            .temp/portable-artifacts/tundra-clans-server.zip
+            .temp/portable-artifacts/web-artifacts.json
+          include-hidden-files: true
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            Portable/android/**/*.gradle
+            Portable/android/gradle/wrapper/gradle-wrapper.properties
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install Android SDK components
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+      - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleQa :app:assembleRelease :app:bundleRelease :app:assembleSmoke :app:assembleSmokeAndroidTest
+        working-directory: Portable/android
+      - name: Verify installable test APK
+        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify Portable/android/app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tundra-android
+          path: |
+            Portable/android/app/build/outputs/apk/debug/app-debug.apk
+            Portable/android/app/build/outputs/apk/qa/app-qa.apk
+            Portable/android/app/build/outputs/apk/release/app-release-unsigned.apk
+            Portable/android/app/build/outputs/bundle/release/app-release.aab
+            Portable/android/app/build/outputs/apk/smoke/app-smoke.apk
+            Portable/android/app/build/outputs/apk/androidTest/smoke/app-smoke-androidTest.apk
+          if-no-files-found: error

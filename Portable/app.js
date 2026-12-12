@@ -1,0 +1,1191 @@
+import './pwa-status.js';
+import { configureDiagnostics } from './diagnostics.js';
+import { countLabel, localizePage, setLanguage, t as msg } from './locale.js';
+import {
+  createGame,
+  applyMove,
+  legalPlacements,
+  legalActions,
+  exportGame,
+  restoreGame
+} from './engine/index.js';
+import { RoomClient } from './net/client.js';
+import { BoardView } from './board-view.js';
+import {
+  colors,
+  icon,
+  fillIcons,
+  paintPack,
+  tileArtwork,
+  drawRotated,
+  rotatedAnchor
+} from './visuals/art.js';
+import { classicSkins, classicTile } from './visuals/classic-skins.js';
+import {
+  esc,
+  modeName,
+  panel,
+  closePanel,
+  guide,
+  settings,
+  credits,
+  fontNotice,
+  roomPersistence,
+  roomRecovery,
+  connectionNotice,
+  setup,
+  lobby,
+  confirmPanel
+} from './panels.js';
+
+const $ = (selector) => document.querySelector(selector);
+const SAVE = 'tundra.local.v1',
+  PREF = 'tundra.preferences.v1';
+function read(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function write(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function preferences() {
+  try {
+    return JSON.parse(read(PREF) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+const prefs = {
+  mode: 'tundra-clans',
+  tilt: false,
+  hints: true,
+  endpoint: '',
+  skin: 'woodcut',
+  classicDeck: 'new-horizons',
+  ...preferences()
+};
+setLanguage(prefs.language, navigator.languages || [navigator.language]);
+localizePage();
+const roots = { local: $('#home-screen'), game: $('#game-screen') };
+const clanKeys = ['clan.cedar', 'clan.willow', 'clan.larch', 'clan.juniper', 'clan.alder'];
+const form = {
+  tab: 'local',
+  roomTab: 'host',
+  name: '',
+  names: clanKeys.map(msg),
+  count: 2,
+  code: '',
+  endpoint: prefs.endpoint || '',
+  deck: prefs.classicDeck
+};
+let tiles,
+  definitions,
+  local,
+  room,
+  client,
+  board,
+  active = null,
+  modal = null,
+  preview = null,
+  action = null,
+  rotation = 0;
+const catalogs = new Map();
+let localDeck = 'new-horizons';
+let saved = read(SAVE),
+  saveError = '',
+  pending = false,
+  transition = '',
+  toastTimer,
+  loadError = '';
+let choices = [],
+  actions = [],
+  game = null,
+  lastScreen = 'home';
+configureDiagnostics(() => ({
+  game: active === 'online' ? room?.game : local,
+  deck: active === 'online' ? 'new-horizons' : localDeck,
+  active,
+  room,
+  local,
+  stored: read(SAVE),
+  browserOnline: navigator.onLine
+}));
+const roles = {
+  gatherer: 'role.gatherer',
+  hunter: 'role.hunter',
+  fisher: 'role.fisher',
+  hut: 'role.hut',
+  recall: 'role.recall',
+  pass: 'role.pass'
+};
+const reasons = {
+  forest: 'terrain.forest',
+  river: 'terrain.river',
+  'hunting-trap': 'score.trap',
+  logboat: 'special.logboat',
+  'water-system': 'score.water',
+  grassland: 'score.hunt',
+  'winter-camp': 'score.camp'
+};
+const control = (cmd, body, cls = 'secondary', disabled = false) =>
+  '<button type="button" class="' +
+  cls +
+  '" data-do="' +
+  cmd +
+  '" ' +
+  (disabled ? 'disabled' : '') +
+  '>' +
+  body +
+  '</button>';
+function toast(text) {
+  clearTimeout(toastTimer);
+  $('#notice').textContent = text;
+  toastTimer = setTimeout(() => {
+    $('#notice').textContent = '';
+  }, 4400);
+}
+function persistPrefs() {
+  if (!write(PREF, JSON.stringify(prefs))) toast(msg('error.preferences'));
+}
+function setMode(mode) {
+  prefs.mode = mode === 'hg-classic' ? 'hg-classic' : 'tundra-clans';
+  document
+    .querySelectorAll('[data-pack]')
+    .forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.pack === prefs.mode)));
+}
+function dismiss() {
+  modal = null;
+  closePanel();
+}
+function tell(message) {
+  const target = $('#form-error');
+  if (target && $('#panel').open) target.textContent = message;
+  else toast(message);
+}
+const networkErrors = [
+  [/restored an earlier confirmed board/i, 'room.restoredCheckpoint'],
+  [/online play needs browser storage/i, 'room.noStorage'],
+  [/six.character|room code/i, 'error.code'],
+  [/room has closed/i, 'room.closed'],
+  [/room not found|unknown room/i, 'error.notFound'],
+  [/all rooms are occupied/i, 'room.max'],
+  [/reconnect to the room before leaving/i, 'room.leaveOffline'],
+  [/full|started|in progress/i, 'error.full'],
+  [/name/i, 'error.name'],
+  [/https|address|url/i, 'error.endpoint'],
+  [/original seat|seat is no longer|seat has left/i, 'room.credentials'],
+  [/origin not enabled/i, 'room.origin'],
+  [/too many/i, 'room.rate'],
+  [/only the host/i, 'room.hostOnly'],
+  [/leave your current room/i, 'room.seated'],
+  [/illegal move/i, 'room.illegal'],
+  [/previous move|busy/i, 'error.busy'],
+  [/turn/i, 'error.turn'],
+  [/reconnect/i, 'room.reconnect'],
+  [/stale|revision|changed/i, 'error.changed']
+];
+function networkMessage(e) {
+  return msg(networkErrors.find(([pattern]) => pattern.test(e.message))?.[1] || 'error.connection');
+}
+function makeClient(endpoint) {
+  return new RoomClient({
+    endpoint: endpoint || undefined,
+    tiles,
+    onError: (e) => {
+      if (active === 'online' && room?.connected) tell(networkMessage(e));
+    },
+    onChange: (view) => {
+      room = view;
+      if (!view) {
+        if (active === 'online') home();
+        refreshSaved();
+        return;
+      }
+      if (active === 'online') {
+        if (view.game) {
+          if (modal === 'lobby') dismiss();
+          mountGame();
+        } else if (modal === 'lobby') lobby(view);
+      } else if (modal === 'lobby') {
+        if (view.game) openOnline();
+        else lobby(view);
+      }
+      refreshSaved();
+    }
+  });
+}
+function refreshSaved() {
+  const rows = [];
+  if (local) {
+    const title = local.phase === 'finished' ? msg('save.finished') : msg('save.resume');
+    rows.push(
+      '<div class="save-row"><span class="save-title">' +
+        icon('tiles') +
+        '<strong>' +
+        title +
+        '</strong><small>' +
+        esc(modeName(local.mode)) +
+        ' · ' +
+        countLabel(local.board.length, 'tiles') +
+        '</small></span>' +
+        control('resume', `${msg('action.open')} ` + icon('arrow')) +
+        '</div>'
+    );
+  }
+  if (saveError)
+    rows.push(
+      '<div class="save-row"><span class="save-title">' +
+        esc(msg(saveError)) +
+        '</span>' +
+        control('forget', msg('save.delete'), 'quiet') +
+        '</div>'
+    );
+  if (room)
+    rows.push(
+      '<div class="save-row"><span class="save-title">' +
+        icon('network') +
+        `<strong>${msg('room.name')} ` +
+        esc(room.code) +
+        '</strong><small>' +
+        (room.connected ? msg('room.online') : msg('room.last')) +
+        '</small></span>' +
+        control('room', `${msg('action.open')} ` + icon('arrow')) +
+        '</div>'
+    );
+  $('#saved-area').innerHTML = rows.join('');
+  $('#saved-area').hidden = !rows.length;
+}
+function home() {
+  dismiss();
+  board?.destroy();
+  board = null;
+  active = null;
+  game = null;
+  transition = '';
+  roots.game.hidden = true;
+  roots.local.hidden = false;
+  roots.game.replaceChildren();
+  $('#nav-home').classList.add('active');
+  document.title = 'Tundra Clans';
+  refreshSaved();
+  if (lastScreen !== 'home') scrollTo(0, 0);
+  lastScreen = 'home';
+}
+function showSetup() {
+  if (loadError) {
+    modal = 'load';
+    panel(
+      msg('data.title'),
+      esc(msg(loadError)) +
+        '<div class="step-actions">' +
+        control('reload', msg('action.retry'), 'primary') +
+        '</div>'
+    );
+    return;
+  }
+  if (!tiles) {
+    toast(msg('data.loading'));
+    return;
+  }
+  modal = 'setup';
+  setup(form, prefs.mode, !!local || !!saveError, !!room);
+}
+function syncForm() {
+  const f = $('#setup-form');
+  if (!f) return;
+  const values = new FormData(f);
+  for (let i = 0; i < 5; i++) if (values.has('p' + i)) form.names[i] = String(values.get('p' + i));
+  if (values.has('name')) form.name = String(values.get('name'));
+  if (values.has('code')) form.code = String(values.get('code')).trim().toUpperCase();
+  if (values.has('endpoint')) form.endpoint = String(values.get('endpoint')).trim();
+  if (values.has('count')) form.count = Number(values.get('count'));
+  if (values.has('deck')) form.deck = String(values.get('deck'));
+}
+function saveLocal(state) {
+  const serialized = JSON.stringify({ ...exportGame(state), deck: localDeck });
+  if (write(SAVE, serialized)) {
+    saved = serialized;
+    saveError = '';
+  } else {
+    toast(msg('error.save'));
+  }
+}
+function restoreLocal(serialized) {
+  if (serialized.length > 128000) throw Error(msg('error.size'));
+  const record = JSON.parse(serialized);
+  const deck = record.deck || 'new-horizons';
+  const catalog = catalogs.get(deck);
+  if (!catalog) throw Error(msg('error.deck'));
+  const state = restoreGame(record, catalog.doc);
+  localDeck = deck;
+  return state;
+}
+function activeDeck() {
+  return active === 'online' ? 'new-horizons' : active === 'local' ? localDeck : prefs.classicDeck;
+}
+function selectedSkin(deck) {
+  const options = classicSkins(deck);
+  return options.some((s) => s.id === prefs.skin) ? prefs.skin : options[0].id;
+}
+function showSettings() {
+  const deck = activeDeck();
+  modal = 'settings';
+  settings(prefs, classicSkins(deck), selectedSkin(deck), deck);
+}
+function drawHand() {
+  const hand = $('#hand');
+  if (!hand || !game || !definitions?.has(game.hand)) return;
+  const c = hand.getContext('2d');
+  c.clearRect(0, 0, 144, 144);
+  drawRotated(
+    c,
+    artwork(definitions.get(game.hand), hand.clientWidth * (devicePixelRatio || 1)),
+    0,
+    0,
+    144,
+    rotation
+  );
+}
+function artReady() {
+  board?.invalidate();
+  drawHand();
+}
+function artwork(def, pixelSize) {
+  return game?.mode === 'hg-classic'
+    ? classicTile(def, {
+        deck: activeDeck(),
+        skin: selectedSkin(activeDeck()),
+        pixelSize,
+        onReady: artReady
+      })
+    : tileArtwork(def, pixelSize);
+}
+function startLocal() {
+  try {
+    const players = form.names.slice(0, form.count).map((x) => x.trim());
+    if (players.some((x) => !x)) throw Error(msg('error.names'));
+    const deck = prefs.mode === 'hg-classic' ? form.deck : 'new-horizons';
+    const catalog = catalogs.get(deck);
+    if (!catalog) throw Error(msg('error.install'));
+    local = createGame({
+      mode: prefs.mode,
+      players,
+      seed: crypto.getRandomValues(new Uint32Array(1))[0],
+      tiles: catalog.doc
+    });
+    localDeck = deck;
+    if (prefs.mode === 'hg-classic') {
+      prefs.classicDeck = deck;
+      persistPrefs();
+    }
+    saveLocal(local);
+    openLocal();
+  } catch (e) {
+    tell(e.message);
+  }
+}
+function openLocal() {
+  if (!local) return;
+  dismiss();
+  active = 'local';
+  transition = '';
+  mountGame(true);
+}
+function openOnline() {
+  if (!room) return;
+  dismiss();
+  active = 'online';
+  transition = '';
+  if (room.game) mountGame(true);
+  else {
+    modal = 'lobby';
+    lobby(room);
+  }
+}
+async function newRoom() {
+  if (!form.name.trim()) {
+    tell(msg('error.clan'));
+    return;
+  }
+  const submit = $('#setup-form button[type=submit]');
+  if (submit) submit.disabled = true;
+  try {
+    client?.disconnect();
+    client = makeClient(form.endpoint);
+    prefs.endpoint = form.endpoint;
+    persistPrefs();
+    if (form.roomTab === 'host') await client.host({ mode: prefs.mode, name: form.name.trim() });
+    else await client.join({ code: form.code, name: form.name.trim() });
+    openOnline();
+  } catch (e) {
+    tell(networkMessage(e));
+  } finally {
+    if (submit?.isConnected) submit.disabled = false;
+  }
+}
+const ownTurn = () => active === 'local' || (room?.connected && room.seat === game?.current);
+function tileName(id) {
+  const t = definitions?.get(id);
+  if (!t) return '';
+  if (t.deck === 'START') return msg('tile.start');
+  if (t.deck === 'MENHIR') return msg('tile.menhir');
+  return msg('tile.land');
+}
+function coords(p) {
+  return '(' + p.x + ', ' + -p.y + ')';
+}
+function validPreview() {
+  return (
+    !!preview &&
+    choices.some((p) => p.x === preview.x && p.y === preview.y && p.rotation === preview.rotation)
+  );
+}
+function locationChoices() {
+  const seen = new Set();
+  return choices.filter((p) => {
+    const key = p.x + ',' + p.y;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function chooseCell(x, y) {
+  const options = choices.filter((p) => p.x === x && p.y === y);
+  if (!options.length) return false;
+  const p = options.find((p) => p.rotation === rotation) || options[0];
+  preview = { ...p };
+  rotation = p.rotation;
+  board?.reveal(preview);
+  updateHUD();
+  return true;
+}
+function selectAction(id) {
+  if (!actions.some((a) => a.id === id)) return;
+  action = id;
+  board?.reveal(actions.find((a) => a.id === id && a.anchor));
+  updateHUD();
+}
+function step(dir) {
+  if (!ownTurn() || pending) return;
+  if (game.phase === 'action') {
+    const i = actions.findIndex((a) => a.id === action);
+    selectAction(actions[(i + dir + actions.length) % actions.length]?.id);
+    return;
+  }
+  const locations = locationChoices();
+  if (!locations.length) return;
+  const i = locations.findIndex((p) => preview && p.x === preview.x && p.y === preview.y);
+  const p = locations[(i + dir + locations.length) % locations.length];
+  chooseCell(p.x, p.y);
+}
+function rotate() {
+  if (game?.phase !== 'place' || !ownTurn() || pending) return;
+  rotation = (rotation + 1) % 4;
+  if (preview) preview = { ...preview, rotation };
+  updateHUD();
+}
+function pick(x, y, world) {
+  if (!game || pending) return;
+  const t = game.board.find((t) => t.x === x && t.y === y);
+  if (!ownTurn() || game.phase === 'finished') {
+    if (t) inspectTile(t);
+    return;
+  }
+  if (game.phase === 'place') {
+    if (!chooseCell(x, y) && t) inspectTile(t);
+    return;
+  }
+  if (game.phase !== 'action' || !t) return;
+  const choose = actions
+    .filter((a) => a.anchor && a.x === x && a.y === y)
+    .map((a) => {
+      const p = rotatedAnchor(a.anchor, t.rotation);
+      return { a, d: Math.hypot(world.x - x - p.x, world.y - y - p.y) };
+    })
+    .sort((a, b) => a.d - b.d);
+  if (choose.length && choose[0].d < 0.33) {
+    const same = choose.filter((a) => Math.abs(a.d - choose[0].d) < 0.005);
+    const i = same.findIndex((s) => s.a.id === action);
+    selectAction(same[(i + 1) % same.length].a.id);
+  } else inspectTile(t);
+}
+const features = {
+  FOREST: 'terrain.forest',
+  GRASSLAND: 'terrain.meadow',
+  RIVER_SEGMENT: 'terrain.arm',
+  LAKE: 'terrain.lake'
+};
+const animals = {
+  MAMMOTH: 'animal.mammoth',
+  DEER: 'animal.deer',
+  AUROCHS: 'animal.aurochs',
+  TIGER: 'animal.tiger'
+};
+const specials = {
+  PIT_TRAP: 'special.pit',
+  HUNTING_TRAP: 'special.trap',
+  WILDFIRE: 'special.fire',
+  LOGBOAT: 'special.logboat',
+  RAFT: 'special.raft',
+  SHAMAN: 'special.shaman'
+};
+function inspectTile(t) {
+  const def = definitions.get(t.id);
+  if (!def) return;
+  const list = def.connections
+    .map((c) => {
+      const assets = c.assets || {},
+        names = (assets.animals || []).map((a) => (animals[a] ? msg(animals[a]) : a));
+      if (assets.fish) names.push(`${msg('asset.fish')} ` + assets.fish);
+      if (assets.mushrooms) names.push(`${msg('asset.mushrooms')} ` + assets.mushrooms);
+      if (assets.menhir) names.push(msg('asset.menhir'));
+      return (
+        '<li><strong>' +
+        esc(features[c.type] ? msg(features[c.type]) : c.type) +
+        '</strong>' +
+        (names.length ? ' · ' + esc(names.join(', ')) : '') +
+        '</li>'
+      );
+    })
+    .join('');
+  modal = 'tile';
+  panel(
+    tileName(t.id),
+    `<p class="panel-lead">${msg('board.square')} ` +
+      coords(t) +
+      (specials[def.special] ? ' · ' + msg(specials[def.special]) : '') +
+      '</p><ul class="guide-list">' +
+      list +
+      '</ul>' +
+      (t.occupant
+        ? '<p>' +
+          esc(msg(roles[t.occupant.role])) +
+          ' · ' +
+          esc(game.players[t.occupant.player].name) +
+          '</p>'
+        : '')
+  );
+}
+function boardLayout() {
+  roots.game.innerHTML = `<div class="game-head"><div><h1 class="game-title" id="table-name"></h1><div id="table-meta" class="subtle"></div></div><div class="board-tools">${control('guide', icon('book'), 'icon-btn')}${control('game-menu', icon('menu'), 'icon-btn')}</div></div>
+    <div id="connection-state"></div><div class="game-layout"><div class="board-wrap"><canvas id="board" class="board-canvas" tabindex="0" data-i18n-aria-label="board.access" aria-label="${msg('board.access')}"></canvas><div class="board-caption" id="board-caption"></div><div class="camera-tools">${control('zoom-out', icon('minus'), '')}${control('zoom-in', icon('plus'), '')}${control('fit', icon('fit'), '')}</div></div>
+    <aside class="hud"><div id="turn-panel" class="hud-block" aria-live="polite"></div><div class="hud-block score-box"><h3 data-i18n="board.clans">${msg('board.clans')}</h3><div id="scores"></div></div></aside></div>`;
+  boardLabels();
+  board = new BoardView($('#board'), definitions, { pick, rotate, confirm: commit, step });
+}
+function boardLabels() {
+  for (const [cmd, label] of Object.entries({
+    guide: msg('action.guide'),
+    'game-menu': msg('action.menu'),
+    'zoom-out': msg('board.zoomOut'),
+    'zoom-in': msg('board.zoomIn'),
+    fit: msg('board.fit')
+  })) {
+    const e = roots.game.querySelector('[data-do="' + cmd + '"]');
+    e.setAttribute('aria-label', label);
+    e.title = label;
+  }
+}
+function mountGame(reset = false) {
+  game = active === 'local' ? local : room?.game;
+  if (!game) return;
+  definitions = catalogs.get(activeDeck()).definitions;
+  const token = active + ':' + game.seed + ':' + game.moves.length + ':' + game.phase;
+  if (token !== transition) {
+    transition = token;
+    preview = null;
+    action = null;
+    rotation = 0;
+  }
+  if (!board) {
+    roots.local.hidden = true;
+    roots.game.hidden = false;
+    $('#nav-home').classList.remove('active');
+    boardLayout();
+    reset = true;
+  }
+  board.definitions = definitions;
+  if (lastScreen !== 'game') scrollTo(0, 0);
+  lastScreen = 'game';
+  document.title = modeName(game.mode) + ` ${msg('board.page')}`;
+  $('#table-name').textContent = modeName(game.mode);
+  $('#table-meta').textContent =
+    (active === 'online' ? `${msg('room.name')} ` + room.code : msg('board.local')) +
+    ' · ' +
+    countLabel(game.players.length, 'clans');
+  $('#connection-state').innerHTML =
+    active === 'online'
+      ? (!room.connected
+          ? `<div class="status-line" role="status">${connectionNotice(room, 'room.disconnected')}</div>`
+          : '') + roomPersistence(room)
+      : '';
+  choices = ownTurn() ? legalPlacements(game) : [];
+  actions = ownTurn() ? legalActions(game) : [];
+  $('#scores').innerHTML = game.players
+    .map(
+      (p, i) =>
+        '<div class="score-row"><span class="player-color" style="background:' +
+        colors[i] +
+        '"></span><span>' +
+        esc(p.name) +
+        '</span><strong class="score-num">' +
+        p.score +
+        '</strong></div>'
+    )
+    .join('');
+  updateHUD();
+  if (reset) board.fit();
+  else if (game.phase === 'action') board.reveal(game.board[game.board.length - 1]);
+}
+function updateHUD() {
+  if (!board || !game) return;
+  const current = game.players[game.current];
+  const isMine = ownTurn();
+  const controlsDisabled = !isMine || pending;
+  const label =
+    active === 'online' && isMine
+      ? msg('turn.yours')
+      : game.phase === 'finished'
+        ? msg('turn.results')
+        : msg('turn.clan');
+  let html =
+    '<div class="hud-note">' +
+    label +
+    '</div><div class="turn-label"><span class="player-color" style="background:' +
+    colors[game.current] +
+    '"></span>' +
+    esc(current.name) +
+    '</div>';
+  if (game.phase === 'finished') {
+    const winners = game.winners.map((i) => game.players[i].name).join(', ');
+    html =
+      `<div class="hud-note">${msg('end.valley')}</div><h2 class="result-title">` +
+      (game.winners.length > 1 ? msg('end.tie') : msg('end.win')) +
+      ' · ' +
+      esc(winners) +
+      `</h2><p>${msg('end.scores')}</p>` +
+      control('home', msg('action.camp'), 'primary');
+  } else if (!isMine) {
+    html +=
+      '<p class="help-inline">' + (!room?.connected ? msg('room.wait') : msg('turn.wait')) + '</p>';
+  } else if (game.phase === 'place') {
+    html +=
+      `<div class="hand-row"><button data-do="inspect-hand" class="tile-zoom" aria-label="${msg('tile.inspect')}"><canvas class="hand-tile" id="hand" width="144" height="144"></canvas></button><div><strong>` +
+      esc(tileName(game.hand)) +
+      `</strong><div class="hud-note">${msg('turn.remaining')} ` +
+      game.remaining +
+      '</div></div></div>';
+    if (prefs.hints) html += `<p class="help-inline">${msg('turn.placeHint')}</p>`;
+    html +=
+      '<div class="step-actions">' +
+      control('rotate', icon('rotate') + msg('action.rotate'), 'secondary', controlsDisabled) +
+      control('step', msg('action.step'), 'quiet', controlsDisabled) +
+      '</div>';
+    if (preview)
+      html +=
+        '<p class="hud-note">' +
+        (validPreview() ? `${msg('board.selected')} ` + coords(preview) : msg('turn.mismatch')) +
+        '</p>';
+    html +=
+      '<div class="step-actions">' +
+      control(
+        'confirm',
+        msg('action.place'),
+        'primary hud-primary',
+        controlsDisabled || !validPreview()
+      ) +
+      '</div>';
+  } else {
+    html +=
+      `<div class="hud-note">${msg('turn.figures')} ` +
+      current.meeples +
+      ` ${msg('turn.huts')} ` +
+      current.huts +
+      '</div>';
+    if (prefs.hints) html += `<p class="help-inline">${msg('turn.actionHint')}</p>`;
+    html +=
+      '<div class="action-tags">' +
+      actions
+        .map(
+          (a, i) =>
+            '<button type="button" class="option" data-action="' +
+            esc(a.id) +
+            '" aria-pressed="' +
+            (a.id === action) +
+            '" ' +
+            (controlsDisabled ? 'disabled' : '') +
+            '>' +
+            (a.anchor ? i + 1 + ' · ' : '') +
+            esc(roles[a.role] ? msg(roles[a.role]) : a.label) +
+            '</button>'
+        )
+        .join('') +
+      '</div>';
+    html +=
+      '<div class="step-actions">' +
+      control(
+        'confirm',
+        msg('action.confirm'),
+        'primary hud-primary',
+        controlsDisabled || !action
+      ) +
+      '</div>';
+  }
+  if (game.events?.length)
+    html +=
+      '<p class="hud-note">' +
+      game.events
+        .filter((e) => e.points > 0)
+        .map(
+          (e) =>
+            esc((e.players || []).map((i) => game.players[i]?.name).join(', ')) +
+            ' +' +
+            e.points +
+            (reasons[e.reason] ? ' · ' + msg(reasons[e.reason]) : '')
+        )
+        .join('<br>') +
+      '</p>';
+  const focusElement = document.activeElement;
+  const restoreFocus = focusElement?.closest('#turn-panel') && {
+    cmd: focusElement.dataset.do,
+    id: focusElement.dataset.action
+  };
+  $('#turn-panel').innerHTML = html;
+  if (restoreFocus) {
+    const el = [...$('#turn-panel').querySelectorAll('button')].find(
+      (e) =>
+        (restoreFocus.id && e.dataset.action === restoreFocus.id) ||
+        (restoreFocus.cmd && e.dataset.do === restoreFocus.cmd)
+    );
+    if (el && !el.disabled) el.focus({ preventScroll: true });
+  }
+  drawHand();
+  const hint = $('#board-caption');
+  hint.textContent =
+    game.phase === 'finished'
+      ? msg('phase.final')
+      : game.phase === 'action'
+        ? msg('phase.action')
+        : msg('phase.place');
+  hint.hidden = !prefs.hints;
+  board.update({
+    game,
+    placements: choices,
+    actions,
+    action,
+    preview,
+    valid: validPreview(),
+    tilt: prefs.tilt,
+    artwork
+  });
+}
+async function commit() {
+  if (pending || !game || !ownTurn()) return;
+  const move =
+    game.phase === 'place' && validPreview()
+      ? { type: 'place', ...preview }
+      : game.phase === 'action' && action
+        ? { type: 'action', id: action }
+        : null;
+  if (!move) return;
+  pending = true;
+  try {
+    if (active === 'online') {
+      updateHUD();
+      await client.move(move);
+    } else {
+      const current = read(SAVE);
+      if (current && current !== saved) {
+        local = restoreLocal(current);
+        saved = current;
+        toast(msg('notice.tab'));
+      } else {
+        local = applyMove(local, move);
+        saveLocal(local);
+      }
+    }
+  } catch (e) {
+    tell(active === 'online' ? networkMessage(e) : msg('error.move'));
+  } finally {
+    pending = false;
+    if (active) mountGame();
+  }
+}
+function menu() {
+  modal = 'game-menu';
+  panel(
+    msg('action.menu'),
+    '<p class="panel-lead">' +
+      esc(modeName(game.mode)) +
+      (active === 'online' ? ` ${msg('board.room')} ` + esc(room.code) : ` ${msg('board.saved')}`) +
+      '</p><div class="fields">' +
+      control('close', msg('action.continue'), 'primary') +
+      control('guide', icon('book') + msg('action.guide')) +
+      control('settings', icon('settings') + msg('action.settings')) +
+      (active === 'online' ? control('share', msg('room.share')) : '') +
+      control('home', msg('action.home')) +
+      (active === 'online' ? roomRecovery(room) : '') +
+      '</div>'
+  );
+}
+async function share(codeOnly) {
+  const value = codeOnly ? room.code : room.invite;
+  try {
+    if (!codeOnly && navigator.share) {
+      await navigator.share({
+        title: 'Tundra Clans',
+        text: `${msg('room.code')} ` + room.code,
+        url: value
+      });
+      return;
+    }
+    if (!navigator.clipboard?.writeText) throw Error('unavailable');
+    await navigator.clipboard.writeText(value);
+    toast(codeOnly ? msg('notice.code') : msg('notice.link'));
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    panel(
+      msg('room.invite'),
+      `<p>${msg('room.sendCode')} <strong>` +
+        esc(room.code) +
+        `</strong>.</p><label class="field">${msg('room.link')}<input type="text" readonly value="` +
+        esc(value) +
+        '"></label>'
+    );
+  }
+}
+document.addEventListener('click', async (e) => {
+  const p = e.target.closest('[data-pack]');
+  if (p) {
+    setMode(p.dataset.pack);
+    persistPrefs();
+    return;
+  }
+  const t = e.target.closest('[data-setup-tab],[data-room-tab]');
+  if (t) {
+    syncForm();
+    if (t.dataset.setupTab) form.tab = t.dataset.setupTab;
+    if (t.dataset.roomTab) form.roomTab = t.dataset.roomTab;
+    showSetup();
+    return;
+  }
+  const a = e.target.closest('[data-action]');
+  if (a) {
+    selectAction(a.dataset.action);
+    return;
+  }
+  const el = e.target.closest('[data-do]');
+  if (!el) return;
+  e.preventDefault();
+  switch (el.dataset.do) {
+    case 'home':
+      home();
+      break;
+    case 'setup':
+      showSetup();
+      break;
+    case 'guide':
+      modal = 'guide';
+      guide(game?.mode || prefs.mode);
+      break;
+    case 'settings':
+      showSettings();
+      break;
+    case 'credits':
+      modal = 'credits';
+      credits();
+      break;
+    case 'font-cormorant':
+    case 'font-inter':
+      modal = 'font-notice';
+      await fontNotice(el.dataset.do === 'font-cormorant' ? 'cormorant' : 'inter');
+      break;
+    case 'close':
+      dismiss();
+      break;
+    case 'resume':
+      openLocal();
+      break;
+    case 'room':
+      openOnline();
+      break;
+    case 'game-menu':
+      menu();
+      break;
+    case 'replace-local':
+      startLocal();
+      break;
+    case 'forget':
+      confirmPanel(
+        msg('confirm.delete'),
+        msg('confirm.deleteBody'),
+        'confirm-forget',
+        msg('action.delete')
+      );
+      break;
+    case 'confirm-forget':
+      try {
+        localStorage.removeItem(SAVE);
+        saved = null;
+        local = null;
+        saveError = '';
+        home();
+      } catch {
+        tell(msg('error.delete'));
+      }
+      break;
+    case 'zoom-in':
+      board?.zoom(1.25);
+      break;
+    case 'zoom-out':
+      board?.zoom(0.8);
+      break;
+    case 'fit':
+      board?.fit();
+      break;
+    case 'inspect-hand':
+      if (game?.hand) {
+        inspectTile({ id: game.hand, x: 0, y: 0 });
+        $('#panel-content .panel-lead').textContent =
+          msg('tile.hand') +
+          (specials[definitions.get(game.hand)?.special]
+            ? ' · ' + msg(specials[definitions.get(game.hand).special])
+            : '');
+      }
+      break;
+    case 'step':
+      step(1);
+      break;
+    case 'confirm':
+      await commit();
+      break;
+    case 'rotate':
+      rotate();
+      break;
+    case 'share':
+      await share(false);
+      break;
+    case 'copy-code':
+      await share(true);
+      break;
+    case 'start-room':
+      el.disabled = true;
+      try {
+        await client.start();
+        openOnline();
+      } catch (err) {
+        tell(networkMessage(err));
+        if (el.isConnected) el.disabled = false;
+      }
+      break;
+    case 'forget-room':
+      modal = 'confirm';
+      confirmPanel(
+        msg('room.confirmForget'),
+        msg(room?.phase === 'finished' ? 'room.forgetBody' : 'room.forgetActive'),
+        'confirm-forget-room',
+        msg('room.forgetDevice')
+      );
+      break;
+    case 'confirm-forget-room':
+      try {
+        client.forgetLocal();
+        home();
+      } catch (err) {
+        tell(networkMessage(err));
+      }
+      break;
+    case 'leave-room':
+      if (room?.phase === 'playing') {
+        home();
+        break;
+      }
+      modal = 'confirm';
+      confirmPanel(
+        msg('confirm.leave'),
+        room?.phase === 'lobby' ? msg('confirm.leaveLobby') : msg('room.forgetBody'),
+        'confirm-leave',
+        msg('action.leave')
+      );
+      break;
+    case 'confirm-leave':
+      if (room?.phase === 'playing') {
+        home();
+        break;
+      }
+      el.disabled = true;
+      try {
+        await client.leave();
+        room = null;
+        home();
+      } catch (err) {
+        if (room?.phase === 'lobby') {
+          modal = 'lobby';
+          lobby(room);
+        }
+        if (el.isConnected) el.disabled = false;
+        tell(networkMessage(err));
+      }
+      break;
+    case 'reload':
+      location.reload();
+      break;
+  }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.name === 'count') {
+    syncForm();
+    showSetup();
+    return;
+  }
+  if (e.target.id === 'pref-language') {
+    const oldNames = clanKeys.map(msg);
+    prefs.language = setLanguage(e.target.value);
+    form.names = form.names.map((name, i) => (name === oldNames[i] ? msg(clanKeys[i]) : name));
+    localizePage();
+    persistPrefs();
+    if (board) {
+      boardLabels();
+      mountGame();
+    }
+    refreshSaved();
+    showSettings();
+    $('#pref-language')?.focus();
+    return;
+  }
+  if (e.target.id === 'pref-skin') {
+    prefs.skin = e.target.value;
+    persistPrefs();
+    artReady();
+    return;
+  }
+  if (e.target.id === 'pref-tilt' || e.target.id === 'pref-hints') {
+    prefs[e.target.id === 'pref-tilt' ? 'tilt' : 'hints'] = e.target.checked;
+    persistPrefs();
+    if (board) updateHUD();
+  }
+});
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'setup-form') return;
+  e.preventDefault();
+  syncForm();
+  if (form.tab === 'online') {
+    await newRoom();
+    return;
+  }
+  if (local || saveError) {
+    modal = 'confirm';
+    confirmPanel(msg('confirm.new'), msg('confirm.newBody'), 'replace-local', msg('action.new'));
+  } else startLocal();
+});
+$('#panel').addEventListener('cancel', () => {
+  modal = null;
+});
+$('#panel').addEventListener('click', (e) => {
+  if (e.target === $('#panel')) {
+    const r = e.target.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+      dismiss();
+  }
+});
+window.tundraBack = () => {
+  if ($('#panel').open && modal === 'font-notice') {
+    modal = 'credits';
+    credits();
+    return true;
+  }
+  if ($('#panel').open) {
+    dismiss();
+    return true;
+  }
+  if (active) {
+    home();
+    return true;
+  }
+  return false;
+};
+function connection() {
+  $('#offline').hidden = navigator.onLine;
+  if (active === 'online' && !navigator.onLine && room) {
+    room = { ...room, connected: false };
+    if (room.game) mountGame();
+    else if (modal === 'lobby') lobby(room);
+  }
+}
+for (const name of ['online', 'offline']) window.addEventListener(name, connection);
+window.addEventListener('storage', (e) => {
+  if (e.key !== SAVE || !tiles) return;
+  try {
+    if (e.newValue) {
+      local = restoreLocal(e.newValue);
+      saved = e.newValue;
+      if (active === 'local') mountGame();
+    } else {
+      local = null;
+      saved = null;
+      if (active === 'local') home();
+    }
+    refreshSaved();
+  } catch {
+    toast(msg('error.tab'));
+  }
+});
+fillIcons();
+document.querySelectorAll('[data-scene]').forEach((c) => paintPack(c, c.dataset.scene));
+setMode(prefs.mode);
+home();
+connection();
+async function bootstrap() {
+  try {
+    await Promise.all(
+      [
+        ['new-horizons', 'tiles'],
+        ['ancient-trails', 'tile_db']
+      ].map(async ([id, name]) => {
+        const response = await fetch('./data/' + name + '.json');
+        if (!response.ok) throw Error('tiles');
+        const doc = await response.json();
+        catalogs.set(id, { doc, definitions: new Map(doc.tiles.map((t) => [t.id, t])) });
+      })
+    );
+    tiles = catalogs.get('new-horizons').doc;
+    definitions = catalogs.get('new-horizons').definitions;
+    if (saved) {
+      try {
+        local = restoreLocal(saved);
+      } catch {
+        saveError = 'error.record';
+      }
+    }
+    refreshSaved();
+    client = makeClient(form.endpoint);
+    try {
+      await client.resume();
+    } catch {
+      toast(msg('error.roomRestore'));
+    }
+    const code = new URLSearchParams(location.search).get('room');
+    if (code && /^[A-Z2-9]{6}$/i.test(code)) {
+      if (room?.code === code.toUpperCase()) openOnline();
+      else {
+        form.tab = 'online';
+        form.roomTab = 'join';
+        form.code = code.toUpperCase();
+        showSetup();
+      }
+    }
+  } catch {
+    loadError = 'error.firstRun';
+    toast(msg(loadError));
+  }
+}
+document.documentElement.setAttribute('data-runtime', 'ready');
+bootstrap();

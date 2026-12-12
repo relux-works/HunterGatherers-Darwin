@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" data-runtime="pending">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#122524" />
+    <meta
+      name="description"
+      data-i18n-content="home.description"
+      content="Tundra Clans is a board game about life in the North. Build a world with tiles and play together on one screen or online."
+    />
+    <title>Tundra Clans</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="stylesheet" href="./visuals/fonts/fonts.css" />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="preload" href="./visuals/valley.webp" as="image" />
+  </head>
+  <body>
+    <a class="skip" href="#content"><span data-i18n="home.skip">Skip to game</span></a>
+    <header class="masthead">
+      <div class="mast-inner">
+        <a
+          class="wordmark"
+          href="#camp"
+          data-do="home"
+          data-i18n-aria-label="home.brand"
+          aria-label="Tundra Clans — camp"
+        >
+          <svg class="brand-mark" viewBox="0 0 42 42" aria-hidden="true">
+            <path d="M4 35 21 5l17 30H4Z M11 35l10-17 10 17 M21 5v12 M10 23l7 1 M29 23l-5 1" />
+          </svg>
+          <span>Tundra Clans</span>
+        </a>
+        <nav data-i18n-aria-label="home.menu" aria-label="Main menu">
+          <button class="nav-link" data-do="home" id="nav-home">
+            <span class="icon" data-icon="camp"></span><span data-i18n="home.camp">Camp</span>
+          </button>
+          <button class="nav-link" data-do="guide">
+            <span class="icon" data-icon="book"></span
+            ><span data-i18n="guide.title">Field guide</span>
+          </button>
+        </nav>
+        <div class="mast-tools">
+          <span class="offline" id="offline" hidden
+            ><span class="dot"></span><span data-i18n="home.offline">Offline</span></span
+          >
+          <button
+            class="icon-btn"
+            data-do="settings"
+            data-i18n-title="action.settings"
+            title="Settings"
+            data-i18n-aria-label="action.settings"
+            aria-label="Settings"
+          >
+            <span class="icon" data-icon="settings"></span>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="content" tabindex="-1">
+      <div id="home-screen" class="home-shell">
+        <section class="hero" aria-labelledby="hero-title">
+          <div class="hero-content">
+            <div class="eyebrow">
+              <span class="ornament"></span
+              ><span data-i18n="home.eyebrow">A strategy board game</span>
+            </div>
+            <h1 id="hero-title">Tundra<br /><i>Clans</i></h1>
+            <p>
+              <span data-i18n="home.intro"
+                >Guide your clan through a northern valley. Each tile reveals land to hunt, fish and
+                build your first winter camp.</span
+              >
+            </p>
+            <div class="hero-actions">
+              <button class="primary" data-do="setup">
+                <span class="icon" data-icon="play"></span
+                ><span data-i18n="action.start">Start game</span>
+              </button>
+              <button class="glass" data-do="guide">
+                <span class="icon" data-icon="book"></span
+                ><span data-i18n="home.how">How to play</span>
+              </button>
+            </div>
+            <div class="hero-info">
+              <span
+                ><span class="icon" data-icon="people"></span
+                ><span data-i18n="home.players">2–5 players</span></span
+              ><b>·</b
+              ><span
+                ><span class="icon" data-icon="tiles"></span
+                ><span data-i18n="home.tiles">Tile-laying game</span></span
+              >
+            </div>
+          </div>
+        </section>
+        <section
+          id="saved-area"
+          class="saved-area"
+          hidden
+          data-i18n-aria-label="home.saved"
+          aria-label="Saved games"
+        ></section>
+        <section class="packs" aria-labelledby="packs-title">
+          <div class="section-title">
+            <span class="icon" data-icon="layers"></span>
+            <h2 id="packs-title"><span data-i18n="home.rules">Ruleset</span></h2>
+            <span class="rule"></span>
+          </div>
+          <div class="pack-grid" role="group" aria-labelledby="packs-title">
+            <button type="button" class="pack-card" data-pack="tundra-clans" aria-pressed="true">
+              <canvas
+                class="pack-art"
+                data-scene="camp"
+                width="300"
+                height="236"
+                aria-hidden="true"
+              ></canvas>
+              <span class="pack-copy"
+                ><strong>Tundra Clans</strong
+                ><small
+                  ><span data-i18n="home.campRule"
+                    >Your clan’s first winter camp scores for the land around it.</span
+                  ></small
+                ></span
+              >
+              <span class="pack-check" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="pack-card" data-pack="hg-classic" aria-pressed="false">
+              <canvas
+                class="pack-art"
+                data-scene="valley"
+                width="300"
+                height="236"
+                aria-hidden="true"
+              ></canvas>
+              <span class="pack-copy"
+                ><strong>HG Classic</strong
+                ><small
+                  ><span data-i18n="home.classicRule"
+                    >Original tiles, menhirs and classic scoring.</span
+                  ></small
+                ></span
+              >
+              <span class="pack-check" aria-hidden="true"></span>
+            </button>
+          </div>
+        </section>
+        <footer>
+          <span>Tundra Clans</span
+          ><button class="quiet" data-do="credits">
+            <span data-i18n="home.credits">About the game and artwork</span>
+          </button>
+        </footer>
+      </div>
+      <section
+        id="game-screen"
+        class="game-shell"
+        hidden
+        data-i18n-aria-label="home.table"
+        aria-label="Game table"
+      ></section>
+    </main>
+    <dialog id="panel" aria-labelledby="panel-title">
+      <div class="dialog-inner" id="panel-content"></div>
+    </dialog>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <section id="runtime-message" role="status">
+      <h2>Tundra Clans</h2>
+      <p data-language="en" lang="en">
+        Enable JavaScript and use a current browser to open the game. On Android, update your
+        Android System WebView or Chrome provider, then reopen Tundra Clans.
+      </p>
+      <p data-language="ru" lang="ru">
+        Для игры включите JavaScript и откройте её в современном браузере. На Android обновите
+        Android System WebView или Chrome, затем снова откройте Tundra Clans.
+      </p>
+      <p id="runtime-load-retry"></p>
+    </section>
+    <script src="./compatibility.js"></script>
+  </body>
+</html>

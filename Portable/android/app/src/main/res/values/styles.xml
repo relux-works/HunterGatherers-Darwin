@@ -1,0 +1,9 @@
+<resources>
+    <style name="TundraTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#122d32</item>
+        <item name="android:colorAccent">#dfb878</item>
+        <item name="android:statusBarColor">#122d32</item>
+        <item name="android:navigationBarColor">#122d32</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

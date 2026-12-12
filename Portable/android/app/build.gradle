@@ -1,0 +1,78 @@
+plugins { id 'com.android.application' }
+
+abstract class BundleWebAssets extends DefaultTask {
+    @Internal abstract DirectoryProperty getPortableRoot()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+    @Inject abstract ExecOperations getExecOperations()
+
+    @TaskAction void bundle() {
+        execOperations.exec {
+            workingDir portableRoot.get().asFile
+            commandLine 'node', 'scripts/build.mjs', outputDirectory.get().asFile.absolutePath
+        }
+    }
+}
+
+android {
+    namespace 'org.tundraclans.game'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+    testBuildType 'smoke'
+
+    defaultConfig {
+        applicationId 'org.tundraclans.game'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+
+    signingConfigs {
+        debug {
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        release { minifyEnabled true }
+        smoke {
+            initWith debug
+            applicationIdSuffix '.smoke'
+            matchingFallbacks = ['debug']
+        }
+        qa {
+            initWith release
+            debuggable false
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def portable = rootProject.projectDir.parentFile
+    def task = tasks.register("bundle${variant.name.capitalize()}WebAssets", BundleWebAssets) {
+        portableRoot.set(portable)
+        inputs.files(fileTree(portable) {
+            include '*.html', '*.css', '*.js', 'manifest.webmanifest', 'engine/**', 'icons/**',
+                    'visuals/**', 'net/client.js', 'scripts/build.mjs', 'scripts/worker.js', 'scripts/classic-assets.mjs', 'LICENSE'
+            exclude '**/tests/**'
+        })
+        inputs.files(new File(portable.parentFile, 'Specs/tile_db_new.json'),
+                new File(portable.parentFile, 'Specs/tile_db.json'), new File(portable.parentFile, 'LICENSE'))
+        inputs.files(fileTree(new File(portable.parentFile, 'HunterGatherers-iOS/App/Assets/Assets.xcassets')) {
+            include 'TILES_ILLUSTRATED/**', 'TILES_DEBUG_SVG1/**', 'TILES_RASTER/*_384.imageset/**'
+        })
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(task, { it.outputDirectory })
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test:core:1.7.0'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+}

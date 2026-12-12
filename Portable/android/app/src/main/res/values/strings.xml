@@ -1,0 +1,6 @@
+<resources>
+    <string name="reopening">Reopening the game…</string>
+    <string name="renderer_stopped">The game display stopped.</string>
+    <string name="renderer_recovery">Reopen the table to return to your saved games.</string>
+    <string name="retry">Reopen game</string>
+</resources>

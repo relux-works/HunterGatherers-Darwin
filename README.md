@@ -1,12 +1,22 @@
-# Hunters & Gatherers
+# Tundra Clans · Hunters & Gatherers
 
-![Platform](https://img.shields.io/badge/Platform-iOS_15_%7C_macOS_12-blue)
-![Language](https://img.shields.io/badge/Swift-6.0-orange)
-![Architecture](https://img.shields.io/badge/Architecture-Relux_UDF-green)
-![Build System](https://img.shields.io/badge/Build-xcgen-lightgrey)
+**[Играть на вебе и Android / Web and Android](Portable/README.md)**
 
-This repository contains the source code for the digital adaptation of **Carcassonne: Hunters & Gatherers (2020 Edition)**. The project is architected as a scalable, modular iOS/macOS application using **Unidirectional Data Flow (UDF)** via [Darwin Relux](https://github.com/ivalx1s/darwin-relux).
+Tundra Clans is a northern tile-laying game for two to five people. The portable web, PWA and Android clients offer local play on one device, online rooms, resumable games and two rulesets. HG Classic preserves the project's original game and tile skins. Tundra Clans adds winter camps and its own art direction. The native Swift application and its engine remain in this repository.
 
+Для запуска на компьютере выполните команды ниже и откройте `http://localhost:8080/`. Инструкции по установке PWA, сборке APK и запуску сетевых комнат находятся в [руководстве для веба и Android](Portable/README.md).
+
+```sh
+cd Portable
+npm run build
+npm start
+```
+
+The [portable guide](Portable/README.md) includes installable test and release artifact paths, the self-contained server archive, offline verification and Android signing details. Hosting is self-managed. Public hosting, store signing and the public source license are pending owner setup. Font licenses ship with the assets.
+
+## Native iOS and macOS
+
+The original digital adaptation of *Carcassonne: Hunters & Gatherers (2020 Edition)* uses Swift 6, SwiftUI and unidirectional data flow with [Darwin Relux](https://github.com/ivalx1s/darwin-relux). It targets iOS 15+ and macOS 12+. The following instructions cover the native Apple project.
 
 ## 🚀 Getting Started
 

@@ -1,0 +1,13 @@
+Tundra Clans for Android uses AndroidX WebKit, AndroidX Core, Lifecycle,
+Annotation, Collection, VersionedParcelable and Arch Core from the Android
+Open Source Project, JSpecify, JetBrains annotations and the Kotlin standard
+library. These libraries are distributed under the Apache License, Version
+2.0. Its text is included in Apache-2.0.txt.
+
+AndroidX source: https://android.googlesource.com/platform/frameworks/support/
+JSpecify source: https://github.com/jspecify/jspecify
+JetBrains annotations: https://github.com/JetBrains/java-annotations
+Kotlin source: https://github.com/JetBrains/kotlin
+
+The font license and copyright notices are included under visuals/fonts/.
+The game's own copyright notice is in LICENSE.txt.

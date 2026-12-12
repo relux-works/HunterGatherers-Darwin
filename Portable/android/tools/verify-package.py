@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Verify Android native asset coverage and alignment in an APK or an App Bundle."""
+
+import argparse
+import json
+import struct
+from pathlib import Path
+from zipfile import ZIP_STORED, ZipFile
+
+SUPPORTED = {"arm64-v8a", "armeabi-v7a", "x86_64"}
+REQUIRED = {
+    "libquickjs.so", "liblivekit_ffi.so", "liblkjingle_peerconnection_so.so",
+    "libjnidispatch.so", "libandroidx.graphics.path.so",
+}
+
+
+def load_alignments(image):
+    if image[:4] != b"\x7fELF" or image[5] != 1 or image[4] not in (1, 2):
+        raise ValueError("Invalid native ELF")
+    large = image[4] == 2
+    offset = struct.unpack_from("<Q" if large else "<I", image, 32 if large else 28)[0]
+    stride, count = struct.unpack_from("<HH", image, 54 if large else 42)
+    programs = (offset + i * stride for i in range(count))
+    return [
+        struct.unpack_from("<Q" if large else "<I", image, p + (48 if large else 28))[0]
+        for p in programs if struct.unpack_from("<I", image, p)[0] == 1
+    ]
+
+
+def verify(path, expected_abis):
+    repo = Path(__file__).resolve().parents[3]
+    catalog = json.loads((repo / "Specs/tile_db_new.json").read_text())["tiles"]
+    art = repo / "HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_TUNDRA"
+    with ZipFile(path) as archive, path.open("rb") as stream:
+        prefix = "base/" if path.suffix == ".aab" else ""
+        names = archive.namelist()
+        if len(set(names)) != len(names):
+            raise ValueError("Duplicate archive entries")
+        pictures = {n for n in names if n.startswith(prefix + "assets/native-tiles/") and not n.endswith("/")}
+        expected = {prefix + "assets/native-tiles/" + t["id"] + ".png" for t in catalog}
+        if pictures != expected or len(expected) != len(catalog):
+            raise ValueError("Packaged tile IDs differ from the current deck")
+        for name in pictures:
+            if archive.read(name) != (art / (Path(name).stem + ".imageset") / "tile.png").read_bytes():
+                raise ValueError("Painting differs from source: " + name)
+        libs = {}
+        for member in archive.infolist():
+            if not member.filename.startswith(prefix + "lib/") or not member.filename.endswith(".so"):
+                continue
+            abi, library = member.filename.split("/")[-2:]
+            libs.setdefault(abi, set()).add(library)
+            alignments = load_alignments(archive.read(member))
+            minimum = 16384 if abi in {"arm64-v8a", "x86_64"} else 4096
+            if not alignments or min(alignments) < minimum:
+                raise ValueError("ELF LOAD segment alignment: " + member.filename)
+            if not prefix and member.compress_type == ZIP_STORED and minimum == 16384:
+                stream.seek(member.header_offset + 26)
+                name_size, extra_size = struct.unpack("<HH", stream.read(4))
+                if (member.header_offset + 30 + name_size + extra_size) % 16384:
+                    raise ValueError("APK native library ZIP alignment: " + member.filename)
+        if set(libs) != expected_abis or any(not REQUIRED <= items for items in libs.values()):
+            raise ValueError("Incomplete rules or voice ABI set")
+    print(f"{path.name}: {len(pictures)} paintings, {', '.join(sorted(libs))}, alignment verified")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--abi", choices=sorted(SUPPORTED), help="Verify a single-ABI sideload")
+    args = parser.parse_args()
+    verify(args.archive, {args.abi} if args.abi else SUPPORTED)

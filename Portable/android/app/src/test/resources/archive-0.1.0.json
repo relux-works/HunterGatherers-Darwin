@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "mode": "hg-classic",
+  "version": 1,
+  "catalog": "e9e09bda",
+  "seed": "archive-v1-proof",
+  "players": [
+    "Birch",
+    "Cedar"
+  ],
+  "moves": [
+    {
+      "type": "place",
+      "x": 1,
+      "y": 0,
+      "rotation": 0
+    },
+    {
+      "type": "action",
+      "id": "pass"
+    }
+  ],
+  "deck": "ancient-trails"
+}

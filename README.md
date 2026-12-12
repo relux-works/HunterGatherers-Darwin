@@ -2,7 +2,7 @@
 
 **[Играть на вебе и Android / Web and Android](Portable/README.md)**
 
-Tundra Clans is a northern tile-laying game for two to five people. The portable web, PWA and Android clients offer local play on one device, online rooms, resumable games and two rulesets. HG Classic preserves the project's original game and tile skins. Tundra Clans adds winter camps and its own art direction. The native Swift application and its engine remain in this repository.
+Tundra Clans is a northern tile-laying game for two to five people. The portable web, PWA and Android clients offer local play on one device, online rooms, resumable games and two rulesets. HG Classic preserves the project's original game and tile skins. Tundra Clans adds winter camps and its own art direction. The native Swift app joins the same shared tables on Apple platforms and keeps its original local game loop.
 
 Для запуска на компьютере выполните команды ниже и откройте `http://localhost:8080/`. Инструкции по установке PWA, сборке APK и запуску сетевых комнат находятся в [руководстве для веба и Android](Portable/README.md).
 
@@ -14,54 +14,25 @@ npm start
 
 The [portable guide](Portable/README.md) includes installable test and release artifact paths, the self-contained server archive, offline verification and Android signing details. Hosting is self-managed. Public hosting, store signing and the public source license are pending owner setup. Font licenses ship with the assets.
 
+### Table communication in 0.2.0
+
+A shared room now includes ordered chat, one-hop replies, quick reactions and links to placed tiles, independent of turn ownership. Voice-enabled hosts can offer a listen-first LiveKit table with explicit microphone controls. The self-contained Node host includes the same protocol and deployment files as the source tree. Public DNS, HTTPS, the optional SFU, production signing and public licensing remain operator decisions. [Host a game and voice service](Portable/TABLE-SERVER.md) · [Native room protocol](Portable/TABLE-PROTOCOL.md).
+
 ## Native iOS and macOS
 
-The original digital adaptation of *Carcassonne: Hunters & Gatherers (2020 Edition)* uses Swift 6, SwiftUI and unidirectional data flow with [Darwin Relux](https://github.com/ivalx1s/darwin-relux). It targets iOS 15+ and macOS 12+. The following instructions cover the native Apple project.
+The Apple app uses SwiftUI and the original Relux game loop for hot-seat and Apple-only SharePlay games. Shared tables join the same authoritative room as web and Android players, including chat, board pins and opt-in voice. The two gameplay modes are available locally and online. Для сборки и проверки Apple-версии на Mac выполните команды ниже.
 
-## 🚀 Getting Started
+Install Xcode 26+ with the iOS Simulator runtime, Node 22+, Python 3 and Git. From the repository root:
 
-This project uses a custom toolchain based on **XcodeGen** and a helper utility **`xcgen`** to manage local package dependencies and project generation. The `.xcodeproj` file is **not** committed to version control.
+```sh
+.scripts/apple/install-tools.sh
+export PATH="$PWD/.temp/apple/tools:$PATH"
+.scripts/apple/check-mac.sh preflight
+.scripts/apple/check-mac.sh ios-build
+open TundraClans.xcodeproj
+```
 
-### Prerequisites
-1.  **Xcode 15+** (Swift 6 support required).
-2.  **Homebrew** (to install Mint).
-    ```bash
-    brew install mint
-    ```
-
-### Installation & Bootstrap
-
-1.  **Install Tooling:**
-    Use Mint to install `xcodegen` and the custom `xcgen` helper defined in the `Mintfile`.
-    ```bash
-    mint bootstrap --link
-    ```
-
-2.  **Setup Hooks:**
-    Install git hooks to manage dependency linkage across branches/worktrees.
-    ```bash
-    xcgen install-hooks
-    ```
-
-3.  **Dependencies (copy/manual only):**
-    We currently maintain **local checkouts** of Relux-related vendor libraries under `.packages-*`. Until those changes are merged upstream, `xcgen`’s `fetch` subcommand is **prohibited** (it can overwrite local vendor state, and is currently broken).
-
-    - **New worktrees:** always create them with dependencies **copied** (default behavior of `xcgen worktree add`; do not use `--skip-dependencies-copy`).
-    - **Manual setup:** if `.packages` is missing/wrong, re-link it to the correct `.packages-*` folder for the current branch/worktree.
-    - **AI agents:** use `xcgen worktree add ...` to spawn worktrees, and never use the `fetch` subcommand.
-
-4.  **Generate Project:**
-    Generate the Xcode project linking specifically to the local `.packages`.
-    ```bash
-    xcgen TundraClans.xcodeprojless
-    ```
-
-5.  **Open Project:**
-    ```bash
-    open TundraClans.xcodeproj
-    ```
-
----
+Choose the `app-ios` scheme and an iPhone simulator, or `app-macos` for the desktop app. The canonical manifest generates from the checked-in modules and public dependencies on a fresh checkout. The [Apple guide](Docs/11_Apple_Shared_Tables.md) covers native simulator gameplay tests, Linux room verification, signing and physical microphone/FaceTime acceptance.
 
 ## 🧪 Testing
 
@@ -82,6 +53,7 @@ covering every tile definition ID in `Specs/tile_db_new.json` (97 today).
 | --- | --- | --- |
 | `Living Ink` | `TILES_ILLUSTRATED` | Muted woodcut illustration |
 | `Woodcut` (default) | `TILES_RASTER` | The same illustrated art, pre-rendered to PNG at 384/768/1152 pixels |
+| `Northern paintings` | `TILES_TUNDRA` | The project’s original northern terrain, exported from the shared portable renderer |
 | `Scout Marks` | `TILES_DEBUG_SVG1` | Flat diagram with edge-slot labels; useful for topology debugging |
 
 Players switch skins in the in-game debug panel (`Tile Art`); the choice persists via
@@ -137,7 +109,7 @@ for enlarged tiles, but system cache residency must still be measured after zoom
 
 ## 📂 Project Structure
 
-The codebase is organized into strict modules. External dependencies live in `.packages/` (git-ignored), while internal logic lives in `Modules/` where local spm packages reside (and connected to main project through xcodegen `TundraClans.xcodeprojless` manifest).
+The codebase is organized into strict modules. Internal Swift packages live in `Modules/`. The XcodeGen manifest `TundraClans.xcodeprojless` links them and declares the public package versions.
 
 ```text
 HunterGatherers-Darwin/

@@ -1,0 +1,358 @@
+package org.tundraclans.game
+
+import android.content.Context
+import io.livekit.android.LiveKit
+import io.livekit.android.events.RoomEvent
+import io.livekit.android.events.collect
+import io.livekit.android.room.Room
+import io.livekit.android.room.participant.ParticipantTrackPermission
+import io.livekit.android.room.track.RemoteAudioTrack
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import livekit.org.webrtc.RTCStatsCollectorCallback
+import org.json.JSONObject
+
+internal enum class AudioState {
+    OFF,
+    CONNECTING,
+    LISTENING,
+    SPEAKING,
+}
+
+internal data class VoicePeer(val id: String, val name: String, val volume: Float)
+
+internal fun publisherPermissions(identities: Set<String>) = identities.map {
+    // LiveKit 2.32.0 forwards both values to non-null protobuf string
+    // setters. Empty is the wire default for the unused SID; identity
+    // remains the single effective restriction on this table member.
+    ParticipantTrackPermission(
+        participantIdentity = it,
+        participantSid = "",
+        allTracksAllowed = true,
+    )
+}
+
+/**
+ * Audio belongs to the foreground room. Grant tokens are intentionally never persisted, logged,
+ * copied to chat, or exposed to the UI.
+ */
+internal class LiveAudioSession(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val grant: suspend () -> JSONObject,
+    private val members: () -> Set<String>,
+    private val report: (Exception) -> Unit,
+) {
+    private val mutable = MutableStateFlow(AudioState.OFF)
+    val state = mutable.asStateFlow()
+    private val mutablePeers = MutableStateFlow<List<VoicePeer>>(emptyList())
+    val peers = mutablePeers.asStateFlow()
+    private val lastProblem = MutableStateFlow<String?>(null)
+    val problem = lastProblem.asStateFlow()
+
+    fun permissionDenied() {
+        lastProblem.value = "permission"
+    }
+
+    private fun failed(problem: String, e: Exception) {
+        diagnostic("failure-" + problem, e)
+        stop()
+        lastProblem.value = problem
+        report(e)
+    }
+
+    private fun diagnostic(stage: String, error: Throwable? = null) {
+        if (BuildConfig.DEBUG)
+            android.util.Log.d(
+                "TundraVoice",
+                "phase=" + stage + (error?.let { " exception=" + it.javaClass.simpleName } ?: ""),
+            )
+    }
+
+    private val volumes = mutableMapOf<String, Float>()
+    private var room: Room? = null
+    private var operation: Job? = null
+    private var publication: Job? = null
+    private var wantsMic = false
+    private var observer: Job? = null
+    private var watchdog: Job? = null
+    private var teardown: Job? = null
+    private var lastInboundPackets = 0L
+
+    fun listen() {
+        if (mutable.value != AudioState.OFF) return
+        lastProblem.value = null
+        mutable.value = AudioState.CONNECTING
+        operation = scope.launch {
+            var stage = "grant"
+            try {
+                teardown?.join()
+                val ticket = grant()
+                stage = "endpoint"
+                val url = ticket.getString("url")
+                val address =
+                    url.replaceFirst(Regex("^wss:"), "https:").replaceFirst(Regex("^ws:"), "http:")
+                require(url.startsWith("wss://") || url.startsWith("ws://"))
+                RoomBackend.base(address)
+                stage = "engine"
+                var constructing: Room? = null
+                val current =
+                    try {
+                        withContext(Dispatchers.Default) {
+                            constructing = LiveKit.create(context.applicationContext)
+                        }
+                        requireNotNull(constructing).also { constructing = null }
+                    } finally {
+                        // A canceled setup cannot orphan a just-created native room.
+                        constructing?.release()
+                    }
+                lastInboundPackets = 0
+                room = current
+                val connected = CompletableDeferred<Unit>()
+                observer =
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        current.events.collect { event ->
+                            if (room !== current) return@collect
+                            diagnostic("event-" + event.javaClass.simpleName)
+                            when (event) {
+                                is RoomEvent.Connected,
+                                is RoomEvent.Reconnected -> connected.complete(Unit)
+                                is RoomEvent.FailedToConnect ->
+                                    failed("connection", IllegalStateException("voice"))
+                                is RoomEvent.Disconnected,
+                                is RoomEvent.Reconnecting ->
+                                    failed("connection", IllegalStateException("voice"))
+                                is RoomEvent.ParticipantConnected,
+                                is RoomEvent.ParticipantDisconnected,
+                                is RoomEvent.TrackSubscribed,
+                                is RoomEvent.TrackUnsubscribed -> refreshPeers(current)
+                                else -> Unit
+                            }
+                        }
+                    }
+                stage = "connection"
+                withTimeout(35_000) {
+                    current.connect(url, ticket.getString("token"))
+                    if (current.state != Room.State.CONNECTED) connected.await()
+                }
+                stage = "transport"
+                withTimeout(32_000) { while (!activeTransport(current)) delay(600) }
+                if (room === current) {
+                    mutable.value = AudioState.LISTENING
+                    stage = "peers"
+                    refreshPeers(current)
+                    diagnostic("listening")
+                    watchdog = scope.launch {
+                        var misses = 0
+                        while (room === current) {
+                            delay(3000)
+                            if (current.state == Room.State.CONNECTED && activeTransport(current))
+                                misses = 0
+                            else misses++
+                            if (misses >= 3) {
+                                failed("transport", IllegalStateException("voice"))
+                                break
+                            }
+                        }
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                failed("transport", IllegalStateException("voice"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed(if (e is SecurityException) "permission" else stage, e)
+            } catch (e: LinkageError) {
+                failed("engine", IllegalStateException("voice", e))
+            }
+        }
+    }
+
+    // Signalling can join a room before ICE selects a usable pair. Only a
+    // succeeded selected transport can promote the native UI to listening.
+    private suspend fun activeTransport(current: Room): Boolean = coroutineScope {
+        suspend fun sample(publisher: Boolean): AudioPathEvidence =
+            withTimeoutOrNull(6000) {
+                withContext(Dispatchers.IO) {
+                    suspendCancellableCoroutine { continuation ->
+                        val callback = RTCStatsCollectorCallback { report ->
+                            val rows =
+                                report.statsMap.values.map { stat ->
+                                    MediaStat(stat.id, stat.type, stat.members)
+                                }
+                            val evidence = audioPathEvidence(rows)
+                            if (BuildConfig.DEBUG) {
+                                // Counts and state categories only. No addresses, SDP, track
+                                // IDs, candidate IDs, display names or credentials enter logs.
+                                android.util.Log.d(
+                                    "TundraVoice",
+                                    "stats publisher=$publisher selected=${evidence.selected} inbound=${evidence.packets>0} types=${rows.size} closed=${evidence.closed}",
+                                )
+                            }
+                            if (continuation.isActive) continuation.resume(evidence)
+                        }
+                        if (publisher) current.getPublisherRTCStats(callback)
+                        else current.getSubscriberRTCStats(callback)
+                    }
+                }
+            } ?: AudioPathEvidence(false, 0, false)
+        val subscriber = async { sample(false) }
+        val publisher = async { sample(true) }
+        val pair = listOf(subscriber.await(), publisher.await())
+        val packets = pair.maxOf { it.packets }
+        val fresh = packets > lastInboundPackets
+        lastInboundPackets = packets
+        pair.any { it.selected } || (fresh && pair.any { it.packets == packets && !it.closed })
+    }
+
+    suspend fun awaitStopped() {
+        teardown?.join()
+    }
+
+    private fun refreshPeers(current: Room) {
+        mutablePeers.value =
+            current.remoteParticipants.map { (id, participant) ->
+                val volume = volumes[id.value] ?: 1f
+                if (id.value in volumes)
+                    participant.audioTrackPublications.forEach { (_, track) ->
+                        try {
+                            (track as? RemoteAudioTrack)?.setVolume(volume.toDouble())
+                        } catch (e: Exception) {
+                            diagnostic("peer-volume", e)
+                        }
+                    }
+                VoicePeer(
+                    id.value,
+                    participant.name?.takeIf { it.isNotBlank() } ?: id.value,
+                    volume,
+                )
+            }
+    }
+
+    fun volume(id: String, amount: Float) {
+        val current = room ?: return
+        volumes[id] = amount.coerceIn(0f, 1f)
+        refreshPeers(current)
+    }
+
+    fun refreshPermissions() {
+        val current = room ?: return
+        if (!wantsMic && mutable.value != AudioState.SPEAKING) return
+        try {
+            preparePublish(current)
+        } catch (e: Exception) {
+            failed("permissions", e)
+        }
+    }
+
+    private fun preparePublish(current: Room) {
+        check(current.state == Room.State.CONNECTED)
+        val roster = members()
+        check(roster.isNotEmpty())
+        current.localParticipant.setTrackSubscriptionPermissions(
+            false,
+            publisherPermissions(roster),
+        )
+        diagnostic("publisher-scope")
+    }
+
+    fun microphone(enabled: Boolean) {
+        val current = room ?: return
+        if (mutable.value !in listOf(AudioState.LISTENING, AudioState.SPEAKING)) return
+        wantsMic = enabled
+        lastProblem.value = null
+        if (publication?.isActive == true) return
+        publication = scope.launch {
+            try {
+                do {
+                    val target = wantsMic
+                    if (target) preparePublish(current)
+                    val accepted = current.localParticipant.setMicrophoneEnabled(target)
+                    if (room !== current) return@launch
+                    if (!accepted) {
+                        recoverListener(current, "publish", IllegalStateException("voice"))
+                        return@launch
+                    }
+                    mutable.value = if (target) AudioState.SPEAKING else AudioState.LISTENING
+                    // A release which happens while publishing must still mute.
+                    if (target == wantsMic) return@launch
+                } while (room === current)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                recoverListener(current, if (e is SecurityException) "permission" else "publish", e)
+            }
+        }
+    }
+
+    private suspend fun recoverListener(current: Room, reason: String, error: Exception) {
+        diagnostic("microphone-" + reason, error)
+        wantsMic = false
+        val muted =
+            try {
+                withTimeoutOrNull(3500) { current.localParticipant.setMicrophoneEnabled(false) } ==
+                    true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        if (room !== current) return
+        val publication =
+            current.localParticipant.getTrackPublication(
+                io.livekit.android.room.track.Track.Source.MICROPHONE
+            )
+        if (
+            current.state == Room.State.CONNECTED &&
+                (muted || publication == null || publication.muted)
+        ) {
+            mutable.value = AudioState.LISTENING
+            lastProblem.value = reason
+            report(error)
+        } else failed(reason, error)
+    }
+
+    fun stop() {
+        lastProblem.value = null
+        val old = room
+        val connecting = operation
+        val publishing = publication
+        room = null
+        wantsMic = false
+        publication?.cancel()
+        publication = null
+        mutablePeers.value = emptyList()
+        volumes.clear()
+        mutable.value = AudioState.OFF
+        observer?.cancel()
+        observer = null
+        watchdog?.cancel()
+        watchdog = null
+        operation?.cancel()
+        operation = null
+        if (old != null)
+            teardown = scope.launch {
+                connecting?.cancelAndJoin()
+                publishing?.cancelAndJoin()
+                old.disconnect()
+                old.release()
+            }
+    }
+}

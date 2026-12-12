@@ -39,11 +39,23 @@ jobs:
           cache-dependency-path: Portable/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Verify pinned media SDK bundles and notices
+        run: |
+          npm ci --prefix tools/media-sdk
+          npm run --prefix tools/media-sdk build
+          git diff --exit-code -- vendor scripts/vendor
       - run: npm run build
-      - run: node --test engine/tests/*.test.mjs scripts/rooms.test.mjs scripts/locale.test.mjs
+      - run: node --test engine/tests/*.test.mjs scripts/rooms.test.mjs scripts/table.test.mjs scripts/locale.test.mjs
         env:
           TUNDRA_TEST_DIST: ${{ github.workspace }}/.temp/portable-dist
       - run: npm run test:offline
+      - name: Exercise voice and chat with the real local SFU
+        run: |
+          mkdir -p "$RUNNER_TEMP/tundra-livekit"
+          curl --fail --location --retry 3 https://github.com/livekit/livekit/releases/download/v1.14.0/livekit_1.14.0_linux_amd64.tar.gz -o "$RUNNER_TEMP/tundra-livekit/server.tar.gz"
+          echo "9e1e8fccab70d0b5c0c9a507e94d0935fa8aead7aeef9bb4140a1127a1af793b  $RUNNER_TEMP/tundra-livekit/server.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/tundra-livekit/server.tar.gz" -C "$RUNNER_TEMP/tundra-livekit"
+          python3 scripts/livekit.py --binary "$RUNNER_TEMP/tundra-livekit/livekit-server" test -- npm run test:media
       - run: python3 scripts/package.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -74,11 +86,11 @@ jobs:
         with:
           node-version: '22'
       - name: Install Android SDK components
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;37.0.0"'
       - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleQa :app:assembleRelease :app:bundleRelease :app:assembleSmoke :app:assembleSmokeAndroidTest
         working-directory: Portable/android
       - name: Verify installable test APK
-        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify Portable/android/app/build/outputs/apk/debug/app-debug.apk'
+        run: '"$ANDROID_HOME/build-tools/37.0.0/apksigner" verify Portable/android/app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tundra-android

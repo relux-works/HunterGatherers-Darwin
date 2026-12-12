@@ -44,7 +44,7 @@ public final class PackagedGameTest {
                 target.checkSelfPermission(Manifest.permission.INTERNET));
         SharedPreferences witness = target.getSharedPreferences("instrumented-turn", Context.MODE_PRIVATE);
         String phase = InstrumentationRegistry.getArguments().getString("phase", "turn");
-        try (ActivityScenario<GameActivity> activity = ActivityScenario.launch(GameActivity.class)) {
+        try (ActivityScenario<LegacyActivity> activity = ActivityScenario.launch(LegacyActivity.class)) {
             waitFor(activity, "document.querySelector('[data-do=setup]')?.getClientRects().length > 0"
                             + " && document.documentElement.dataset.runtime !== 'unavailable'",
                     "offline game home");
@@ -90,14 +90,14 @@ public final class PackagedGameTest {
         }
     }
 
-    private static void setName(ActivityScenario<GameActivity> activity, String fieldName, String name)
+    private static void setName(ActivityScenario<LegacyActivity> activity, String fieldName, String name)
             throws Exception {
         evaluate(activity, "(() => {const e=document.querySelector("
                 + JSONObject.quote("#setup-form [name=" + fieldName + "]") + ");"
                 + "e.value=" + JSONObject.quote(name) + ";e.dispatchEvent(new Event('input',{bubbles:true}));})()");
     }
 
-    private static void verifyResume(ActivityScenario<GameActivity> activity, String record, String expectedPlayer)
+    private static void verifyResume(ActivityScenario<LegacyActivity> activity, String record, String expectedPlayer)
             throws Exception {
         click(activity, "[data-do=resume]");
         waitFor(activity, "!!document.querySelector('#turn-panel [data-do=step]')"
@@ -107,7 +107,7 @@ public final class PackagedGameTest {
                 stringValue(evaluate(activity, SAVE)));
     }
 
-    private static void click(ActivityScenario<GameActivity> activity, String selector) throws Exception {
+    private static void click(ActivityScenario<LegacyActivity> activity, String selector) throws Exception {
         String visible = "Array.from(document.querySelectorAll(" + JSONObject.quote(selector)
                 + ")).find(e => e.getClientRects().length > 0 && !e.disabled)";
         waitFor(activity, "!!(" + visible + ")", "enabled control " + selector);
@@ -115,7 +115,7 @@ public final class PackagedGameTest {
                 + ";if (!e) return false;e.click();return true;})()"));
     }
 
-    private static void waitFor(ActivityScenario<GameActivity> activity, String condition, String claim)
+    private static void waitFor(ActivityScenario<LegacyActivity> activity, String condition, String claim)
             throws Exception {
         long deadline = SystemClock.elapsedRealtime() + 40_000;
         do {
@@ -131,7 +131,7 @@ public final class PackagedGameTest {
         return (String) value;
     }
 
-    private static String evaluate(ActivityScenario<GameActivity> activity, String script) throws Exception {
+    private static String evaluate(ActivityScenario<LegacyActivity> activity, String script) throws Exception {
         CountDownLatch returned = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>();
         activity.onActivity(a -> {

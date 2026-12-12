@@ -12,7 +12,8 @@ import sys
 APP = "org.tundraclans.game.smoke"
 TEST_APP = APP + ".test"
 RUNNER = "androidx.test.runner.AndroidJUnitRunner"
-CASE = "org.tundraclans.game.PackagedGameTest#offlineTurnAndRestore"
+NATIVE_CASE = "org.tundraclans.game.NativeTableTest#offlineTurnAndColdRestore"
+ARCHIVE_CASE = "org.tundraclans.game.PackagedGameTest#offlineTurnAndRestore"
 PORTABLE = Path(__file__).resolve().parents[1]
 OUTPUT = PORTABLE / "android/app/build/outputs/apk"
 
@@ -61,12 +62,13 @@ def main():
     parser.add_argument("--aapt", help="path to Android Build Tools aapt")
     parser.add_argument("--apk", type=Path, default=OUTPUT / "smoke/app-smoke.apk")
     parser.add_argument("--test-apk", type=Path, default=OUTPUT / "androidTest/smoke/app-smoke-androidTest.apk")
+    parser.add_argument("--archive", action="store_true", help="Exercise the compatibility WebView instead of the native table")
     args = parser.parse_args()
     adb = [tool(args.adb, "platform-tools", "adb")]
     if args.adb_port:
         adb += ["-P", str(args.adb_port)]
     adb += ["-s", args.serial]
-    aapt = tool(args.aapt, "build-tools/36.0.0", "aapt")
+    aapt = tool(args.aapt, "build-tools/37.0.0", "aapt")
     app, tests = args.apk.resolve(strict=True), args.test_apk.resolve(strict=True)
     verify_apks(aapt, app, tests)
     if run(adb + ["get-state"]) != "device":
@@ -81,7 +83,8 @@ def main():
             raise RuntimeError(reply or f"Could not install {apk.name}.")
     for phase in ("turn", "restore"):
         run(adb + ["shell", "am", "force-stop", APP])
-        output = run(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", CASE,
+        case = ARCHIVE_CASE if args.archive else NATIVE_CASE
+        output = run(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case,
                             "-e", "phase", phase, TEST_APP + "/" + RUNNER], timeout=300)
         print(f"Android smoke phase {phase}\n{output}", flush=True)
         if not re.search(r"^OK \(1 tests?\)\s*$", output, re.MULTILINE):

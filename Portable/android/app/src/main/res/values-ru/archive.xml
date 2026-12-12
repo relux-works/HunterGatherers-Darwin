@@ -1,0 +1,5 @@
+<resources>
+    <string name="archive_back">В лагерь</string>
+    <string name="archive_import">Перенести сохранение</string>
+    <string name="archive_missing">В архиве нет доступного местного сохранения.</string>
+</resources>

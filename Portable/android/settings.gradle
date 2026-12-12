@@ -3,7 +3,15 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories { google(); mavenCentral() }
+    repositories {
+        google()
+        mavenCentral()
+        // The LiveKit SDK pins this audio routing library to its upstream commit.
+        exclusiveContent {
+            forRepository { maven { url = uri('https://jitpack.io') } }
+            filter { includeModule('com.github.davidliu', 'audioswitch') }
+        }
+    }
 }
 rootProject.name = 'TundraClans'
 include ':app'

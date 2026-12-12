@@ -3,6 +3,7 @@ package org.tundraclans.game;
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -30,7 +31,7 @@ import java.io.ByteArrayInputStream;
 import java.util.Collections;
 
 /** Serves the packaged game at a secure origin, including its initial offline launch. */
-public final class GameActivity extends Activity {
+public final class LegacyActivity extends Activity {
     private static final String HOST = WebViewAssetLoader.DEFAULT_DOMAIN;
     private static final String START = "https://" + HOST + "/assets/index.html";
     private static final int BACKGROUND = Color.rgb(18, 45, 50);
@@ -44,18 +45,32 @@ public final class GameActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(BACKGROUND);
         screen = new FrameLayout(this);
         screen.setBackgroundColor(BACKGROUND);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
-            screen.setOnApplyWindowInsetsListener((view, insets) -> {
+            shell.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
                         | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
                 return insets;
             });
         }
-        setContentView(screen);
+        LinearLayout actions = new LinearLayout(this);
+        Button back = new Button(this);
+        back.setText(R.string.archive_back);
+        back.setOnClickListener(v -> finish());
+        Button transfer = new Button(this);
+        transfer.setText(R.string.archive_import);
+        transfer.setOnClickListener(v -> importLocal());
+        actions.addView(back, new LinearLayout.LayoutParams(0,-2,1));
+        actions.addView(transfer, new LinearLayout.LayoutParams(0,-2,2));
+        shell.addView(actions);
+        shell.addView(screen, new LinearLayout.LayoutParams(-1,0,1));
+        setContentView(shell);
         assets = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
@@ -169,11 +184,28 @@ public final class GameActivity extends Activity {
 
     private void onGameBack() {
         if (game == null) {
-            moveTaskToBack(true);
+            finish();
             return;
         }
         game.evaluateJavascript("typeof window.tundraBack === 'function' && window.tundraBack() === true",
-                handled -> { if (!"true".equals(handled)) moveTaskToBack(true); });
+                handled -> { if (!"true".equals(handled)) finish(); });
+    }
+
+    private void importLocal() {
+        if (game == null || game.getUrl() == null ||
+                !HOST.equals(Uri.parse(game.getUrl()).getHost())) return;
+        game.evaluateJavascript("localStorage.getItem('tundra.local.v1')", value -> {
+            try {
+                Object decoded = new org.json.JSONTokener(value).nextValue();
+                if (decoded instanceof String && ((String) decoded).length() <= 128000) {
+                    new org.json.JSONObject((String) decoded);
+                    setResult(RESULT_OK, new Intent().putExtra("archived-record", (String) decoded));
+                    finish();
+                    return;
+                }
+            } catch (org.json.JSONException ignored) { /* Report the unavailable record below. */ }
+            android.widget.Toast.makeText(this, R.string.archive_missing, android.widget.Toast.LENGTH_LONG).show();
+        });
     }
 
     @Override protected void onPause() {

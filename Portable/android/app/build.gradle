@@ -1,4 +1,7 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
 
 abstract class BundleWebAssets extends DefaultTask {
     @Internal abstract DirectoryProperty getPortableRoot()
@@ -13,19 +16,69 @@ abstract class BundleWebAssets extends DefaultTask {
     }
 }
 
+abstract class BundleNativeTiles extends DefaultTask {
+    @InputDirectory abstract DirectoryProperty getPaintings()
+    @InputFile abstract RegularFileProperty getCatalog()
+    @OutputDirectory abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction void bundle() {
+        def ids = new groovy.json.JsonSlurper().parse(catalog.get().asFile).tiles.collect { it.id }
+        def source = paintings.get().asFile
+        def supplied = source.listFiles().findAll { it.name.endsWith('.imageset') }
+                .collect { it.name - '.imageset' }.toSet()
+        if (ids.size() != ids.toSet().size() || supplied != ids.toSet()) {
+            throw new GradleException('Native Tundra artwork does not match the current tile catalog')
+        }
+        def dir = new File(outputDirectory.get().asFile, 'native-tiles')
+        dir.mkdirs()
+        dir.listFiles().findAll { !ids.contains(it.name - '.png') }.each { stale ->
+            if (!stale.delete()) throw new GradleException("Cannot replace generated tile " + stale.name)
+        }
+        for (def id : ids) {
+            if (!(id ==~ /[A-Z0-9_]+/)) throw new GradleException('Invalid native tile identifier')
+            def input = new File(source, id + '.imageset/tile.png')
+            java.nio.file.Files.copy(input.toPath(), new File(dir, id + '.png').toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+}
+
 android {
     namespace 'org.tundraclans.game'
-    compileSdk 36
-    buildToolsVersion '36.0.0'
-    testBuildType 'smoke'
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
+    buildToolsVersion '37.0.0'
+    buildFeatures { compose true; buildConfig true }
+    def instrumentationBuild = providers.gradleProperty('tundraTestBuildType').orElse('smoke').get()
+    if (!(instrumentationBuild in ['smoke', 'onlineSmoke'])) {
+        throw new GradleException('Instrumentation uses a dedicated smoke or onlineSmoke app ID')
+    }
+    testBuildType instrumentationBuild
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            maxHeapSize = '1400m'
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        }
+    }
 
     defaultConfig {
         applicationId 'org.tundraclans.game'
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'false'
+        // The native rules, LiveKit FFI and WebRTC libraries all ship these ABIs.
+        // A single-ABI sideload uses -PtundraAbi=arm64-v8a without changing the app ID.
+        def supportedAbis = ['arm64-v8a', 'armeabi-v7a', 'x86_64']
+        def targetAbi = providers.gradleProperty('tundraAbi').orNull
+        if (targetAbi != null && !supportedAbis.contains(targetAbi)) {
+            throw new GradleException("Unsupported Tundra ABI: " + targetAbi)
+        }
+        ndk { abiFilters.addAll(targetAbi == null ? supportedAbis : [targetAbi]) }
     }
 
     signingConfigs {
@@ -33,21 +86,55 @@ android {
             enableV2Signing true
             enableV3Signing true
         }
+        distributionQa {
+            initWith(signingConfigs.debug)
+            def previous = providers.gradleProperty('tundraQaKeyStore').orNull
+            if (previous != null) {
+                def existing = new File(previous)
+                if (!existing.isAbsolute() || !existing.isFile()) {
+                    throw new GradleException('tundraQaKeyStore must point to an existing absolute QA signing store')
+                }
+                storeFile existing
+            }
+            enableV2Signing true
+            enableV3Signing true
+        }
     }
 
     buildTypes {
+        debug {
+            // AGP bootstraps a missing development key only for its actual
+            // built-in debug configuration, not a copied custom config.
+            signingConfig(providers.gradleProperty('tundraQaKeyStore').isPresent()
+                    ? signingConfigs.distributionQa : signingConfigs.debug)
+            buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'true'
+        }
         release { minifyEnabled true }
         smoke {
             initWith debug
+            signingConfig signingConfigs.debug
             applicationIdSuffix '.smoke'
+            buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'false'
             matchingFallbacks = ['debug']
+        }
+        onlineSmoke {
+            initWith debug
+            signingConfig signingConfigs.debug
+            applicationIdSuffix '.onlineqa'
+            matchingFallbacks = ['debug']
+            buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'true'
         }
         qa {
             initWith release
             debuggable false
-            signingConfig signingConfigs.debug
+            signingConfig(providers.gradleProperty('tundraQaKeyStore').isPresent()
+                    ? signingConfigs.distributionQa : signingConfigs.debug)
             matchingFallbacks = ['release']
         }
+    }
+    sourceSets.onlineSmoke {
+        manifest.srcFile 'src/debug/AndroidManifest.xml'
+        res.srcDir 'src/debug/res'
     }
 }
 
@@ -62,7 +149,7 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         portableRoot.set(portable)
         inputs.files(fileTree(portable) {
             include '*.html', '*.css', '*.js', 'manifest.webmanifest', 'engine/**', 'icons/**',
-                    'visuals/**', 'net/client.js', 'scripts/build.mjs', 'scripts/worker.js', 'scripts/classic-assets.mjs', 'LICENSE'
+                    'visuals/**', 'net/**', 'vendor/**', 'scripts/build.mjs', 'scripts/worker.js', 'scripts/classic-assets.mjs', 'LICENSE'
             exclude '**/tests/**'
         })
         inputs.files(new File(portable.parentFile, 'Specs/tile_db_new.json'),
@@ -72,12 +159,42 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         })
     }
     variant.sources.assets.addGeneratedSourceDirectory(task, { it.outputDirectory })
+    def nativeTiles = tasks.register('bundle' + variant.name.capitalize() + 'NativeTiles', BundleNativeTiles) {
+        def repoRoot = rootProject.projectDir.parentFile.parentFile
+        paintings.set(new File(repoRoot, 'HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_TUNDRA'))
+        catalog.set(new File(repoRoot, 'Specs/tile_db_new.json'))
+        outputDirectory.set(layout.buildDirectory.dir('generated/nativeTiles/' + variant.name))
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(nativeTiles, { it.outputDirectory })
 }
 
 dependencies {
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
+    implementation 'io.github.dokar3:quickjs-kt-android:1.1.3'
+    implementation 'io.livekit:livekit-android:2.32.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.caverock:androidsvg-aar:1.4'
+    testImplementation 'org.json:json:20260814'
+    testImplementation 'com.google.protobuf:protobuf-javalite:3.25.9'
+    testImplementation platform('androidx.compose:compose-bom:2026.12.00')
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    androidTestImplementation platform('androidx.compose:compose-bom:2026.12.00')
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
     implementation 'androidx.webkit:webkit:1.14.0'
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test:core:1.7.0'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+}
+configurations.matching { it.name.endsWith('UnitTestRuntimeClasspath') }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module('io.github.dokar3:quickjs-kt-android')).using(module('io.github.dokar3:quickjs-kt-jvm:1.1.3'))
+    }
 }

@@ -11,3 +11,31 @@ Kotlin source: https://github.com/JetBrains/kotlin
 
 The font license and copyright notices are included under visuals/fonts/.
 The game's own copyright notice is in LICENSE.txt.
+
+Native game and media components
+
+Jetpack Compose, AndroidX Activity, Lifecycle and their Kotlin/AndroidX
+dependencies, Kotlin Coroutines, OkHttp/Okio, AndroidSVG, the quickjs-kt
+Kotlin binding and the LiveKit Android SDK are distributed under their
+respective Apache License 2.0 terms. See Apache-2.0.txt.
+
+QuickJS JavaScript engine: copyright notices and MIT grant in
+QuickJS-LICENSE.txt. c-vector: copyright and MIT grant in c-vector-LICENSE.txt.
+The LiveKit FFI package notice is in LiveKit-FFI-NOTICE.txt.
+The precompiled WebRTC SDK includes third-party components; the full upstream
+distribution notice is bundled as WEBRTC-NOTICES.txt. AudioSwitch's
+license is included in AudioSwitch-LICENSE.txt. JNA is available under
+Apache License 2.0 or LGPL 2.1; this package uses its Apache option.
+
+Versions and upstream sources:
+- quickjs-kt 1.1.3: https://github.com/dokar3/quickjs-kt
+- QuickJS 25197744030a9659b5a6e6f861ae78981b5fce07: https://github.com/bellard/quickjs
+- c-vector 774773d4cb1e66dd736e90e7f482d4f22af464c6: https://github.com/eteran/c-vector
+- LiveKit Android 2.32.0: https://github.com/livekit/client-sdk-android
+- LiveKit FFI 0.13.2: https://github.com/livekit/rust-sdks
+- webrtc-sdk Android v150.7871.10: https://github.com/webrtc-sdk/android
+- AudioSwitch 039a35aefab7747c557242fa216c9ea11743b604: https://github.com/davidliu/audioswitch
+- AndroidSVG 1.4: https://github.com/BigBadaboom/androidsvg
+- Open Font License for the bundled Android Cormorant Garamond TTF under
+  visuals/fonts/cormorantgaramond-OFL.txt. Source is google/fonts commit
+  28bc5f04830e4c1355ed94d407e545c36f412a9e.

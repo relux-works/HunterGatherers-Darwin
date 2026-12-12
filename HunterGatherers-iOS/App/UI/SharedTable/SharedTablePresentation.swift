@@ -219,7 +219,7 @@ final class SharedTablePresentation: ObservableObject {
         }
     }
 
-    private func report(_ error: Error) {
+    private func report(_ error: any Error) {
         if error is CancellationError { return }
         if error is URLError {
             notice = "The server is unreachable. The last confirmed table is available offline."

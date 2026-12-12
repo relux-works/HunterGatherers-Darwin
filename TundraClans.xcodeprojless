@@ -48,10 +48,6 @@
       "url": "https://github.com/ivalx1s/swift-orderedidset.git",
       "version": "1.5.0"
     },
-    "remote-darwin-foundationplus": {
-      "url": "https://github.com/ivalx1s/darwin-foundationplus.git",
-      "version": "3.0.5"
-    },
     "remote-darwin-logger": {
       "url": "https://github.com/ivalx1s/darwin-logger.git",
       "version": "1.1.0"
@@ -325,7 +321,7 @@
       "CLANG_CXX_LANGUAGE_STANDARD": "c++17"
     },
     "linkerSettings": {
-      "OTHER_LDFLAGS": "-lstdc++ -ObjC"
+      "OTHER_LDFLAGS": "$(inherited) -ObjC"
     },
     "localizationSettings": {
       "CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED": "YES",
@@ -368,10 +364,6 @@
         {
           "package": "remote-swiftui-relux",
           "product": "SwiftUIRelux"
-        },
-        {
-          "package": "remote-darwin-foundationplus",
-          "product": "FoundationPlus"
         },
         {
           "package": "remote-swift-ioc",
@@ -432,16 +424,6 @@
         }
       ],
       "deploymentTarget": "17.0",
-      "entitlements": {
-        "path": "HunterGatherers-iOS/App/Configs/HunterGatherers.entitlements",
-        "properties": {
-          "com.apple.developer.group-session": true,
-          "com.apple.security.application-groups": [
-            "group.$(PROJECT_BUNDLE_ID_BASE).$(HOST_BUNDLE_IDENTIFIER_SUFFIX).shared",
-            "group.$(PROJECT_BUNDLE_ID_BASE).$(HOST_BUNDLE_IDENTIFIER_SUFFIX).local"
-          ]
-        }
-      },
       "info": {
         "path": "HunterGatherers-iOS/App/Configs/Info.plist",
         "properties": {
@@ -559,10 +541,6 @@
         {
           "package": "remote-swiftui-relux",
           "product": "SwiftUIRelux"
-        },
-        {
-          "package": "remote-darwin-foundationplus",
-          "product": "FoundationPlus"
         },
         {
           "package": "remote-swift-ioc",

@@ -51,6 +51,11 @@ android {
     }
 }
 
+// Keep the regular debug JVM test entry point while instrumentation uses the isolated smoke app.
+androidComponents.beforeVariants(androidComponents.selector().withBuildType('debug')) { variant ->
+    variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE].enable = true
+}
+
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     def portable = rootProject.projectDir.parentFile
     def task = tasks.register("bundle${variant.name.capitalize()}WebAssets", BundleWebAssets) {

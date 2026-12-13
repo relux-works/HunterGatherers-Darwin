@@ -172,60 +172,57 @@ struct SharedNativeBoard: View {
             let fittingCells = Set(game.legalPlacements.map(\.point))
             VStack(alignment: .leading, spacing: 0) {
                 GeometryReader { geo in
-                    ScrollView([.horizontal, .vertical]) {
-                        ZStack(alignment: .topLeading) {
-                            ForEach(game.board, id: \.point) { tile in
-                                Button {
-                                    inspected = tile
-                                } label: {
-                                    ZStack(alignment: .topLeading) {
-                                        SharedTileArrival(
-                                            recent: tile.point == game.board.last?.point,
-                                            reduceMotion: reduceMotion
-                                        ) {
-                                            image(tile.id).rotationEffect(.degrees(Double(tile.rotation) * 90))
-                                        }
-                                        if let occupant = tile.occupant { occupantMarker(occupant, on: tile) }
-                                        if tile.winterCamp == true {
-                                            Image(systemName: "tent.2.fill").font(.caption2).foregroundStyle(
-                                                .yellow
-                                            ).padding(2)
-                                        }
-                                    }.frame(width: zoom - 1, height: zoom - 1)
-                                }.buttonStyle(.plain)
-                                    .accessibilityLabel(Text(verbatim: tileLabel(tile)))
-                                    .accessibilityIdentifier("shared.occupied.\(tile.x).\(tile.y)")
-                                    .id(tile.point).offset(
-                                        x: CGFloat(tile.x - e.x) * zoom, y: CGFloat(tile.y - e.y) * zoom)
-                            }
-                            ForEach(ownsTurn && game.phase == .place ? frontier : [], id: \.self) { p in
-                                openCell(p, couldFit: fittingCells.contains(p)).disabled(!canAct).id(p).offset(
-                                    x: CGFloat(p.x - e.x) * zoom, y: CGFloat(p.y - e.y) * zoom)
-                            }
-                        }.frame(
-                            width: CGFloat(e.width) * zoom, height: CGFloat(e.height) * zoom,
-                            alignment: .topLeading
-                        )
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { latticeFrame = $0 }
-                        .anchorPreference(key: TileLatticeBounds.self, value: .bounds) { $0 }
-                        .padding(16).frame(minWidth: geo.size.width, minHeight: geo.size.height)
-                    }
-                    .backgroundPreferenceValue(TileLatticeBounds.self) { bounds in
-                        GeometryReader { viewport in
-                            let origin = bounds.map { viewport[$0].origin } ?? .zero
-                            tileGrid(origin: origin)
+                    let viewport = CGRect(origin: .zero, size: geo.size)
+                    let global = geo.frame(in: .global)
+                    let lattice = latticeFrame.offsetBy(dx: -global.minX, dy: -global.minY)
+                    ZStack(alignment: .topLeading) {
+                        tileGrid(origin: lattice.origin)
+                        ScrollView([.horizontal, .vertical]) {
+                            ZStack(alignment: .topLeading) {
+                                ForEach(game.board, id: \.point) { tile in
+                                    Button {
+                                        inspected = tile
+                                    } label: {
+                                        ZStack(alignment: .topLeading) {
+                                            SharedTileArrival(
+                                                recent: tile.point == game.board.last?.point,
+                                                reduceMotion: reduceMotion
+                                            ) {
+                                                image(tile.id).rotationEffect(.degrees(Double(tile.rotation) * 90))
+                                            }
+                                            if let occupant = tile.occupant { occupantMarker(occupant, on: tile) }
+                                            if tile.winterCamp == true {
+                                                Image(systemName: "tent.2.fill").font(.caption2).foregroundStyle(
+                                                    .yellow
+                                                ).padding(2)
+                                            }
+                                        }.frame(width: zoom - 1, height: zoom - 1)
+                                    }.buttonStyle(.plain)
+                                        .accessibilityLabel(Text(verbatim: tileLabel(tile)))
+                                        .accessibilityIdentifier("shared.occupied.\(tile.x).\(tile.y)")
+                                        .id(tile.point).offset(
+                                            x: CGFloat(tile.x - e.x) * zoom, y: CGFloat(tile.y - e.y) * zoom)
+                                }
+                                ForEach(ownsTurn && game.phase == .place ? frontier : [], id: \.self) { p in
+                                    openCell(p, couldFit: fittingCells.contains(p)).disabled(!canAct).id(p).offset(
+                                        x: CGFloat(p.x - e.x) * zoom, y: CGFloat(p.y - e.y) * zoom)
+                                }
+                            }.frame(
+                                width: CGFloat(e.width) * zoom, height: CGFloat(e.height) * zoom,
+                                alignment: .topLeading
+                            )
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { latticeFrame = $0 }
+                            .padding(16).frame(minWidth: geo.size.width, minHeight: geo.size.height)
+                        }
+                        .accessibilityIdentifier("shared.canvas")
+                        // Controls are ordinary sibling views. Native scroll views do not own
+                        // their accessibility tree, hit testing, or position on the viewport.
+                        if !lattice.isEmpty {
+                            mapOverlays(in: viewport, lattice: lattice, reader: reader)
                         }
                     }
-                    .overlayPreferenceValue(TileLatticeBounds.self) { bounds in
-                        GeometryReader { geo in
-                            if let bounds {
-                                mapOverlays(
-                                    in: CGRect(origin: .zero, size: geo.size), lattice: geo[bounds], reader: reader)
-                            }
-                        }
-                    }
+                    .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportFrame = $0 }
-                    .accessibilityIdentifier("shared.canvas")
                 }
                 HStack(spacing: 0) {
                     cameraButton("Zoom out", symbol: "minus") { manualZoom(max(44, zoom / 1.25)) }
@@ -403,13 +400,6 @@ struct SharedNativeBoard: View {
                 Label(words("Show active tile", "Показать активный тайл"), systemImage: "scope")
             }
             .buttonStyle(CampButtonStyle()).accessibilityIdentifier("shared.locate-active")
-        }
-    }
-
-    private struct TileLatticeBounds: PreferenceKey {
-        static var defaultValue: Anchor<CGRect>? { nil }
-        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-            if let next = nextValue() { value = next }
         }
     }
 

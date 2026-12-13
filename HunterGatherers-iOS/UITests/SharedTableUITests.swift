@@ -122,24 +122,45 @@ final class SharedTableUITests: XCTestCase {
             try attachWindow(app, after: "shared.next", named: platform + "-shared-diagnostics")
             XCTFail("Dragging the actual hand onto the free east square must stage its original rotation")
         }
-        XCTAssertTrue(place.exists && !place.isEnabled)
+        try attachWindow(app, after: "shared.preview", named: platform + "-shared-mismatch")
+        func assertNearbyPlace(enabled: Bool) throws {
+            if !place.waitForExistence(timeout: 12) {
+                try attachWindow(app, after: "shared.preview", named: platform + "-shared-diagnostics")
+                XCTFail("The staged square must expose its nearby Place button even when the edges do not fit")
+                return
+            }
+            let state = NSPredicate(format: enabled ? "isEnabled == true AND isHittable == true" : "isEnabled == false")
+            let ready = XCTNSPredicateExpectation(predicate: state, object: place)
+            if XCTWaiter.wait(for: [ready], timeout: 12) != .completed {
+                try attachWindow(app, after: "shared.preview", named: platform + "-shared-diagnostics")
+                XCTFail("Nearby Place must reflect the staged tile's actual rotation")
+                return
+            }
+            let previewWindow = windows.containing(.any, identifier: "shared.preview").firstMatch
+            XCTAssertFalse(place.frame.isEmpty)
+            XCTAssertTrue(previewWindow.frame.intersects(place.frame))
+            XCTAssertLessThan(hypot(place.frame.midX - preview.frame.midX, place.frame.midY - preview.frame.midY), 190)
+        }
+        try assertNearbyPlace(enabled: false)
         tap("shared.preview.right")
-        XCTAssertTrue(place.isEnabled && place.isHittable)
+        try assertNearbyPlace(enabled: true)
         let stagedAt = preview.frame
         drag(preview, to: hand)
-        XCTAssertTrue(place.isEnabled && place.isHittable)
+        try assertNearbyPlace(enabled: true)
         XCTAssertLessThan(hypot(preview.frame.midX - stagedAt.midX, preview.frame.midY - stagedAt.midY), 2)
         drag(preview, to: button("shared.cell.0.1"))
-        XCTAssertTrue(place.exists && !place.isEnabled)
+        try assertNearbyPlace(enabled: false)
         tap("shared.preview.left")
-        XCTAssertFalse(place.isEnabled)
+        try assertNearbyPlace(enabled: false)
         tap("shared.preview.left")
-        XCTAssertTrue(place.isEnabled && place.isHittable)
-        XCTAssertLessThan(hypot(place.frame.midX - preview.frame.midX, place.frame.midY - preview.frame.midY), 190)
+        try assertNearbyPlace(enabled: true)
         try attachWindow(app, after: "shared.preview", named: platform + "-shared-draft")
         tap("shared.place")
         let pass = button("shared.nearby.pass")
-        XCTAssertTrue(pass.waitForExistence(timeout: 20) && pass.isHittable)
+        if !pass.waitForExistence(timeout: 20) || !pass.isEnabled || !pass.isHittable {
+            try attachWindow(app, after: "shared.turn.name", named: platform + "-shared-diagnostics")
+            XCTFail("A confirmed placement must expose the enabled nearby Pass control")
+        }
         try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
         tap("shared.nearby.pass")
         _ = visibleText("shared.turn.waiting", matching: equals("Waiting for the other clan."))

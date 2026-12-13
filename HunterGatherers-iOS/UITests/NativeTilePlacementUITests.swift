@@ -13,10 +13,18 @@ final class NativeTilePlacementUITests: XCTestCase {
         defer { app.terminate() }
 
         func element(_ id: String) -> XCUIElement {
+            #if os(macOS)
             app.windows.descendants(matching: .any).matching(identifier: id).firstMatch
+            #else
+            app.descendants(matching: .any).matching(identifier: id).firstMatch
+            #endif
         }
         func button(_ id: String) -> XCUIElement {
+            #if os(macOS)
             app.windows.descendants(matching: .button).matching(identifier: id).firstMatch
+            #else
+            app.buttons[id].firstMatch
+            #endif
         }
         func press(_ item: XCUIElement) {
             XCTAssertTrue(item.waitForExistence(timeout: 20), item.description)
@@ -51,6 +59,12 @@ final class NativeTilePlacementUITests: XCTestCase {
         // macOS may duplicate both dialog choices in the Touch Bar. Only the visible pair
         // inside a real application window is eligible for this disposable-profile approval.
         func replacementInGameWindow() -> XCUIElement? {
+            #if os(iOS)
+            // UIKit may present this native confirmation above the game's window subtree. The
+            // test has already verified the dedicated simulator and requested a normal new game.
+            let choice = app.buttons["Start a new game"].firstMatch
+            return choice.exists && choice.isEnabled && choice.isHittable ? choice : nil
+            #else
             for window in app.windows.containing(.button, identifier: "Keep saved game").allElementsBoundByIndex {
                 let frame = window.frame
                 let containers =
@@ -72,6 +86,7 @@ final class NativeTilePlacementUITests: XCTestCase {
                 }
             }
             return nil
+            #endif
         }
         let decisionDeadline = Date().addingTimeInterval(30)
         while !hand.exists {
@@ -118,6 +133,7 @@ final class NativeTilePlacementUITests: XCTestCase {
         let bad = try XCTUnwrap(
             mismatch, "The actual first hand must allow a genuine mismatch on this mixed start tile")
         let good = try XCTUnwrap(destination)
+        #if os(macOS)
         // The game publishes the actual map geometry for each accessible square. Use its
         // screen position to deliver a real pointer/touch drag at any display scale or layout.
         let origin = element("board.tile.0.0")
@@ -128,6 +144,15 @@ final class NativeTilePlacementUITests: XCTestCase {
             hypot(point.x - center.screenPoint.x, point.y - center.screenPoint.y)
         }
         let side = spacing(to: cellPoint(good).screenPoint)
+        #else
+        // The simulator supplies the canvas frame and the genuine starting map is centered in
+        // it. Virtual UIKit child frames can describe accessibility layout instead of tile edges.
+        let center = midpoint(canvas)
+        let side = min(1.35, max(0.80, min(canvas.frame.width, canvas.frame.height) / (96 * 3.2))) * 96
+        func cellPoint(_ i: Int) -> XCUICoordinate {
+            center.withOffset(.init(dx: CGFloat(options[i].0) * side, dy: -CGFloat(options[i].1) * side))
+        }
+        #endif
         XCTAssertGreaterThan(side, 40, "Expected distinct real map squares")
         for cell in [cellPoint(bad), cellPoint(good)] {
             XCTAssertTrue(

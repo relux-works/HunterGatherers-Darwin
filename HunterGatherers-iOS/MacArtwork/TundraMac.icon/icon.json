@@ -1,0 +1,31 @@
+{
+  "color-space-for-untagged-svg-colors": "srgb",
+  "fill": {
+    "solid": "extended-srgb:0.07059,0.17647,0.19608,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Camp mark",
+      "layers": [
+        {
+          "image-name": "CampMark.svg",
+          "name": "Northern camp medallion",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.15
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

@@ -22,6 +22,37 @@ PRIVATE_SUFFIXES = (".xctest", ".xctestrun", ".xctestplan", ".xcresult", ".dsym"
                     ".sqlite-shm", ".keychain", ".keychain-db", ".p8", ".p12", ".pfx", ".pem", ".key", ".mobileprovision")
 
 
+def verify_mac_icon(resources, info):
+    name = info.get("CFBundleIconName")
+    fallback = info.get("CFBundleIconFile")
+    if name != "TundraMac" and fallback not in ("TundraMac", "TundraMac.icns"):
+        raise ValueError("macOS application has no TundraMac Dock icon declaration")
+    if name and name != "TundraMac":
+        raise ValueError("macOS asset-catalog icon has an unexpected name")
+    if fallback and fallback not in ("TundraMac", "TundraMac.icns"):
+        raise ValueError("macOS Dock icon fallback has an unexpected name")
+    path = resources / "TundraMac.icns"
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Missing compiled macOS Dock icon fallback")
+    data = path.read_bytes()
+    if data[:4] != b"icns" or len(data) < 16 or int.from_bytes(data[4:8], "big") != len(data):
+        raise ValueError("Invalid compiled macOS ICNS container")
+    offset = 8
+    has_image = False
+    while offset < len(data):
+        kind = data[offset:offset + 4]
+        size = int.from_bytes(data[offset + 4:offset + 8], "big")
+        if size < 8 or offset + size > len(data):
+            raise ValueError("Invalid macOS ICNS image entry")
+        if kind in (b"ic07", b"ic08", b"ic09", b"ic10", b"ic11", b"ic12", b"ic13", b"ic14"):
+            header = data[offset + 8:min(offset + size, offset + 20)]
+            if header.startswith((b"\x89PNG\r\n\x1a\n", b"\x00\x00\x00\x0cjP  ", b"\xffO\xffQ", b"ARGB")):
+                has_image = True
+        offset += size
+    if not has_image:
+        raise ValueError("macOS ICNS contains no full-color Dock image")
+
+
 def bundle_executable(app, target):
     bundle_id, platform_name, sdk_name, *_ = TARGETS[target]
     contents = app / "Contents" if target == "macos" else app
@@ -31,6 +62,8 @@ def bundle_executable(app, target):
         raise ValueError("Expected the ordinary Tundra Clans application")
     if info.get("DTPlatformName") != sdk_name or info.get("CFBundleSupportedPlatforms") != [platform_name]:
         raise ValueError("Application plist targets a different platform")
+    if target == "macos":
+        verify_mac_icon(contents / "Resources", info)
     if target == "simulator" and 1 not in info.get("UIDeviceFamily", []):
         raise ValueError("Simulator application does not support iPhone")
     exe = contents / "MacOS/TundraClans" if target == "macos" else contents / "TundraClans"

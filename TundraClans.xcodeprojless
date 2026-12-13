@@ -18,7 +18,13 @@
     "groupSortPosition": "top",
     "indentWidth": 4,
     "tabWidth": 4,
-    "xcodeVersion": "16.0"
+    "xcodeVersion": "16.0",
+    "fileTypes": {
+      "icon": {
+        "file": true,
+        "buildPhase": "resources"
+      }
+    }
   },
   "packages": {
     "tundra-room-kit": {
@@ -658,7 +664,8 @@
           "PRODUCT_MODULE_NAME": "TundraClans",
           "PRODUCT_NAME": "$(PRODUCT_NAME_BASE)",
           "PRODUCT_NAME_BASE": "TundraClans",
-          "TARGET_BUNDLE_IDENTIFIER_SUFFIX": "app-macos"
+          "TARGET_BUNDLE_IDENTIFIER_SUFFIX": "app-macos",
+          "ASSETCATALOG_COMPILER_APPICON_NAME": "TundraMac"
         },
         "configs": {
           "Debug": {
@@ -701,6 +708,11 @@
           "path": "Portable/visuals/valley.webp",
           "buildPhase": "resources",
           "group": "Shared artwork",
+          "type": "file"
+        },
+        {
+          "path": "HunterGatherers-iOS/MacArtwork/TundraMac.icon",
+          "buildPhase": "resources",
           "type": "file"
         }
       ],

@@ -178,7 +178,7 @@ struct SharedNativeBoard: View {
                     ZStack(alignment: .topLeading) {
                         tileGrid(origin: lattice.origin)
                         ScrollView([.horizontal, .vertical]) {
-                            ZStack(alignment: .topLeading) {
+                            SharedLattice(extent: e, side: zoom) {
                                 ForEach(game.board, id: \.point) { tile in
                                     Button {
                                         inspected = tile
@@ -200,17 +200,13 @@ struct SharedNativeBoard: View {
                                     }.buttonStyle(.plain)
                                         .accessibilityLabel(Text(verbatim: tileLabel(tile)))
                                         .accessibilityIdentifier("shared.occupied.\(tile.x).\(tile.y)")
-                                        .id(tile.point).offset(
-                                            x: CGFloat(tile.x - e.x) * zoom, y: CGFloat(tile.y - e.y) * zoom)
+                                        .id(tile.point).layoutValue(key: SharedCellPoint.self, value: tile.point)
                                 }
                                 ForEach(ownsTurn && game.phase == .place ? frontier : [], id: \.self) { p in
-                                    openCell(p, couldFit: fittingCells.contains(p)).disabled(!canAct).id(p).offset(
-                                        x: CGFloat(p.x - e.x) * zoom, y: CGFloat(p.y - e.y) * zoom)
+                                    openCell(p, couldFit: fittingCells.contains(p)).disabled(!canAct)
+                                        .id(p).layoutValue(key: SharedCellPoint.self, value: p)
                                 }
-                            }.frame(
-                                width: CGFloat(e.width) * zoom, height: CGFloat(e.height) * zoom,
-                                alignment: .topLeading
-                            )
+                            }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { latticeFrame = $0 }
                             .padding(16).frame(minWidth: geo.size.width, minHeight: geo.size.height)
                         }
@@ -261,6 +257,31 @@ struct SharedNativeBoard: View {
     private func manualZoom(_ value: CGFloat) {
         cancelAutomaticCamera()
         zoom = value
+    }
+
+    private struct SharedCellPoint: LayoutValueKey {
+        static let defaultValue: TablePoint? = nil
+    }
+
+    /// The ScrollViewReader and the accessibility tree must observe the cell at its real
+    /// location, including after a large role zoom. Only occupied and playable cells exist.
+    private struct SharedLattice: Layout {
+        let extent: SharedMapExtent
+        let side: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+            CGSize(width: CGFloat(extent.width) * side, height: CGFloat(extent.height) * side)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+            let square = ProposedViewSize(width: side - 1, height: side - 1)
+            for cell in subviews {
+                guard let p = cell[SharedCellPoint.self] else { continue }
+                cell.place(at: CGPoint(x: bounds.minX + CGFloat(p.x - extent.x) * side,
+                                       y: bounds.minY + CGFloat(p.y - extent.y) * side),
+                           anchor: .topLeading, proposal: square)
+            }
+        }
     }
 
     private struct MapScrollRequest {
@@ -545,6 +566,7 @@ struct SharedNativeBoard: View {
 
     @ViewBuilder private var roleControls: some View {
         Text("Choose a role or pass.").font(.subheadline).foregroundStyle(CampStyle.muted)
+            .accessibilityIdentifier("shared.phase.role")
         CampRoleLegend(roles: game.legalActions.map(\.role), selected: selectedRole) { role in
             selectedRole = selectedRole == role ? nil : role
             action = nil

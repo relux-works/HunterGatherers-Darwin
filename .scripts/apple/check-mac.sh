@@ -38,6 +38,9 @@ window_test() {
     local group=$1 result=$2 status=0 export_status=0
     shift 2
     "$@" -parallel-testing-enabled NO -resultBundlePath "$result" test || status=$?
+    if [[ $group == *-shared && -f $fixture/server.log ]]; then
+        sed -n '/^Shared UI confirmation {/p' "$fixture/server.log"
+    fi
     if [[ -d $result ]]; then
         python3 "$root/.scripts/apple/export-windows.py" "$result" "$fixture/windows" "$group" "$status" || export_status=$?
     else

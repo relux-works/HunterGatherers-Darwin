@@ -156,11 +156,28 @@ final class SharedTableUITests: XCTestCase {
         try assertNearbyPlace(enabled: true)
         try attachWindow(app, after: "shared.preview", named: platform + "-shared-draft")
         tap("shared.place")
+        // The real server now reports an occupied square and the same clan's role step.
+        // Confirming against the wrong board must never look like a successful turn.
+        let committed = button("shared.occupied.0.1")
+        if !committed.waitForExistence(timeout: 20) {
+            try attachWindow(app, after: "shared.turn.name", named: platform + "-shared-diagnostics")
+            XCTFail("The confirmed room must contain the newly placed southern square")
+        }
+        try attachWindow(app, after: "shared.turn.name", named: platform + "-shared-committed")
+        _ = visibleText("shared.turn.name", matching: equals("Swift UI"))
+        _ = visibleText("shared.phase.role", matching: equals("Choose a role or pass."))
         let pass = button("shared.nearby.pass")
         if !pass.waitForExistence(timeout: 20) || !pass.isEnabled || !pass.isHittable {
             try attachWindow(app, after: "shared.turn.name", named: platform + "-shared-diagnostics")
             XCTFail("A confirmed placement must expose the enabled nearby Pass control")
         }
+        let roleMenu = element(.any, "shared.nearby.role")
+        XCTAssertTrue(roleMenu.exists && roleMenu.isEnabled && roleMenu.isHittable)
+        let viewport = element(.any, "shared.canvas")
+        XCTAssertTrue(viewport.exists && viewport.frame.contains(CGPoint(x: committed.frame.midX, y: committed.frame.midY)))
+        XCTAssertTrue(viewport.frame.contains(CGPoint(x: pass.frame.midX, y: pass.frame.midY)))
+        XCTAssertLessThan(hypot(pass.frame.midX - committed.frame.midX, pass.frame.midY - committed.frame.midY),
+                          max(committed.frame.width, committed.frame.height) / 2 + 150)
         try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
         tap("shared.nearby.pass")
         _ = visibleText("shared.turn.waiting", matching: equals("Waiting for the other clan."))

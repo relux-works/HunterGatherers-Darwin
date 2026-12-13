@@ -11,7 +11,7 @@ import tempfile
 
 LOCAL = {"home", "local-setup", "first-turn", "settings", "chronicle"}
 GESTURE = {"local-draft", "local-follower"}
-SHARED = {"shared-setup", "shared-board", "shared-mismatch", "shared-draft", "shared-follower", "shared-chat"}
+SHARED = {"shared-setup", "shared-board", "shared-mismatch", "shared-draft", "shared-committed", "shared-follower", "shared-chat"}
 EXPECTED = {"macos-local": LOCAL | {"ru-home", "ru-restored", "ru-settings"}, "ios-local": LOCAL,
             "macos-gesture": GESTURE, "ios-gesture": GESTURE, "macos-shared": SHARED, "ios-shared": SHARED}
 

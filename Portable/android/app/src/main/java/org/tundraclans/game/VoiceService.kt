@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.*
 import android.os.Message as WireMessage
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import org.json.JSONObject
 
@@ -28,6 +29,7 @@ class VoiceService : Service() {
     private var client: Messenger? = null
     private var grant: JSONObject? = null
     private var roster: Set<String> = emptySet()
+    private val micIntent = MutableStateFlow(0L)
     private val session by lazy {
         LiveAudioSession(
             applicationContext,
@@ -47,10 +49,15 @@ class VoiceService : Service() {
     override fun onCreate() {
         super.onCreate()
         scope.launch {
-            combine(session.state, session.peers, session.problem) { state, peers, failure ->
+            combine(session.state, session.peers, session.problem, micIntent) {
+                    state,
+                    peers,
+                    failure,
+                    command ->
                     Bundle().apply {
                         putString("state", state.name)
                         putString("problem", failure)
+                        putLong("micIntent", command)
                         putVoicePeers(peers)
                     }
                 }
@@ -80,6 +87,8 @@ class VoiceService : Service() {
                 session.listen()
             }
             AudioWire.MIC -> {
+                val request = data.getLong("micIntent")
+                if (request <= micIntent.value || client == null) return
                 val enable = data.getBoolean("enable")
                 if (
                     enable &&
@@ -88,6 +97,7 @@ class VoiceService : Service() {
                 )
                     session.permissionDenied()
                 else session.microphone(enable)
+                micIntent.value = request
             }
             AudioWire.PEOPLE -> {
                 roster = data.getStringArrayList("roster")?.take(5)?.toSet().orEmpty()

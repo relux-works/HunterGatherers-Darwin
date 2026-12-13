@@ -459,6 +459,54 @@ internal fun VoiceSubscriptionNotice(
 }
 
 @Composable
+internal fun HoldToTalk(
+    state: AudioState,
+    table: String,
+    permitted: () -> Boolean,
+    askPermission: () -> Unit,
+    begin: () -> Long?,
+    end: (Long) -> Unit,
+) {
+    val w = LocalWords.current
+    var held by remember(table) { mutableStateOf<Long?>(null) }
+    val permissionNow by rememberUpdatedState(permitted)
+    val beginNow by rememberUpdatedState(begin)
+    val endNow by rememberUpdatedState(end)
+    val promptNow by rememberUpdatedState(askPermission)
+    if (state != AudioState.LISTENING && !(state == AudioState.SPEAKING && held != null)) return
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.medium,
+        modifier =
+            Modifier.fillMaxWidth().testTag("voice-hold").pointerInput(table) {
+                detectTapGestures(
+                    onPress = {
+                        if (!permissionNow()) {
+                            promptNow()
+                            return@detectTapGestures
+                        }
+                        val owner = beginNow() ?: return@detectTapGestures
+                        val release = endNow
+                        held = owner
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            release(owner)
+                            if (held == owner) held = null
+                        }
+                    }
+                )
+            },
+    ) {
+        Text(
+            w("Hold to talk", "Удерживайте, чтобы говорить"),
+            Modifier.padding(14.dp),
+            color = Paper,
+        )
+    }
+}
+
+@Composable
 internal fun VoicePanel(
     model: TableModel,
     room: RoomView,
@@ -510,6 +558,16 @@ internal fun VoicePanel(
                             "This input cannot supply the microphone format. Listening is still available.",
                             "Этот источник не поддерживает формат микрофона. Вы по-прежнему можете слушать.",
                         )
+                    problem == "mic-stopped" && state == AudioState.LISTENING ->
+                        w(
+                            "Your microphone is off. You are still listening. Turn it on again to speak.",
+                            "Ваш микрофон выключен. Вы продолжаете слушать. Чтобы говорить, включите его снова.",
+                        )
+                    problem == "mic-stopped" ->
+                        w(
+                            "Voice disconnected while the microphone was stopping. Join again as a listener.",
+                            "Голосовая связь прервалась при выключении микрофона. Подключитесь снова как слушатель.",
+                        )
                     problem == "publish" ->
                         w(
                             "Your microphone is off. Check the audio input and Android permission before trying again.",
@@ -558,38 +616,17 @@ internal fun VoicePanel(
                 "voice-mic",
             )
         if (state == AudioState.LISTENING || state == AudioState.SPEAKING) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = MaterialTheme.shapes.medium,
-                modifier =
-                    Modifier.fillMaxWidth().testTag("voice-hold").pointerInput(model.voice) {
-                        detectTapGestures(
-                            onPress = {
-                                if (
-                                    ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.RECORD_AUDIO,
-                                    ) != PackageManager.PERMISSION_GRANTED
-                                )
-                                    askMic(false)
-                                else {
-                                    model.voice.microphone(true)
-                                    try {
-                                        tryAwaitRelease()
-                                    } finally {
-                                        model.voice.microphone(false)
-                                    }
-                                }
-                            }
-                        )
-                    },
-            ) {
-                Text(
-                    w("Hold to talk", "Удерживайте, чтобы говорить"),
-                    Modifier.padding(14.dp),
-                    color = Paper,
-                )
-            }
+            HoldToTalk(
+                state,
+                room.tableId,
+                {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                },
+                { askMic(false) },
+                model.voice::beginHold,
+                model.voice::endHold,
+            )
             for (peer in peers) {
                 Text(peer.name, color = Paper, fontWeight = FontWeight.Bold)
                 Slider(

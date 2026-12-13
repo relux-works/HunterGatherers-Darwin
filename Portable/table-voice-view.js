@@ -17,7 +17,7 @@ export function renderVoicePanel(dialog, v, view) {
     ['join', 'voice.start', !joined, !available || !view?.connected],
     [
       'mic',
-      v.microphone ? 'voice.mute' : 'voice.unmute',
+      v.microphone ? 'voice.mute' : v.micStarting ? 'voice.micStarting' : 'voice.unmute',
       joined,
       !connected || v.micBusy || v.deaf
     ],
@@ -37,6 +37,7 @@ export function renderVoicePanel(dialog, v, view) {
     b.disabled = disabled;
   }
   q('[data-talk=mic]').dataset.live = String(v.microphone);
+  q('[data-talk=mic]').setAttribute('aria-pressed', String(v.microphone));
   q('[data-talk=deaf]').setAttribute('aria-pressed', String(v.deaf));
   const level = q('.talk-volume');
   level.hidden = !joined;

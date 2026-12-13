@@ -31,6 +31,8 @@ internal class VoiceChannel(
     private val failure = MutableStateFlow<String?>(null)
     val problem = failure.asStateFlow()
     private var generation = 0L
+    private val controls = TalkControls()
+    private var lastMicRequest = 0L
     private var connection: ServiceConnection? = null
     private var service: Messenger? = null
     internal val bound
@@ -76,6 +78,11 @@ internal class VoiceChannel(
                                 runCatching { AudioState.valueOf(it) }.getOrNull()
                             }
                         val problem = b.getString("problem")
+                        if (
+                            value == AudioState.LISTENING &&
+                                problem in listOf("permission", "publish", "input", "mic-stopped")
+                        )
+                            controls.interrupted(b.getLong("micIntent"))
                         // The service's initial empty snapshot may have been queued
                         // before JOIN was handled. It is not a disconnect signal.
                         if (
@@ -86,8 +93,12 @@ internal class VoiceChannel(
                             return@Handler true
                         if (problem != null && value == AudioState.OFF) fail(problem)
                         else if (value != null) {
-                            current.value = value
-                            failure.value = problem
+                            if (
+                                acceptVoiceSnapshot(value, b.getLong("micIntent"), lastMicRequest)
+                            ) {
+                                current.value = value
+                                failure.value = problem
+                            }
                             if (value == AudioState.LISTENING || value == AudioState.SPEAKING) {
                                 deadline?.cancel()
                                 deadline = null
@@ -174,8 +185,36 @@ internal class VoiceChannel(
             permissionDenied()
             return
         }
+        sendMicrophone(enabled, controls.toggle(enabled))
+    }
+
+    fun beginHold(): Long? {
+        if (
+            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                PackageManager.PERMISSION_GRANTED
+        )
+            return null
+        val owner = controls.press(current.value == AudioState.LISTENING) ?: return null
+        sendMicrophone(true, owner)
+        return owner
+    }
+
+    fun endHold(owner: Long) {
+        val request = controls.release(owner) ?: return
+        if (current.value == AudioState.LISTENING || current.value == AudioState.SPEAKING)
+            sendMicrophone(false, request)
+    }
+
+    private fun sendMicrophone(enabled: Boolean, request: Long) {
+        lastMicRequest = request
         failure.value = null
-        send(AudioWire.MIC, Bundle().apply { putBoolean("enable", enabled) })
+        send(
+            AudioWire.MIC,
+            Bundle().apply {
+                putBoolean("enable", enabled)
+                putLong("micIntent", request)
+            },
+        )
     }
 
     fun permissionDenied() {
@@ -210,6 +249,8 @@ internal class VoiceChannel(
 
     private fun finish(reason: String?) {
         generation++
+        controls.toggle(false)
+        lastMicRequest = 0
         deadline?.cancel()
         deadline = null
         preparing?.cancel()

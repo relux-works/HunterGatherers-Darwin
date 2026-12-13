@@ -164,11 +164,12 @@ def stop_command(child):
         child.wait()
 
 
-def build_for_testing(arguments, timeout=600):
+def build_for_testing(arguments, timeout=900):
     # check-mac.sh supplies its ordinary project, configuration, simulator and
     # package-cache arguments. No SFU, voice seat, or grant exists at this point.
     cmd = ["xcodebuild", *arguments, "build-for-testing"]
     env = clean_environment()
+    env["GIT_TERMINAL_PROMPT"] = "0"
     # Preserve only the public SSH-to-HTTPS rewrite explicitly set by
     # check-mac.sh, never inherited Git headers or arbitrary configuration.
     public_git = {"GIT_CONFIG_COUNT":"1", "GIT_CONFIG_KEY_0":"url.https://github.com/.insteadOf",
@@ -238,7 +239,7 @@ def qualify(mode, binary, browser, directory, simulator):
                   "listener-leave", "listener-published", "unexpected-seat", "unexpected-media-seat",
                   "native-test", "native-exit", "media-evidence", "browser-exit", "child-launch",
                   "peer", "setup", "cancelled"}
-        role_stage = re.compile(r"(listener|source)-(table|grant|membership|subscribe|receipt|silent-control|decoded-signal|transport|sdk)")
+        role_stage = re.compile(r"(listener|source)-(table|grant|membership|subscribe|receipt|silent-control|decoded-signal|transport|sdk|browser-pipe|navigation|page-module|activation|audio-context|sdk-load|config|admission|signaling|publication|ice|webhook)")
         at = next((r.get("at") for r in rows if r.get("at") in stages or role_stage.fullmatch(str(r.get("at")))), "fixture")
         if mode == "simulator" and at == "native-test":
             category = native_diagnostic(directory / "private.xcresult")

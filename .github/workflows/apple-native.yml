@@ -1,6 +1,12 @@
 name: Native Apple game
 on:
   workflow_dispatch:
+    inputs:
+      qualification:
+        description: Native Apple qualification to run
+        type: choice
+        options: [full, voice]
+        default: full
 
 permissions:
   contents: read
@@ -17,20 +23,28 @@ jobs:
         with:
           node-version: '22'
       - name: Test Northern preview generation with macOS sips
+        if: ${{ inputs.qualification != 'voice' }}
         run: python3 .scripts/apple/test-northern-previews.py -v
       - name: Install pinned project generators
+        id: tools
         run: |
           .scripts/apple/install-tools.sh "$RUNNER_TEMP/tundra-tools"
           echo "$RUNNER_TEMP/tundra-tools" >> "$GITHUB_PATH"
+      - name: Verify decoded browser audio on a fresh iPhone Simulator
+        timeout-minutes: 30
+        run: .scripts/apple/check-mac.sh ios-voice
       - name: Build native macOS app and test Swift packages
         id: mac_build
+        if: ${{ !cancelled() && inputs.qualification != 'voice' && steps.tools.outcome == 'success' }}
         run: .scripts/apple/check-mac.sh macos
       - name: Verify ordinary Mac app ZIP
         id: mac_zip
+        if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
         run: |
           zip_path=$(python3 .scripts/apple/package-app.py macos)
           printf 'archive=%s\n' "$zip_path" >> "$GITHUB_OUTPUT"
       - name: Retain signed Mac QA app
+        if: ${{ !cancelled() && steps.mac_zip.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ steps.mac_zip.outputs.archive }}
@@ -42,8 +56,6 @@ jobs:
         run: .scripts/apple/check-mac.sh macos-visual
       - name: Exercise iOS with a real shared table on an isolated simulator
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
-        env:
-          TUNDRA_QUALIFY_VOICE: '1'
         run: .scripts/apple/check-mac.sh ios-test
       - name: Rotate a staged local tile on a fresh iPad Simulator
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
@@ -65,7 +77,7 @@ jobs:
           archive: false
           if-no-files-found: error
       - name: Retain Apple test results
-        if: always()
+        if: ${{ always() && inputs.qualification != 'voice' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-apple-xcresults
@@ -76,7 +88,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
       - name: Retain game-window PNGs
-        if: always()
+        if: ${{ always() && inputs.qualification != 'voice' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-apple-game-windows
@@ -86,6 +98,7 @@ jobs:
 
   optimized:
     name: Optimized Apple builds
+    if: ${{ inputs.qualification != 'voice' }}
     runs-on: macos-26
     timeout-minutes: 55
     steps:

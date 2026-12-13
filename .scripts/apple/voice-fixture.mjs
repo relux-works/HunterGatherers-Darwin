@@ -8,6 +8,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { createRoomServer } from '../../Portable/scripts/server.mjs';
 import { configuredMedia } from '../../Portable/scripts/media.mjs';
 import { WebhookReceiver, TrackSource } from '../../Portable/scripts/vendor/livekit-server.mjs';
+import { activateSyntheticPage } from './voice-browser.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const [mode, chrome, work, serial] = process.argv.slice(2);
@@ -15,6 +16,8 @@ const children = new Set(),
   states = new Set(),
   peers = new Map(),
   seats = [];
+const startupStep = /^(source|listener)-(browser-pipe|navigation|page-module|activation|audio-context|sdk-load|config|admission|grant|signaling|publication|ice|webhook)$/;
+const startup = { source: 'source-browser-pipe', listener: 'listener-browser-pipe' };
 let game,
   control,
   controlOrigin,
@@ -41,8 +44,8 @@ const clean = cleanEnv([
   'XDG_CACHE_HOME',
   'XDG_CONFIG_HOME'
 ]);
-function begin(exe, args, env, onExit) {
-  const task = spawn(exe, args, { env, stdio: 'ignore', cwd: root });
+function begin(exe, args, env, onExit, stdio = 'ignore') {
+  const task = spawn(exe, args, { env, stdio, cwd: root });
   children.add(task);
   task.on('error', () => fail('child-launch'));
   task.on('close', (code) => {
@@ -51,8 +54,9 @@ function begin(exe, args, env, onExit) {
   });
   return task;
 }
-function openBrowser(role) {
-  begin(
+async function openBrowser(role) {
+  const name = role === 'source' ? 'source' : 'listener';
+  const browser = begin(
     chrome,
     [
       '--headless',
@@ -66,17 +70,25 @@ function openBrowser(role) {
       '--no-first-run',
       '--disable-extensions',
       '--disable-dev-shm-usage',
-      '--autoplay-policy=no-user-gesture-required',
+      '--remote-debugging-pipe',
       '--disable-background-timer-throttling',
       '--mute-audio',
-      '--force-webrtc-ip-handling-policy=default_public_interface_only',
-      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost',
+      '--allow-loopback-in-peer-connection',
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       '--user-data-dir=' + path.join(work, 'profile-' + role),
-      controlOrigin + '/' + role
+      'about:blank'
     ],
     { ...clean, HOME: work },
-    () => fail('browser-exit')
+    () => fail('browser-exit'),
+    ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']
   );
+  try {
+    await activateSyntheticPage(browser, controlOrigin + '/' + role, (step) => {
+      startup[name] = name + '-' + step;
+    });
+  } catch {
+    throw Error(failure || startup[name]);
+  }
 }
 function listen(server, port = 0) {
   return new Promise((ok, no) => {
@@ -87,7 +99,8 @@ function listen(server, port = 0) {
 async function until(check, seconds, category) {
   const limit = Date.now() + seconds * 1000;
   while (!check()) {
-    if (failure || Date.now() > limit) throw Error(failure || category);
+    if (failure || Date.now() > limit)
+      throw Error(failure || (typeof category === 'function' ? category() : category));
     await pause(120);
   }
   if (failure) throw Error(failure);
@@ -97,6 +110,11 @@ function participant(id) {
   return peers.get(id);
 }
 function status(stage, value) {
+  if (typeof stage === 'string' && stage.startsWith('pending-') && startupStep.test(stage.slice(8))) {
+    const step = stage.slice(8);
+    startup[step.startsWith('source-') ? 'source' : 'listener'] = step;
+    return;
+  }
   if (stage === 'diagnostic' && mode !== 'simulator') {
     diagnostic = Object.fromEntries(
       ['peak', 'energy', 'step', 'inspected']
@@ -105,7 +123,7 @@ function status(stage, value) {
     );
     return;
   }
-  if (
+  if (startupStep.test(stage) ||
     /^(listener|source)-(table|grant|membership|subscribe|receipt|silent-control|decoded-signal|transport|sdk)$/.test(
       stage
     )
@@ -127,10 +145,12 @@ function status(stage, value) {
 async function main() {
   if (!['simulator', 'positive', 'silent'].includes(mode)) throw Error('mode');
   const gamePort = Number(process.env.TUNDRA_TEST_GAME_PORT);
-  const gameOrigin = 'http://localhost:' + gamePort;
+  const gameOrigin = 'http://127.0.0.1:' + gamePort;
+  // The simulator test accepts only the named localhost endpoint. Browser HTTP, signaling,
+  // admin and webhook traffic use the same literal IPv4 family as the fixture's bindings.
+  const appleOrigin = 'http://localhost:' + gamePort;
   const signaling = new URL(process.env.LIVEKIT_URL);
   if (signaling.protocol !== 'ws:' || signaling.hostname !== '127.0.0.1') throw Error('loopback');
-  signaling.hostname = 'localhost';
   const media = configuredMedia({ ...process.env, LIVEKIT_URL: signaling.origin });
   const verifier = new WebhookReceiver(process.env.LIVEKIT_API_KEY, process.env.LIVEKIT_API_SECRET);
   const grant = media.grant.bind(media),
@@ -195,14 +215,14 @@ async function main() {
             gameOrigin +
             ' ' +
             signaling.origin +
-            '; media-src blob:'
+            ' ' + signaling.origin.replace(/^ws:/, 'http:') + '; media-src blob:'
         });
         res.end(
-          '<!doctype html><meta charset=utf-8><title>Private audio diagnostic</title><script type=module src=/peer.js></script>'
+          '<!doctype html><meta charset=utf-8><title>Private audio diagnostic</title><button id=start>Start synthetic audio</button><script type=module src=/peer.js></script>'
         );
       } else if (url.pathname === '/config') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ game: gameOrigin, code, silent: mode === 'silent' }));
+        res.end(JSON.stringify({ game: gameOrigin, signaling: signaling.origin, code, silent: mode === 'silent' }));
       } else if (url.pathname === '/peer.js' || url.pathname === '/sdk.js') {
         const filename =
           url.pathname === '/peer.js'
@@ -216,7 +236,7 @@ async function main() {
     }
   });
   await listen(control);
-  controlOrigin = 'http://localhost:' + control.address().port;
+  controlOrigin = 'http://127.0.0.1:' + control.address().port;
   game = createRoomServer({
     dist,
     dataDir: path.join(work, 'tables'),
@@ -225,8 +245,8 @@ async function main() {
     media
   });
   await listen(game, gamePort);
-  openBrowser('source');
-  await until(() => code && seats.length === 1 && participant(seats[0]).microphone === 1, 30, 'source-start');
+  await openBrowser('source');
+  await until(() => code && seats.length === 1 && participant(seats[0]).microphone === 1, 45, () => startup.source);
   if (mode === 'simulator') {
     const scratch = path.join(root, '.temp/apple');
     xcode = begin(
@@ -256,7 +276,7 @@ async function main() {
         '-only-testing:app-ios-voice-tests/AppleReceiveOnlyVoiceTests/testDecodesBrowserTonesAfterSilentControl',
         '-resultBundlePath',
         path.join(work, 'private.xcresult'),
-        'TUNDRA_APPLE_VOICE_ENDPOINT=' + gameOrigin,
+        'TUNDRA_APPLE_VOICE_ENDPOINT=' + appleOrigin,
         'TUNDRA_APPLE_VOICE_CODE=' + code,
         'test'
       ],
@@ -266,11 +286,11 @@ async function main() {
         if (code !== 0) fail('native-test');
       }
     );
-  } else openBrowser('receiver');
+  } else await openBrowser('receiver');
   await until(
     () => seats.length === 2 && participant(seats[1]).joined,
     mode === 'simulator' ? 260 : 40,
-    'listener-join'
+    mode === 'simulator' ? 'listener-join' : () => startup.listener
   );
   await until(() => states.has('challenge'), 40, 'silent-window');
   await until(() => states.has(mode === 'silent' ? 'rejected-silence' : 'receipt'), 65, 'decoded-window');
@@ -323,7 +343,7 @@ try {
   ];
   const category = error?.message;
   const known =
-    safe.includes(category) ||
+    safe.includes(category) || startupStep.test(category) ||
     /^(listener|source)-(table|grant|membership|subscribe|receipt|silent-control|decoded-signal|transport|sdk)$/.test(
       category
     );

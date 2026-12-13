@@ -42,6 +42,8 @@ jobs:
         run: .scripts/apple/check-mac.sh macos-visual
       - name: Exercise iOS with a real shared table on an isolated simulator
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
+        env:
+          TUNDRA_QUALIFY_VOICE: '1'
         run: .scripts/apple/check-mac.sh ios-test
       - name: Rotate a staged local tile on a fresh iPad Simulator
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}

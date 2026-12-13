@@ -114,6 +114,10 @@ PYDEVICE
            -only-testing:app-ios-room-ui-tests/IPadRotationUITests TUNDRA_VISUAL_CONTEXT=disposable-ipad
        exit
    fi
+   if [[ ${TUNDRA_QUALIFY_VOICE:-0} == 1 ]]; then
+       python3 "$root/.scripts/apple/voice-check.py" build-for-testing "${base[@]:1}" \
+           -scheme apple-voice-qualification -destination "id=$serial" -disableAutomaticPackageResolution
+   fi
    start_table_fixture
    suite_status=0
    "${base[@]}" -scheme app-ios -testPlan TundraClans -destination "id=$serial" -resultBundlePath "$fixture/AppleTests.xcresult" test || suite_status=$?
@@ -123,6 +127,9 @@ PYDEVICE
        -only-testing:app-ios-room-ui-tests/VisualLocalWindowTests TUNDRA_VISUAL_CONTEXT=disposable-simulator || suite_status=$?
    window_test ios-gesture "$fixture/LocalPlacement.xcresult" "${base[@]}" -scheme app-ios-shared-table -destination "id=$serial" \
        -only-testing:app-ios-room-ui-tests/NativeTilePlacementUITests TUNDRA_VISUAL_CONTEXT=disposable-simulator || suite_status=$?
+   if [[ $suite_status == 0 && ${TUNDRA_QUALIFY_VOICE:-0} == 1 ]]; then
+       python3 "$root/.scripts/apple/voice-check.py" simulator --scratch "$fixture" --simulator "$serial" || suite_status=$?
+   fi
    exit "$suite_status"
    ;;
 esac

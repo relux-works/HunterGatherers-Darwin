@@ -1,6 +1,9 @@
 import HunterGatherersCore
 import SwiftUI
 import TundraRoomKit
+#if os(iOS)
+import UIKit
+#endif
 
 struct SharedTableScreen: View {
     private enum Input: Hashable { case server, clan, code, invitation }
@@ -419,6 +422,10 @@ private struct TableCampfire: View {
     @State private var voiceConsent = false
     @State private var voicePanel = false
     @FocusState private var composing: Bool
+    #if os(iOS)
+    @State private var keyboardVisible = false
+    #endif
+    private var cannotSend: Bool { !model.conversationReady || model.sendingMessage || model.pendingMessage != nil }
     private func words(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
     private var visibleMessages: [TableChatEvent] { model.messages.filter { !hiddenMembers.contains($0.memberId) } }
 
@@ -443,11 +450,11 @@ private struct TableCampfire: View {
             }
         }
         #if os(iOS)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { composing = false }.accessibilityIdentifier("shared.keyboard.done")
-            }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            keyboardVisible = false
         }
         #endif
         .onChange(of: pinned) { _, value in if value != nil { voicePanel = false } }
@@ -565,7 +572,7 @@ private struct TableCampfire: View {
                     Button(reactionName(code)) { model.send(type: .reaction, reaction: code) }
                 }
             } label: { Image(systemName: "hand.wave").frame(minWidth: 44, minHeight: 44) }
-            .accessibilityLabel("Quick reactions")
+            .accessibilityLabel("Quick reactions").disabled(cannotSend)
             TextField("Message", text: $text, prompt: Text("Message").foregroundColor(CampStyle.muted), axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...4).focused($composing)
                 .padding(.horizontal, 12).padding(.vertical, 7).frame(minHeight: 44)
@@ -575,15 +582,28 @@ private struct TableCampfire: View {
                     RoundedRectangle(cornerRadius: 9).strokeBorder(composing ? CampStyle.gold : CampStyle.line)
                         .allowsHitTesting(false)
                 }
-                .accessibilityIdentifier("shared.message")
+                .accessibilityIdentifier("shared.message").disabled(cannotSend)
+            #if os(iOS)
+            if composing || keyboardVisible {
+                Button {
+                    composing = false
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: words("Hide keyboard", "Скрыть клавиатуру")))
+                .accessibilityIdentifier("shared.keyboard.done")
+            }
+            #endif
             Button { send() } label: { Label("Send", systemImage: "paperplane.fill").labelStyle(.iconOnly) }
                 .buttonStyle(CampButtonStyle(primary: true)).accessibilityLabel("Send")
                 .accessibilityIdentifier("shared.send")
                 .keyboardShortcut(.return, modifiers: [.command])
-                .disabled((text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pinned == nil)
+                .disabled(cannotSend || (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pinned == nil)
                           || text.unicodeScalars.count > 280)
         }
-        .disabled(!model.conversationReady || model.sendingMessage || model.pendingMessage != nil)
     }
 
     private func send() {

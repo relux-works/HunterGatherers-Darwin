@@ -19,13 +19,17 @@ struct HunterGatherers: App {
     @AppStorage("tundra.shared.language") private var language = "system"
     @Environment(\.locale) private var systemLocale
     private var locale: Locale { language == "system" ? systemLocale : Locale(identifier: language) }
+    #if os(macOS)
+    @State private var minimumWindow = CampWindowGeometry.contentSize(CGSize(width: 720, height: 480), in: CampWindowFit.defaultSize)
+    #endif
 
     var body: some Scene {
         #if os(macOS)
         Window("Tundra Clans", id: "camp.main") {
-            gameWindow.frame(minWidth: 720, minHeight: 480)
+            gameWindow.frame(minWidth: minimumWindow.width, minHeight: minimumWindow.height)
+                .background(CampWindowFitView(minimum: $minimumWindow).frame(width: 0, height: 0))
         }
-        .defaultSize(width: 1180, height: 790)
+        .defaultSize(width: CampWindowFit.defaultSize.width, height: CampWindowFit.defaultSize.height)
         .windowResizability(.contentMinSize)
         .commands { CampMacCommands() }
         Settings {

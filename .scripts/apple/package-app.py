@@ -25,13 +25,13 @@ PRIVATE_SUFFIXES = (".xctest", ".xctestrun", ".xctestplan", ".xcresult", ".dsym"
 def verify_mac_icon(resources, info):
     name = info.get("CFBundleIconName")
     fallback = info.get("CFBundleIconFile")
-    if name != "TundraMac" and fallback not in ("TundraMac", "TundraMac.icns"):
-        raise ValueError("macOS application has no TundraMac Dock icon declaration")
-    if name and name != "TundraMac":
+    if name != "AppIcon" and fallback not in ("AppIcon", "AppIcon.icns"):
+        raise ValueError("macOS application has no AppIcon Dock icon declaration")
+    if name and name != "AppIcon":
         raise ValueError("macOS asset-catalog icon has an unexpected name")
-    if fallback and fallback not in ("TundraMac", "TundraMac.icns"):
+    if fallback and fallback not in ("AppIcon", "AppIcon.icns"):
         raise ValueError("macOS Dock icon fallback has an unexpected name")
-    path = resources / "TundraMac.icns"
+    path = resources / "AppIcon.icns"
     if not path.is_file() or path.is_symlink():
         raise ValueError("Missing compiled macOS Dock icon fallback")
     data = path.read_bytes()

@@ -17,7 +17,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
@@ -57,16 +56,8 @@ public final class LegacyActivity extends Activity {
                 return insets;
             });
         }
-        LinearLayout actions = new LinearLayout(this);
-        Button back = new Button(this);
-        back.setText(R.string.archive_back);
-        back.setOnClickListener(v -> returnToGame());
-        Button transfer = new Button(this);
-        transfer.setText(R.string.archive_import);
-        transfer.setOnClickListener(v -> importLocal());
-        actions.addView(back, new LinearLayout.LayoutParams(0,-2,1));
-        actions.addView(transfer, new LinearLayout.LayoutParams(0,-2,2));
-        shell.addView(actions);
+        shell.addView(new ArchiveToolbar(this, this::returnToGame, this::importLocal),
+                new LinearLayout.LayoutParams(-1, -2));
         shell.addView(screen, new LinearLayout.LayoutParams(-1,0,1));
         setContentView(shell);
         assets = new WebViewAssetLoader.Builder()

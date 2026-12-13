@@ -29,6 +29,17 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class PackagedGameTest {
     private static final String APP = "org.tundraclans.game.smoke";
     private static final String ORIGIN = "https://appassets.androidplatform.net";
+    private static final String PAGE = ORIGIN + "/assets/index.html";
+    private static final String HOME_STATE = "(function(){"
+            + "if(self===top && location.href==='about:blank' && document.URL==='about:blank')return 'pending';"
+            + "if(self!==top || location.origin!==" + JSONObject.quote(ORIGIN)
+            + " || location.href!==" + JSONObject.quote(PAGE)
+            + " || document.URL!==" + JSONObject.quote(PAGE) + ")return 'wrong-page';"
+            + "var runtime=document.documentElement.getAttribute('data-runtime');"
+            + "if(runtime==='unavailable')return 'unavailable';"
+            + "var start=document.querySelector('[data-do=setup]');"
+            + "return document.readyState==='complete' && runtime==='ready' && start && !start.disabled"
+            + " && start.getClientRects().length>0 ? 'ready':'pending';})()";
     private static final String SAVE = "localStorage.getItem('tundra.local.v1')";
     private static final String FIRST_PLAYER = "Tundra smoke first";
     private static final String SECOND_PLAYER = "Tundra smoke second";
@@ -47,9 +58,7 @@ public final class PackagedGameTest {
         assertEquals("The optional archive runner must target the real WebView host", APP + ":archive",
                 processName(target));
         try (ActivityScenario<LegacyActivity> activity = ActivityScenario.launch(ArchiveVisit.intent(target))) {
-            waitFor(activity, "document.querySelector('[data-do=setup]')?.getClientRects().length > 0"
-                            + " && document.documentElement.dataset.runtime !== 'unavailable'",
-                    "offline game home");
+            waitForGameHome(activity);
             assertEquals(ORIGIN, stringValue(evaluate(activity, "location.origin")));
             assertEquals("/assets/index.html", stringValue(evaluate(activity, "location.pathname")));
             if ("restore".equals(phase)) {
@@ -92,6 +101,7 @@ public final class PackagedGameTest {
             assertTrue(witness.edit().putString("record", record).putString("nextPlayer", nextPlayer)
                     .putInt("pid", Process.myPid()).commit());
             activity.recreate();
+            waitForGameHome(activity);
             verifyResume(activity, record, nextPlayer);
         }
     }
@@ -176,15 +186,45 @@ public final class PackagedGameTest {
         return (String) value;
     }
 
+    // The static HTML can show Start before the module installs its click handler.
+    // Exercise the real enabled control as soon as the wired home is available;
+    // do not wait for catalogs, a turn, or the result of clicking it.
+    private static void waitForGameHome(ActivityScenario<LegacyActivity> activity) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 40_000;
+        do {
+            long left = Math.max(1, deadline - SystemClock.elapsedRealtime());
+            String state = evaluate(activity, HOME_STATE, true, Math.min(8_000, left));
+            if ("\"ready\"".equals(state)) return;
+            assertFalse("The packaged game reported an unavailable runtime", "\"unavailable\"".equals(state));
+            assertTrue("Unexpected archive document during startup", state == null || "\"pending\"".equals(state));
+            SystemClock.sleep(120);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        fail("Could not observe the wired, enabled Start action in the packaged WebView");
+    }
+
     private static String evaluate(ActivityScenario<LegacyActivity> activity, String script) throws Exception {
+        return evaluate(activity, script, false, 8_000);
+    }
+
+    private static String evaluate(ActivityScenario<LegacyActivity> activity, String script,
+                                   boolean starting, long timeoutMs) throws Exception {
         CountDownLatch returned = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>();
         activity.onActivity(a -> {
             WebView web = findWebView(a.findViewById(android.R.id.content));
             if (web == null) { returned.countDown(); return; }
+            if (starting) {
+                String url = web.getUrl();
+                if (!web.isAttachedToWindow() || url == null || url.isEmpty() || "about:blank".equals(url)) {
+                    returned.countDown();
+                    return;
+                }
+                assertTrue("Unexpected native archive URL", PAGE.equals(url));
+                if (web.getProgress() != 100) { returned.countDown(); return; }
+            }
             web.evaluateJavascript(script, output -> { result.set(output); returned.countDown(); });
         });
-        assertTrue("WebView did not return a DOM observation", returned.await(8, TimeUnit.SECONDS));
+        assertTrue("WebView did not return a DOM observation", returned.await(timeoutMs, TimeUnit.MILLISECONDS));
         return result.get();
     }
 

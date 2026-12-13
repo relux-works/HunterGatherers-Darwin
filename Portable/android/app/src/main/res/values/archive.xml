@@ -1,5 +1,5 @@
 <resources>
-    <string name="archive_back">Native camp</string>
+    <string name="archive_back">Back to camp</string>
     <string name="archive_import">Import local save</string>
     <string name="archive_missing">No readable local game was found in the archive.</string>
 </resources>

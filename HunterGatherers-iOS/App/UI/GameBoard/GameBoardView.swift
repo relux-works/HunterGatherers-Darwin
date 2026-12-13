@@ -240,43 +240,82 @@ extension UI.GameBoard {
         }
 
         var body: some View {
+#if os(macOS)
+            boardWithPanels.focusedSceneValue(\.campBoardCommands, sceneCommands)
+#else
+            boardWithPanels
+#endif
+        }
+
+        private var boardWithPanels: some View {
+            boardWithObservers
+                .sheet(isPresented: $isDebugMenuVisible) { panel(history: false) }
+                .sheet(isPresented: $isLogVisible) { panel(history: true) }
+        }
+
+        private var boardWithObservers: some View {
+            boardLayout
+                .onChange(of: state.currentTile?.id, initial: true) { _, _ in refreshCells() }
+                .onChange(of: state.phase) { _, _ in refreshCells() }
+                .onChange(of: state.topologyRevision) { _, _ in refreshCells() }
+                .onChange(of: state.tiles.count) { _, _ in refreshCells() }
+        }
+
+        private var boardLayout: some View {
             VStack(spacing: 0) {
                 tableToolbar
-                GeometryReader { area in
-                    let wide = area.size.width >= 700 && area.size.height < 455
-                    if wide {
-                        HStack(spacing: 0) {
-                            GeometryReader { proxy in boardContent(proxy: proxy) }.clipped()
-                            if state.phase != .setup { ScrollView { turnTray }.frame(width: min(315, area.size.width * 0.42)).background(CampStyle.surface) }
-                        }
-                    } else {
-                        VStack(spacing: 0) {
-                            GeometryReader { proxy in boardContent(proxy: proxy) }.clipped()
-                            if state.phase != .setup {
-                                if textSize.isAccessibilitySize {
-                                    ScrollView { turnTray }.frame(maxHeight: area.size.height * 0.52).background(CampStyle.surface)
-                                } else { turnTray }
-                            }
+                GeometryReader { area in tableAndTray(in: area.size) }
+            }
+            .background(CampStyle.night)
+        }
+
+        private var viewport: some View {
+            GeometryReader { proxy in boardContent(proxy: proxy) }.clipped()
+        }
+
+        @ViewBuilder private func tableAndTray(in size: CGSize) -> some View {
+            if size.width >= 700 && size.height < 455 {
+                HStack(spacing: 0) {
+                    viewport
+                    if state.phase != .setup {
+                        ScrollView { turnTray }
+                            .frame(width: min(315, size.width * 0.42))
+                            .background(CampStyle.surface)
+                    }
+                }
+            } else {
+                VStack(spacing: 0) {
+                    viewport
+                    if state.phase != .setup {
+                        if textSize.isAccessibilitySize {
+                            ScrollView { turnTray }
+                                .frame(maxHeight: size.height * 0.52)
+                                .background(CampStyle.surface)
+                        } else {
+                            turnTray
                         }
                     }
                 }
             }
-            .background(CampStyle.night)
-            .onChange(of: state.currentTile?.id, initial: true) { _, _ in refreshCells() }
-            .onChange(of: state.phase) { _, _ in refreshCells() }
-            .onChange(of: state.topologyRevision) { _, _ in refreshCells() }
-            .onChange(of: state.tiles.count) { _, _ in refreshCells() }
-            .sheet(isPresented: $isDebugMenuVisible) { panel(history: false) }
-            .sheet(isPresented: $isLogVisible) { panel(history: true) }
-#if os(macOS)
-            .focusedSceneValue(\.campBoardCommands, isDebugMenuVisible || isLogVisible || windowActivity == .inactive ? nil : CampBoardCommands(
-                nextCell: canChoose && !placementCells.isEmpty ? selectNextCell : nil,
-                rotate: canChoose ? rotateClockwise : (canEditPlaced ? rotateCommittedClockwise : nil),
-                confirm: canChoose && placementIsValid ? placeFromTray : (canFinish ? confirmMeepleAction : nil),
-                history: { isLogVisible = true }, settings: { isDebugMenuVisible = true }
-            ))
-#endif
         }
+
+#if os(macOS)
+        private var sceneCommands: CampBoardCommands? {
+            guard !isDebugMenuVisible, !isLogVisible, windowActivity != .inactive else { return nil }
+            var commands = CampBoardCommands()
+            commands.history = { isLogVisible = true }
+            commands.settings = { isDebugMenuVisible = true }
+            if canChoose {
+                commands.rotate = { rotateClockwise() }
+                if !placementCells.isEmpty { commands.nextCell = { selectNextCell() } }
+                if placementIsValid { commands.confirm = { placeFromTray() } }
+            } else {
+                if canEditPlaced { commands.rotate = { rotateCommittedClockwise() } }
+                if canFinish { commands.confirm = { confirmMeepleAction() } }
+            }
+            return commands
+        }
+#endif
 
 	        private func boardContent(proxy: GeometryProxy) -> AnyView {
 		            let stack = BoardLayerStack(

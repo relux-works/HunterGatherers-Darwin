@@ -5,7 +5,7 @@ const currentStyles = Object.freeze([
   { id: 'woodcut', name: 'Woodcut' }, { id: 'living-ink', name: 'Living Ink' },
   { id: 'scout-marks', name: 'Scout Marks' }, { id: 'trail-map', name: 'Trail Map' }
 ].map(Object.freeze));
-const earlyStyles = Object.freeze([Object.freeze({ id: 'first-light', name: 'First Light' }), currentStyles.at(-1)]);
+const earlyStyles = Object.freeze([Object.freeze({ id: 'first-light', name: 'First Light' }), currentStyles[currentStyles.length - 1]]);
 export function classicSkins(deck = 'new-horizons') {
   return deck === 'ancient-trails' ? earlyStyles : currentStyles;
 }

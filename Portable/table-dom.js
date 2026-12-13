@@ -7,3 +7,15 @@ export function el(tag, css, text) {
 export function label(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
+
+// Keep the same DOM nodes, labels and listeners on engines predating Element.replaceChildren.
+export function replaceChildren(parent, ...children) {
+  if (typeof parent.replaceChildren === 'function') {
+    parent.replaceChildren(...children);
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  fragment.append(...children);
+  parent.textContent = '';
+  parent.appendChild(fragment);
+}

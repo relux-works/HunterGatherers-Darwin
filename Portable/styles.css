@@ -118,7 +118,8 @@ button {
 .game-shell {
   max-width: 1424px;
   margin: auto;
-  padding-inline: clamp(16px, 4.8vw, 72px);
+  padding-left: clamp(16px, 4.8vw, 72px);
+  padding-right: clamp(16px, 4.8vw, 72px);
 }
 .mast-inner {
   min-height: 72px;
@@ -214,7 +215,8 @@ nav {
   outline: none;
 }
 .home-shell {
-  padding-block: clamp(16px, 2.4vw, 36px) 20px;
+  padding-top: clamp(16px, 2.4vw, 36px);
+  padding-bottom: 20px;
 }
 .hero {
   position: relative;
@@ -232,7 +234,10 @@ nav {
 .hero::before {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: -1;
   background:
     linear-gradient(
@@ -522,6 +527,7 @@ dialog {
   border: 1px solid #5b6b5b;
   border-radius: 12px;
   width: min(516px, calc(100% - 24px));
+  max-height: calc(100vh - 26px);
   max-height: calc(100dvh - 26px);
   box-shadow: 0 20px 85px #0008;
 }
@@ -702,7 +708,8 @@ tundra-diagnostics {
   display: none;
 }
 .game-shell {
-  padding-block: 20px max(16px, env(safe-area-inset-bottom));
+  padding-top: 20px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
 .game-head,
 .board-tools,
@@ -738,13 +745,17 @@ tundra-diagnostics {
   border-radius: 10px;
   background: #223a34;
   min-height: 450px;
+  height: clamp(480px, 70vh, 860px);
   height: clamp(480px, 70dvh, 860px);
 }
 .board-canvas {
   width: 100%;
   height: 100%;
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   touch-action: none;
   outline-offset: -4px !important;
 }
@@ -940,7 +951,8 @@ tundra-diagnostics {
   .primary,
   .glass,
   .secondary {
-    padding-inline: 13px;
+    padding-left: 13px;
+    padding-right: 13px;
   }
   .pack-grid {
     gap: 10px;
@@ -975,7 +987,8 @@ tundra-diagnostics {
   .mast-inner,
   .home-shell,
   .game-shell {
-    padding-inline: 12px;
+    padding-left: 12px;
+    padding-right: 12px;
   }
   .mast-inner {
     gap: 10px;
@@ -1066,6 +1079,7 @@ tundra-diagnostics {
     flex-direction: column;
   }
   .board-wrap {
+    height: clamp(280px, 49vh, 570px);
     height: clamp(280px, 49dvh, 570px);
     min-height: 250px;
   }
@@ -1127,13 +1141,15 @@ tundra-diagnostics {
     min-height: 495px;
   }
   .hero-content {
-    padding-inline: 15px;
+    padding-left: 15px;
+    padding-right: 15px;
   }
   .hero h1 {
     font-size: 65px;
   }
   .hero-actions button {
-    padding-inline: 9px;
+    padding-left: 9px;
+    padding-right: 9px;
     font-size: 12px;
   }
   .hero-info {
@@ -1240,7 +1256,10 @@ tundra-diagnostics {
 }
 .placement-layer {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   pointer-events: none;
   overflow: hidden;
 }
@@ -1491,11 +1510,13 @@ tundra-diagnostics {
     gap: 9px;
   }
   .game-open .board-wrap {
+    height: clamp(162px, calc(100vh - 110px), 440px);
     height: clamp(162px, calc(100dvh - 110px), 440px);
     min-height: 0;
   }
   .game-open .hud {
     display: block;
+    max-height: clamp(162px, calc(100vh - 110px), 440px);
     max-height: clamp(162px, calc(100dvh - 110px), 440px);
     overflow-y: auto;
   }
@@ -1509,6 +1530,7 @@ tundra-diagnostics {
     text-align: center;
   }
   .game-open .hand-tile {
+    width: clamp(78px, 22vh, 95px);
     width: clamp(78px, 22dvh, 95px);
   }
   .game-open .hud-block {
@@ -1543,9 +1565,11 @@ tundra-diagnostics {
 }
 @media (orientation: landscape) and (max-height: 550px) and (min-width: 560px) {
   .game-open .board-wrap {
+    height: clamp(162px, calc(100vh - 70px), 460px);
     height: clamp(162px, calc(100dvh - 70px), 460px);
   }
   .game-open .hud {
+    max-height: clamp(162px, calc(100vh - 70px), 460px);
     max-height: clamp(162px, calc(100dvh - 70px), 460px);
   }
 }
@@ -1600,3 +1624,16 @@ tundra-diagnostics {
   .game-head .game-title, .game-head .subtle { color: CanvasText; }
   .game-head .icon-btn { color: ButtonText; background: ButtonFace; border-color: ButtonText; }
 }
+
+/* Preserve the native flex layout and separate its controls on pre-flex-gap engines. */
+.no-flex-gap .hero-actions { margin: -4px; }
+.no-flex-gap .hero-actions > * { margin: 4px; }
+.no-flex-gap .hero-actions .icon,
+.no-flex-gap .hero-info .icon,
+.no-flex-gap .wordmark .brand-mark,
+.no-flex-gap .save-title .icon { margin-right: 6px; }
+.no-flex-gap .hero-info > b { margin: 0 6px; }
+.no-flex-gap .mast-tools > :not([hidden]) + :not([hidden]),
+.no-flex-gap .board-tools > :not([hidden]) + :not([hidden]),
+.no-flex-gap .hand-rig > * + *,
+.no-flex-gap .save-row > * + * { margin-left: 8px; }

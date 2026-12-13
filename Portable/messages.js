@@ -178,6 +178,10 @@ export const messages = Object.freeze({
   'phase.final': ['Final board', 'Итоговое поле'],
   'phase.action': ['Choose an action', 'Выбор действия'],
   'phase.place': ['Tile placement', 'Размещение тайла'],
+  'notice.saveChanged': [
+    'The saved game changed in another tab. The latest stored state is now shown.',
+    'Сохранение изменилось в другой вкладке. Показано его текущее состояние.'
+  ],
   'notice.tab': ['A move from another tab has been applied.', 'Учтён ход из другой вкладки.'],
   'error.move': [
     'That move is unavailable. Choose a different feature.',

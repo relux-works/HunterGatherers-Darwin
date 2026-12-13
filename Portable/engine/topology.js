@@ -73,11 +73,11 @@ export function buildTopology(board, catalog) {
     group.open += node.open;
     group.tiles.add(index);
     group.mushrooms += c.mushrooms;
-    group.menhir ||= c.menhir;
+    group.menhir = group.menhir || c.menhir;
     const occupant = tile.occupant;
     if (occupant?.connection === c.id) group.occupants.push({ ...occupant, tile: index });
     if (c.type === 'GRASSLAND') {
-      group.wildfire ||= def.special === 'WILDFIRE';
+      group.wildfire = group.wildfire || def.special === 'WILDFIRE';
       if (def.special === 'PIT_TRAP') group.traps.push(tile);
       if (c.animals.length && !tile.scavenged?.includes(c.id)) {
         group.wildlife.push({ tile: index, connection: c.id, animals: c.animals });

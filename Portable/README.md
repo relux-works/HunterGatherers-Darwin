@@ -8,6 +8,10 @@ On the web, use the arrow keys to select a square or role and Enter to confirm. 
 
 On Android, the board’s accessibility actions let you choose the next legal cell, rotate a tile and read the next or previous placed tile. The board announces the current selection so you can inspect it before committing a move.
 
+## Browser compatibility
+
+Local play uses native JavaScript modules, modal dialogs, pointer events and canvas. Browser storage provides durable saves. Older capable browsers keep the map, keyboard and touch controls. The app shows recovery instructions if a required feature or module is unavailable. An installed copy can continue offline after its first successful cache download. To repeat the compatibility checks in Portable, run `npm run build` followed by `TUNDRA_TEST_DIST=../.temp/portable-dist node --test scripts/compatibility.test.mjs`.
+
 ## Place a tile
 
 Drag the hand tile to an empty square next to the board, or click or tap the square. You can pick up the draft again. Rotate either way beside the hand or staged tile. The checkmark beside the tile becomes available only when all adjoining edges match. The X returns the draft to your hand. A staged tile stays on this device until you confirm.

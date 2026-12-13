@@ -141,12 +141,6 @@
 "Reply" = "Ответить";
 "Reply to" = "Ответ";
 "Cancel reply" = "Отменить ответ";
-"Start a FaceTime call to share this table." = "Начните вызов FaceTime, чтобы поделиться этим столом.";
-"FaceTime is handling the call" = "Голос — через FaceTime";
-"Leave FaceTime table invitation" = "Отключить приглашение FaceTime";
-"Use the FaceTime invitation for this table" = "Присоединиться к столу через FaceTime";
-"Invite through SharePlay" = "Пригласить через SharePlay";
-"Game moves and chat still use the shared table." = "Ходы и переписка продолжаются через общий игровой сервер.";
 "Hide messages from this clan" = "Скрыть сообщения этого клана";
 "Show hidden messages" = "Показать скрытые сообщения";
 "Message options" = "Действия с сообщением";

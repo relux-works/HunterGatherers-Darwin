@@ -27,9 +27,6 @@ extension EntryPoint {
                         .task { await EntryPoint.prepareGameData() }
                 }
             }
-            .task {
-                sharedTable.listenForFaceTime { legacyAvailable }
-            }
             .onChange(of:legacyAvailable) { _, available in if !available && sharedTable.visible { sharedTable.hide() } }
             .onOpenURL { url in
                 guard ["tundraclans", "https"].contains(url.scheme?.lowercased() ?? "") else { return }

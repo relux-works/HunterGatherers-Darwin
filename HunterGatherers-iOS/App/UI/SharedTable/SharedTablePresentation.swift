@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import LiveKit
+import MultiplayerAPI
 import Network
 import SwiftUI
 import TundraRoomKit
@@ -8,7 +9,7 @@ import TundraRoomKit
 /// The portable room has one server authority. The Apple-only relay and SharePlay retain their own sessions.
 @MainActor
 final class SharedTablePresentation: ObservableObject {
-    @Published var visible = false
+    @Published private(set) var visible = false
     @Published var server = UserDefaults.standard.string(forKey: "tundra.shared.server") ?? ""
     @Published var code = ""
     @Published var name = UserDefaults.standard.string(forKey: "tundra.shared.name") ?? ""
@@ -26,7 +27,8 @@ final class SharedTablePresentation: ObservableObject {
     @Published var notice: String?
     @Published private(set) var archiveError = false
     let voice = AppleTableVoice()
-    let handoff = AppleTableHandoff()
+    private var modeTicket: UUID?
+    private var pendingInvitation: UUID?
     private var service: TableSession?
     private let file: URL
     private var observation: TableObservation?
@@ -34,13 +36,16 @@ final class SharedTablePresentation: ObservableObject {
     private var monitor: NWPathMonitor?
     private var monitorID: UUID?
     private var chatHead = 0
-    private var groupListener: Task<Void, Never>?
     private var foreground = true
     private var networkAvailable = true
     init() {
         file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("TundraClans/SharedTable/seat.json")
         do { install(try TableSession(file: file)) } catch { archiveError = true }
+    }
+
+    deinit {
+        if let modeTicket { TableModeAdmission.application.leaveSharedTable(modeTicket) }
     }
 
     private func install(_ session: TableSession) {
@@ -51,6 +56,10 @@ final class SharedTablePresentation: ObservableObject {
     }
 
     func show() {
+        let ticket = modeTicket ?? UUID()
+        guard TableModeAdmission.application.enterSharedTable(ticket) else { return }
+        modeTicket = ticket
+        pendingInvitation = nil
         visible = true
         if archiveError {
             notice = "The saved room cannot be read. You can remove this device’s room record in settings."
@@ -59,40 +68,36 @@ final class SharedTablePresentation: ObservableObject {
     }
 
     func openInvitation(_ url: URL) {
-        Task { _ = await receiveInvitation(url) }
-    }
-
-    private func receiveInvitation(_ url: URL) async -> Bool {
-        do {
-            let invite = try TableAddress.parseInvitation(url)
-            guard let service else {
-                show()
-                return false
+        show()
+        guard visible else { return }
+        let intent = UUID()
+        pendingInvitation = intent
+        Task {
+            do {
+                let invite = try TableAddress.parseInvitation(url)
+                guard let service else { return }
+                let existing = await service.state
+                guard pendingInvitation == intent else { return }
+                if !existing.permitsInvitation(address: invite.address, code: invite.code) {
+                    await refresh(service)
+                    guard pendingInvitation == intent else { return }
+                    notice = "Return to your current room or forget its seat before joining another table."
+                } else if existing.endpoint == nil {
+                    server = invite.address.url.absoluteString
+                    code = invite.code
+                }
+            } catch {
+                if pendingInvitation == intent { notice = "This room invitation is invalid." }
             }
-            let existing = await service.state
-            guard existing.permitsInvitation(address: invite.address, code: invite.code) else {
-                await refresh(service)
-                show()
-                notice = "Return to your current room or forget its seat before joining another table."
-                return false
-            }
-            if existing.endpoint == nil {
-                server = invite.address.url.absoluteString
-                code = invite.code
-            }
-            show()
-            return true
-        } catch {
-            show()
-            notice = "This room invitation is invalid."
-            return false
         }
     }
 
     func hide() {
+        pendingInvitation = nil
         visible = false
-        handoff.leave()
         pause()
+        if let modeTicket { TableModeAdmission.application.leaveSharedTable(modeTicket) }
+        modeTicket = nil
     }
 
     func scene(_ phase: ScenePhase) {
@@ -202,6 +207,7 @@ final class SharedTablePresentation: ObservableObject {
     }
 
     func admit(joining: Bool) {
+        pendingInvitation = nil
         guard let service, !busy else { return }
         busy = true
         Task {
@@ -279,7 +285,6 @@ final class SharedTablePresentation: ObservableObject {
         }
     }
     private func afterLeaving() {
-        handoff.leave()
         pause()
         terminal = false
         notice = nil
@@ -313,33 +318,8 @@ final class SharedTablePresentation: ObservableObject {
         }
     }
 
-    func listenForFaceTime(ifAllowed: @escaping @MainActor () -> Bool) {
-        guard groupListener == nil else { return }
-        groupListener = Task { [weak self] in
-            guard let self else { return }
-            await handoff.listen { [weak self] url in
-                guard let self, ifAllowed() else { return false }
-                return await self.receiveInvitation(url)
-            }
-            groupListener = nil
-        }
-    }
-
-    func shareWithFaceTime() {
-        guard let table, let url = try? joinedAddress?.invitation(table.code) else { return }
-        Task {
-            do { try await handoff.share(url) } catch { notice = "Start a FaceTime call to share this table." }
-        }
-    }
-
-    func acceptFaceTime() {
-        guard let table, let address = joinedAddress else { return }
-        voice.leave()
-        handoff.accept(address: address, code: table.code)
-    }
-
     func joinVoice() {
-        guard let service, connected, table?.voiceAvailable == true, !handoff.linked else { return }
+        guard let service, connected, table?.voiceAvailable == true else { return }
         voice.join { try await service.voice() }
     }
 }

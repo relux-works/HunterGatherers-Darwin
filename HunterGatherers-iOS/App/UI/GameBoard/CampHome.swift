@@ -145,8 +145,12 @@ struct CampHome: View {
 
     private var appleWays: some View {
         Menu {
-            Button("SharePlay", action: openSharePlay)
-            Button(t("Classic Apple relay", "Классический сервер Apple"), action: openRelay)
+            Section {
+                Button("SharePlay", action: openSharePlay)
+                Button(t("Classic Apple relay", "Классический ретранслятор Apple"), action: openRelay)
+            } header: {
+                Text(verbatim: t("For Apple devices only", "Только для устройств Apple"))
+            }
         } label: {
             Label(t("More ways to play", "Другие способы игры"), systemImage: "person.2.wave.2")
                 .foregroundStyle(CampStyle.paper).padding(.vertical, 9)

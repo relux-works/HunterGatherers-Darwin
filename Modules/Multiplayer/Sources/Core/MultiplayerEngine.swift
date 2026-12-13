@@ -202,7 +202,7 @@ public actor MultiplayerEngine {
 
     /// Leaves the current transport session but keeps the engine alive to join a future session.
     public func leaveSession() async {
-        await transport.disconnect()
+        await transport.leaveSession()
     }
 
     /// Ends the current transport session for all participants, if supported.
@@ -503,8 +503,8 @@ public actor MultiplayerEngine {
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
 
-        connection = .connecting
-        emitSnapshot()
+        // The transport announces a real connection attempt. Starting a passive
+        // invitation observer leaves the engine idle until the user actually joins.
 
         tasks.append(Task { [transport] in
             for await event in transport.events {

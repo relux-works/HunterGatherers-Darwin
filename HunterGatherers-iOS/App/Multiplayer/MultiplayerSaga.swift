@@ -171,17 +171,12 @@ public actor MultiplayerSaga: Relux.Saga {
     private func startListening(failureContext: String) async {
         guard engineTask == nil else { return }
 
-        do {
-            try await engine.startClient()
-        } catch {
-            await reportError("Failed to start \(failureContext): \(error)")
-            return
-        }
-
         let observedEngine = engine
+        let events = await observedEngine.events
         let dispatcher = await self.dispatcher
-        engineTask = Task {
-            for await event in await observedEngine.events {
+        guard engine === observedEngine, engineTask == nil else { return }
+        let observation = Task {
+            for await event in events {
                 guard !Task.isCancelled else { break }
                 switch event {
                 case let .snapshot(snapshot):
@@ -212,6 +207,24 @@ public actor MultiplayerSaga: Relux.Saga {
             }
         }
 
+        engineTask = observation
+        do {
+            try await observedEngine.startClient()
+        } catch {
+            guard engineTask == observation else { return }
+            observation.cancel()
+            await observedEngine.stop()
+            let stopped = await observedEngine.currentSnapshot()
+            guard engineTask == observation else { return }
+            engineTask = nil
+            lastSnapshot = stopped
+            await dispatcher.actions {
+                MultiplayerAction.setSnapshot(stopped)
+                MultiplayerAction.setLastError("Failed to start \(failureContext): \(error)")
+            }
+            return
+        }
+        guard engineTask == observation else { return }
         startNetworkMonitoring(using: dispatcher)
     }
 

@@ -66,12 +66,19 @@ public protocol MultiplayerTransport: Actor {
     /// Disconnects from the underlying transport session and releases resources.
     func disconnect() async
 
+    /// Leaves the active match while keeping an invitation-capable engine available at camp.
+    func leaveSession() async
+
     /// Sends an envelope to a strict subset of peers.
     ///
     /// Implementations should throw `MultiplayerTransportError.targetedSendUnsupported` if unsupported.
     func send(_ envelope: MultiplayerEnvelope, to peers: Set<PeerID>) async throws
     /// Broadcasts an envelope to all connected peers.
     func broadcast(_ envelope: MultiplayerEnvelope) async throws
+}
+
+public extension MultiplayerTransport {
+    func leaveSession() async { await disconnect() }
 }
 
 /// Optional transport capability for terminating the underlying session for all participants.

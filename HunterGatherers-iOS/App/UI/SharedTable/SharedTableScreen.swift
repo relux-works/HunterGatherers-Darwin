@@ -322,6 +322,7 @@ struct SharedTableScreen: View {
                             .accessibilityIdentifier("shared.lobby.code")
                         if let url = invite(room) {
                             ShareLink(item: url) { Label("Share invitation", systemImage: "square.and.arrow.up") }
+                                .accessibilityLabel("Share invitation").accessibilityIdentifier("shared.invite.link")
                                 .buttonStyle(CampButtonStyle())
                         }
                     }
@@ -443,6 +444,7 @@ private struct TableCampfire: View {
                         Text(verbatim: words("Voice", "Голос")).tag(true)
                     }
                     .pickerStyle(.segmented).padding(.horizontal, 12)
+                    .accessibilityIdentifier("shared.campfire.panels")
                     if voicePanel {
                         ScrollView { voiceControls.padding(12) }
                     } else { conversation.padding(.horizontal, 10) }
@@ -468,7 +470,7 @@ private struct TableCampfire: View {
             Label { Text(verbatim: words("Voice", "Голос")).font(.system(.title2, design: .serif)) }
                   icon: { Image(systemName: "headphones").foregroundStyle(CampStyle.gold) }
                 .accessibilityAddTraits(.isHeader)
-            TableVoiceControls(model: model, voice: model.voice, handoff: model.handoff, consent: $voiceConsent)
+            TableVoiceControls(model: model, voice: model.voice, consent: $voiceConsent)
         }
     }
 
@@ -644,25 +646,15 @@ private struct SharedVoiceMute: View {
 private struct TableVoiceControls: View {
     @ObservedObject var model: SharedTablePresentation
     @ObservedObject var voice: AppleTableVoice
-    @ObservedObject var handoff: AppleTableHandoff
     @Binding var consent: Bool
     @Environment(\.scenePhase) private var scenePhase
     @GestureState private var pressed = false
     @State private var hold = AppleVoiceHold()
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if handoff.linked {
-                Label("FaceTime is handling the call", systemImage: "shareplay")
-                Button("Leave FaceTime table invitation") { handoff.leave() }
-            } else if handoff.offered != nil {
-                Button("Use the FaceTime invitation for this table") { model.acceptFaceTime() }
-            } else {
-                Button("Invite through SharePlay") { model.shareWithFaceTime() }
-            }
-            if handoff.linked {
-                Text("Game moves and chat still use the shared table.").font(.footnote)
-            } else if model.table?.voiceAvailable != true {
-                Label("Voice is unavailable on this server.", systemImage: "mic.slash").foregroundStyle(.secondary)
+            if model.table?.voiceAvailable != true {
+                Label("Voice is unavailable on this server.", systemImage: "mic.slash")
+                    .foregroundStyle(.secondary).accessibilityIdentifier("shared.voice.unavailable")
             } else {
                 switch voice.status {
                 case .disconnected, .failed:

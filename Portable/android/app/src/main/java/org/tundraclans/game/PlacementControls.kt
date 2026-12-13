@@ -227,9 +227,11 @@ internal fun placementToolbarFrame(
     root: Rect,
     density: Density,
     tiles: List<Tile>,
+    reserveForRoles: Boolean = false,
+    preferredRoleWidthDp: Float = 0f,
 ): Rect? {
     val map = drag.viewport ?: return null
-    val pinned = drag.roleFocus?.anchor
+    val pinned = drag.roleFocus?.anchor ?: drag.pendingRole
     if (
         pinned != null &&
             pinned.cell == cell &&
@@ -240,19 +242,43 @@ internal fun placementToolbarFrame(
     val tile = cell?.let(map::rect) ?: return null
     val size = with(density) { Size(202.dp.roundToPx().toFloat(), 48.dp.roundToPx().toFloat()) }
     val initialDock = boardCameraCorner(map.bounds, density.density, tile, null)
-    val origin =
+    val gap = with(density) { 5.dp.toPx() }
+    val occupied = tiles.map { map.rect(it.cell) }
+    fun frame(workspace: Size, fits: (Rect) -> Boolean): Rect? =
         placementToolbarOrigin(
-            tile,
-            map.bounds,
-            root,
-            size,
-            with(density) { 5.dp.toPx() },
-            tiles.map { map.rect(it.cell) },
-        ) { strip ->
-            initialDock == null ||
-                boardCameraCorner(map.bounds, density.density, tile, strip) != null
-        } ?: return null
-    return Rect(origin, size)
+                tile,
+                map.bounds,
+                root,
+                size,
+                gap,
+                occupied,
+                workspace,
+            ) { strip ->
+                (initialDock == null ||
+                    boardCameraCorner(map.bounds, density.density, tile, strip) != null) &&
+                    fits(strip)
+            }
+            ?.let { Rect(it, size) }
+    val adjacent = frame(Size.Zero) { true } ?: return null
+    if (!reserveForRoles || drag.manualCamera) return adjacent
+
+    // Three rows and columns accommodate a lake's eight sites at the normal 48dp target size.
+    val base = maxOf(170f, 144f / map.tilt)
+    for (width in listOf(maxOf(base, preferredRoleWidthDp), base).distinct()) {
+        val working = width * density.density + 1f
+        fun leavesRoom(strip: Rect): Boolean {
+            val pose = cameraForPinnedEdge(ConfirmedAnchor(cell, map, strip, gap), working)
+            return pose != null && pose.unit >= working - .01f
+        }
+        if (leavesRoom(adjacent)) return adjacent
+        frame(Size.Zero, ::leavesRoom)?.let {
+            return it
+        }
+        frame(Size(working, working * map.tilt), ::leavesRoom)?.let {
+            return it
+        }
+    }
+    return adjacent
 }
 
 /**

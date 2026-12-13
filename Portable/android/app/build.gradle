@@ -94,8 +94,8 @@ android {
         applicationId 'org.tundraclans.game'
         minSdk 24
         targetSdk 36
-        versionCode 5
-        versionName '0.2.3'
+        versionCode 6
+        versionName '0.2.4'
         testInstrumentationRunner(archiveProbe ? 'org.tundraclans.game.ArchiveTestRunner' : 'androidx.test.runner.AndroidJUnitRunner')
         buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'false'
         // The native rules, LiveKit FFI and WebRTC libraries all ship these ABIs.

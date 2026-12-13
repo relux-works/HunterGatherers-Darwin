@@ -89,6 +89,7 @@ internal fun roleTargets(
     unit: Float,
     tilt: Float,
     density: Float,
+    artwork: Map<Cell, List<MapMark>> = emptyMap(),
 ): RoleTargets {
     val sites = mutableListOf<Marker>()
     val chooser = mutableSetOf<Cell>()
@@ -97,13 +98,15 @@ internal fun roleTargets(
     val columns = floor(width / 48f).toInt()
     val rows = floor(height / 48f).toInt()
     for ((cell, group) in markers.groupBy { it.cell }) {
+        val ink = artwork[cell].orEmpty()
         if (columns * rows < group.size || columns < 1 || rows < 1) {
             chooser += cell
             continue
         }
         fun distance(a: Anchor, b: Anchor) = hypot((a.x - b.x) * width, (a.y - b.y) * height)
         val clear = group.all { a ->
-            a.origin.x * width >= 24f &&
+            roleInkClearance(a.origin, ink, width) >= 0f &&
+                a.origin.x * width >= 24f &&
                 (1 - a.origin.x) * width >= 24f &&
                 a.origin.y * height >= 24f &&
                 (1 - a.origin.y) * height >= 24f &&
@@ -117,13 +120,17 @@ internal fun roleTargets(
             sites += group.map { it.copy(point = it.origin) }
             continue
         }
-        val slots =
-            (0 until rows).flatMap { row ->
-                (0 until columns).map { col ->
-                    Anchor((col + .5f) / columns, (row + .5f) / rows)
-                }
-            }
-        val open = slots.toMutableList()
+        val slots = roleSlots(columns, rows)
+        val (clearSlots, coveredSlots) = slots.partition { roleInkClearance(it, ink, width) >= 0f }
+        val open = clearSlots.toMutableList()
+        // A manually compressed view still offers every real target that can fit.
+        // Use the least obstructed positions only for the choices that have nowhere else to go.
+        if (open.size < group.size) {
+            open +=
+                coveredSlots
+                    .sortedByDescending { roleInkClearance(it, ink, width) }
+                    .take(group.size - open.size)
+        }
         val waiting = group.toMutableList()
         while (waiting.isNotEmpty()) {
             var best = Float.POSITIVE_INFINITY
@@ -145,13 +152,46 @@ internal fun roleTargets(
     return RoleTargets(sites.sortedBy { it.number }, chooser)
 }
 
-internal data class ConfirmedAnchor(val cell: Cell, val viewport: BoardViewport, val controls: Rect)
+internal data class ConfirmedAnchor(
+    val cell: Cell,
+    val viewport: BoardViewport,
+    val controls: Rect,
+    val clearance: Float? = null,
+)
+
+private fun roleSlots(columns: Int, rows: Int): List<Anchor> =
+    (0 until rows).flatMap { y ->
+        (0 until columns).map { x -> Anchor((x + .5f) / columns, (y + .5f) / rows) }
+    }
+
+// Include the temporary selection pulse and one dp of air outside the painted piece.
+private fun roleInkClearance(at: Anchor, ink: List<MapMark>, widthDp: Float): Float {
+    val radius = (18f / widthDp).coerceIn(.065f, .23f) * 1.065f + 1f / widthDp
+    return ink.minOfOrNull { hypot(it.center.x - at.x, it.center.y - at.y) - it.radius - radius }
+        ?: Float.POSITIVE_INFINITY
+}
+
+internal fun northernRoleWorkspace(land: Land, rotation: Int, tilt: Float): Float {
+    val base = max(170f, 144f / tilt)
+    val ink = printedMarks(land, emptyMap()).map { it.copy(center = it.center.rotated(rotation)) }
+    if (ink.isEmpty()) return base
+    // Reserve drawing room for the hand's features before any actual role is offered.
+    // River sites can share a fisher and a hut. The engine alone decides availability.
+    val capacity =
+        land.features.count { it.type != "LAKE" } +
+            land.features.count { it.type.startsWith("RIVER") }
+    for (width in listOf(base, max(base, 192f), 218f).distinct()) {
+        val slots = roleSlots((width / 48).toInt(), (width * tilt / 48).toInt())
+        if (slots.count { roleInkClearance(it, ink, width) >= 0f } >= capacity) return width
+    }
+    return base
+}
 
 internal data class RoleFocus(val anchor: ConfirmedAnchor, val camera: Camera)
 
 /**
- * Keep the edge facing the already-used confirm/pass hotspot fixed. If the screen cannot support
- * genuine enlargement without covering that hotspot, the ordinary Role chooser is kept instead.
+ * Keep the edge facing the clicked control fixed until the opposite edge reaches the board. A strip
+ * with reserved clearance then permits the tile to grow toward it without moving Pass.
  */
 internal fun cameraForPinnedEdge(anchor: ConfirmedAnchor, desired: Float): Camera? {
     val map = anchor.viewport
@@ -164,12 +204,17 @@ internal fun cameraForPinnedEdge(anchor: ConfirmedAnchor, desired: Float): Camer
     val left = bar.right <= old.left + 1
     val right = bar.left >= old.right - 1
     if (!above && !below && !left && !right) return null
+    val space = anchor.clearance
+    val top = if (space != null && above) min(old.top, bar.bottom + space) else old.top
+    val bottom = if (space != null && below) max(old.bottom, bar.top - space) else old.bottom
+    val leftEdge = if (space != null && left) min(old.left, bar.right + space) else old.left
+    val rightEdge = if (space != null && right) max(old.right, bar.left - space) else old.right
     val limit =
         when {
-            above -> (bounds.bottom - old.top) / vertical
-            below -> (old.bottom - bounds.top) / vertical
-            left -> bounds.right - old.left
-            else -> old.right - bounds.left
+            above -> (bounds.bottom - top) / vertical
+            below -> (bottom - bounds.top) / vertical
+            left -> bounds.right - leftEdge
+            else -> rightEdge - bounds.left
         }
     val unit = minOf(desired, limit, bounds.width, bounds.height / vertical)
     if (unit <= 1f) return null
@@ -182,13 +227,13 @@ internal fun cameraForPinnedEdge(anchor: ConfirmedAnchor, desired: Float): Camer
                     bounds.left + half,
                     max(bounds.left + half, bounds.right - half),
                 )
-            left -> old.left + half
-            else -> old.right - half
+            left -> min(old.left, bounds.right - unit) + half
+            else -> max(old.right, bounds.left + unit) - half
         }
     val cy =
         when {
-            above -> old.top + halfY
-            below -> old.bottom - halfY
+            above -> min(old.top, bounds.bottom - unit * vertical) + halfY
+            below -> max(old.bottom, bounds.top + unit * vertical) - halfY
             else ->
                 old.center.y.coerceIn(
                     bounds.top + halfY,

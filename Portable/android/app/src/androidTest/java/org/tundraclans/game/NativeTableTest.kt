@@ -32,6 +32,12 @@ import org.junit.runner.RunWith
 class NativeTableTest {
     @get:Rule val ui = createAndroidComposeRule<GameActivity>()
 
+    private fun resumeSavedTable() {
+        val resume = hasTestTag("resume-local") and isEnabled()
+        ui.waitUntil(30_000) { ui.onAllNodes(resume).fetchSemanticsNodes().size == 1 }
+        ui.onNode(resume).performClick()
+    }
+
     private fun hasWebView(view: View): Boolean =
         view is WebView ||
             view is ViewGroup && (0 until view.childCount).any { hasWebView(view.getChildAt(it)) }
@@ -112,10 +118,7 @@ class NativeTableTest {
             val stored = store.getString("local", null)
             assertNotNull(stored)
             assertEquals(witness.getString("saved", "missing"), stored)
-            ui.waitUntil(30_000) {
-                ui.onAllNodesWithTag("resume-local").fetchSemanticsNodes().isNotEmpty()
-            }
-            ui.onNodeWithTag("resume-local").performClick()
+            resumeSavedTable()
             ui.onNodeWithTag("native-board").assertExists()
             assertEquals(2, JSONObject(stored!!).getJSONArray("moves").length())
             screenshot("native-restored.png", expectMap = true)
@@ -175,7 +178,7 @@ class NativeTableTest {
             "Run offlineTurnAndColdRestore first to prepare an isolated saved table",
             original,
         )
-        ui.onNodeWithTag("resume-local").performClick()
+        resumeSavedTable()
         ui.waitUntil(30_000) {
             ui.onAllNodesWithTag("hand-tile").fetchSemanticsNodes().isNotEmpty()
         }
@@ -293,6 +296,20 @@ class NativeTableTest {
         fun box(tag: String) = ui.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
         val before = map()
         val north = Cell(0, -1)
+        // The very first playable hand must already describe its edges. Waiting for artwork here
+        // would hide a real cold-start race between the clicked Place and the resulting Pass.
+        val game = ui.runOnIdle { model.local!! }
+        val land = model.art.cachedDefinitions(game.deck)?.get(game.hand)
+        assertNotNull("Hand geometry missing on a playable turn", land)
+        val spoken =
+            ui.onNodeWithTag("hand-tile")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.StateDescription]
+        assertTrue(
+            listOf(Words(false), Words(true)).any {
+                spoken.contains(it.edges(land, 0), ignoreCase = true)
+            }
+        )
         board.performTouchInput { click(before.rect(north).center - before.origin) }
         val confirm = box("place").center
         ui.onNodeWithTag("place").assertIsEnabled().performClick()
@@ -312,7 +329,20 @@ class NativeTableTest {
                 )
                 .fetchSemanticsNodes()
         assertEquals(8, sites.size)
+        val tile = ui.runOnIdle { model.local!!.latest }
+        val ink = printedMarks(land!!, emptyMap())
+        assertEquals(2, ink.size)
         for (site in sites) {
+            val shown = map()
+            val at = shown.hit(site.boundsInWindow.center)!!.second
+            for (mark in ink) {
+                val location = mark.center.rotated(tile.rotation)
+                val distance = kotlin.math.hypot(at.x - location.x, at.y - location.y)
+                assertTrue(
+                    "A lake role covers printed ink",
+                    (distance - mark.radius) * shown.camera.unit >= 19f * density,
+                )
+            }
             val rect = site.boundsInRoot
             assertTrue(rect.width >= 47.5f * density && rect.height >= 47.5f * density)
             for (other in sites) if (site.id != other.id) {

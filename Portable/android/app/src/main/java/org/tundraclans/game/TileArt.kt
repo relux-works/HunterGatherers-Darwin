@@ -10,6 +10,7 @@ import android.util.LruCache
 import androidx.core.graphics.PathParser
 import com.caverock.androidsvg.SVG
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,82 +149,88 @@ internal class TileArt(private val assets: AssetManager) {
         object : LruCache<Sprite, Bitmap>(CACHE_BYTES) {
             override fun sizeOf(key: Sprite, value: Bitmap) = value.allocationByteCount
         }
-    private val catalog = mutableMapOf<String, Map<String, Land>>()
-    private val gate = kotlinx.coroutines.sync.Mutex()
+    private val catalog = ConcurrentHashMap<String, Map<String, Land>>()
 
     suspend fun cover() =
         withContext(Dispatchers.IO) {
             assets.open("visuals/valley.webp").use { BitmapFactory.decodeStream(it) }
         }
 
+    fun cachedDefinitions(deck: String): Map<String, Land>? = catalog[deck]
+
+    // The rules worker already has the bundled deck document in hand. Publish the entire
+    // immutable geometry map before it can return a playable game; bitmaps remain asynchronous.
+    fun installDefinitions(deck: String, document: String) {
+        parseDefinitions(deck) { document }
+    }
+
     suspend fun definitions(deck: String): Map<String, Land> =
-        withContext(Dispatchers.Default) {
-            gate.lock()
-            try {
-                catalog.getOrPut(deck) {
-                    val doc =
-                        assets.open(deckFiles.getValue(deck)).bufferedReader().use {
-                            JSONObject(it.readText())
-                        }
-                    doc.list("tiles").associate { t ->
-                        val anchors =
-                            t.optJSONObject("visual_anchors")
-                                ?.list("features")
-                                .orEmpty()
-                                .associateBy { it.getInt("connection_id") }
-                        val features =
-                            t.list("connections").map { f ->
-                                val id = f.getInt("id")
-                                val a = anchors[id]
-                                val marks = f.optJSONObject("assets") ?: JSONObject()
-                                val slots =
-                                    f.getJSONArray("connects").let { arr ->
-                                        (0 until arr.length()).map(arr::getString)
-                                    }
-                                val animals =
-                                    marks
-                                        .optJSONArray("animals")
-                                        ?.let { arr -> (0 until arr.length()).map(arr::getString) }
-                                        .orEmpty()
-                                val anchor =
-                                    if (a != null)
-                                        Anchor(
-                                            a.getDouble("x").toFloat(),
-                                            a.getDouble("y").toFloat(),
-                                        )
-                                    else trailAnchor(slots)
-                                Feature(
-                                    id,
-                                    f.getString("type"),
-                                    slots,
-                                    anchor,
-                                    animals,
-                                    marks.optInt("fish"),
-                                    marks.optInt("mushrooms"),
-                                    marks.optBoolean("menhir"),
-                                )
-                            }
-                        val id = t.getString("id")
-                        val edges = t.getJSONObject("edges")
-                        id to
-                            Land(
-                                id,
-                                listOf("N", "E", "S", "W").map(edges::getString),
-                                features,
-                                t.optBoolean("has_lake") || features.any { it.type == "LAKE" },
-                                t.optString("special", "NONE"),
-                                if (deck == OLD_DECK)
-                                    paintedPositions[id]
-                                        ?.takeIf { map ->
-                                            map.keys == features.map { it.id }.toSet()
-                                        }
-                                        .orEmpty()
-                                else emptyMap(),
-                            )
-                    }
+        catalog[deck]
+            ?: withContext(Dispatchers.Default) {
+                parseDefinitions(deck) {
+                    assets.open(deckFiles.getValue(deck)).bufferedReader().use { it.readText() }
                 }
-            } finally {
-                gate.unlock()
+            }
+
+    private fun parseDefinitions(deck: String, source: () -> String): Map<String, Land> =
+        synchronized(catalog) {
+            catalog.getOrPut(deck) {
+                val doc = JSONObject(source())
+                doc.list("tiles").associate { t ->
+                    val anchors =
+                        t.optJSONObject("visual_anchors")?.list("features").orEmpty().associateBy {
+                            it.getInt("connection_id")
+                        }
+                    val features =
+                        t.list("connections").map { f ->
+                            val id = f.getInt("id")
+                            val a = anchors[id]
+                            val marks = f.optJSONObject("assets") ?: JSONObject()
+                            val slots =
+                                f.getJSONArray("connects").let { arr ->
+                                    (0 until arr.length()).map(arr::getString)
+                                }
+                            val animals =
+                                marks
+                                    .optJSONArray("animals")
+                                    ?.let { arr -> (0 until arr.length()).map(arr::getString) }
+                                    .orEmpty()
+                            val anchor =
+                                if (a != null)
+                                    Anchor(
+                                        a.getDouble("x").toFloat(),
+                                        a.getDouble("y").toFloat(),
+                                    )
+                                else trailAnchor(slots)
+                            Feature(
+                                id,
+                                f.getString("type"),
+                                slots,
+                                anchor,
+                                animals,
+                                marks.optInt("fish"),
+                                marks.optInt("mushrooms"),
+                                marks.optBoolean("menhir"),
+                            )
+                        }
+                    val id = t.getString("id")
+                    val edges = t.getJSONObject("edges")
+                    id to
+                        Land(
+                            id,
+                            listOf("N", "E", "S", "W").map(edges::getString),
+                            features,
+                            t.optBoolean("has_lake") || features.any { it.type == "LAKE" },
+                            t.optString("special", "NONE"),
+                            if (deck == OLD_DECK)
+                                paintedPositions[id]
+                                    ?.takeIf { map ->
+                                        map.keys == features.map { it.id }.toSet()
+                                    }
+                                    .orEmpty()
+                            else emptyMap(),
+                        )
+                }
             }
         }
 

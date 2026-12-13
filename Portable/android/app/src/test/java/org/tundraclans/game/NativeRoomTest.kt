@@ -1,5 +1,9 @@
 package org.tundraclans.game
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -33,6 +37,7 @@ class NativeRoomTest {
 
     private fun withServer(
         http: OkHttpClient = OkHttpClient(),
+        seed: String? = null,
         check: suspend (String, (Disk) -> NativeRoom) -> Unit,
     ) = runBlocking {
         val fixture = Files.createTempDirectory("tundra-native-room").toFile()
@@ -45,11 +50,14 @@ class NativeRoomTest {
                     "-e",
                     """
                     import {createRoomServer} from './scripts/server.mjs';
-                    const dir=process.argv[1]; const s=createRoomServer({dist:dir,dataDir:dir+'/rooms',pollMs:80});
+                    const [dir, seed] = process.argv.slice(1);
+                    const s=createRoomServer({dist:dir, dataDir:dir+'/rooms', pollMs:80,
+                      gameSeed:seed ? () => seed : undefined});
                     s.listen(0,'127.0.0.1',()=>console.log(s.address().port));
                     """
                         .trimIndent(),
                     fixture.absolutePath,
+                    seed.orEmpty(),
                 )
                 .directory(portable)
                 .redirectError(File(fixture, "server.log"))
@@ -160,6 +168,77 @@ class NativeRoomTest {
         assertTrue(host.view.value!!.game!!.board.isNotEmpty())
         host.stop()
     }
+
+    // Both seats receive the same eight lake sites. At each measured portrait board height,
+    // automatic framing leaves room for them without moving the clicked toolbar or the draft.
+    @Test
+    fun threeArmLakeOnACompactSharedTable() =
+        withServer(seed = "android-water-162") { url, room ->
+            val host = room(Disk())
+            val guest = room(Disk())
+            host.open(url, "Cedar", TUNDRA, null)
+            guest.open(url, "Willow", TUNDRA, host.view.value!!.code)
+            host.view.first { it?.players?.size == 2 }
+            host.command("start")
+            val staged = host.view.value!!.game!!
+            val cell = Cell(0, -1)
+            host.command(
+                "move",
+                staged.placements.single { it.cell == cell && it.rotation == 0 }.move(),
+            )
+            val game = guest.view.first { it?.game?.phase == "action" }!!.game!!
+            val density = Density(1.25f)
+            val window = Rect(0f, 0f, 480f, 960f)
+            for ((top, height) in listOf(96f to 501, 66f to 519)) {
+                val map =
+                    BoardViewport(
+                        Offset(13f, top),
+                        IntSize(454, height),
+                        Camera(unit = 133.53f),
+                        1f,
+                    )
+                val drag = DraftDrag().apply { viewport = map }
+                val basic = placementToolbarFrame(cell, drag, window, density, staged.board)!!
+                val normal = ConfirmedAnchor(cell, map, basic, 6.25f)
+                assertTrue(cameraForPinnedEdge(normal, 272.5f)!!.unit < 170f * density.density)
+                val toolbar =
+                    placementToolbarFrame(cell, drag, window, density, staged.board, true)!!
+                val anchor = ConfirmedAnchor(cell, map, toolbar, 6.25f)
+                val sites = markers(game)
+                val focus = focusForRoleSites(anchor, sites, density.density)!!
+                assertEquals(map.camera, drag.viewport!!.camera)
+                assertTrue(focus.camera.unit / density.density in 170f..220f)
+                val focused = map.copy(camera = focus.camera)
+                val tile = focused.rect(cell)
+                assertFalse(tile.overlaps(toolbar))
+                assertEquals(tile.width, tile.intersect(map.bounds).width, .01f)
+                assertEquals(tile.height, tile.intersect(map.bounds).height, .01f)
+                assertNotNull(boardCameraCorner(map.bounds, density.density, tile, toolbar))
+                val visible = roleTargets(sites, focus.camera.unit, map.tilt, density.density)
+                assertEquals(8, visible.sites.size)
+                assertTrue(visible.chooser.isEmpty())
+                drag.roleFocus = focus
+                drag.viewport = focused
+                assertEquals(
+                    toolbar,
+                    placementToolbarFrame(cell, drag, window, density, game.board),
+                )
+                drag.useCamera()
+                drag.viewport = map
+                assertEquals(
+                    basic,
+                    placementToolbarFrame(cell, drag, window, density, staged.board, true),
+                )
+            }
+            val pass = game.actions.single { it.role == "pass" }.move()
+            val refused = runCatching { guest.command("move", pass) }.exceptionOrNull()
+            assertTrue(refused is RoomFailure)
+            assertEquals(1, guest.view.value!!.game!!.record.getJSONArray("moves").length())
+            host.command("move", pass)
+            val next = guest.view.first { it?.game?.current == 1 }!!.game!!
+            assertEquals(2, next.record.getJSONArray("moves").length())
+            assertEquals(host.view.value!!.game!!.board, next.board)
+        }
 
     // Hold a real GET response collected before a POST succeeds. Even when
     // going offline immediately afterwards, its old empty result cannot erase

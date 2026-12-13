@@ -31,12 +31,17 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
     fun tick() {
         if (model.prefs.haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
-    val displayDensity = LocalDensity.current.density
-    val largeText = LocalDensity.current.fontScale >= 1.4f
-    val land by
-        produceState<Map<String, Land>>(emptyMap(), game.deck) {
-            value = model.art.definitions(game.deck)
-        }
+    val density = LocalDensity.current
+    val displayDensity = density.density
+    val largeText = density.fontScale >= 1.4f
+    val land =
+        model.art.cachedDefinitions(game.deck)
+            ?: key(game.deck) {
+                produceState<Map<String, Land>>(emptyMap()) {
+                        value = model.art.definitions(game.deck)
+                    }
+                    .value
+            }
     val skin = skinFor(game, model.prefs)
     val unavailable by model.art.unavailableFirstLight.collectAsState()
     val painted: PaintedAnchors =
@@ -102,9 +107,25 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
     var rootBounds by remember { mutableStateOf(Rect.Zero) }
     val largePane = LocalConfiguration.current.screenWidthDp >= 620
     val anchor = if (game.phase == "action") game.latest.cell else selected?.cell
+    val handLand = game.hand?.let(land::get)
+    val tilt = drag.viewport?.tilt ?: 1f
+    val roleWidth =
+        remember(handLand, rotation, tilt, skin) {
+            if (skin == "tundra" && handLand != null)
+                northernRoleWorkspace(handLand, rotation, tilt)
+            else 0f
+        }
     val toolsFrame =
         if (myTurn && !game.finished)
-            placementToolbarFrame(anchor, drag, rootBounds, LocalDensity.current, game.board)
+            placementToolbarFrame(
+                anchor,
+                drag,
+                rootBounds,
+                density,
+                game.board,
+                reserveForRoles = game.phase == "place" && model.prefs.roleZoom && !largeText,
+                preferredRoleWidthDp = roleWidth,
+            )
         else null
     val trayVisible = toolsFrame == null || largeText
     fun pickCell(cell: Cell) {
@@ -140,7 +161,7 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
             val map = drag.viewport
             drag.pendingRole =
                 if (model.prefs.roleZoom && !drag.manualCamera && toolsFrame != null && map != null)
-                    ConfirmedAnchor(draft.cell, map, toolsFrame)
+                    ConfirmedAnchor(draft.cell, map, toolsFrame, with(density) { 5.dp.toPx() })
                 else null
             model.move(draft.move())
         }
@@ -154,7 +175,7 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
         val option = action ?: return
         if (active && game.phase == "action" && option in game.actions) model.move(option.move())
     }
-    fun pick(cell: Cell, at: Anchor) {
+    fun pick(cell: Cell, at: Anchor, targets: RoleTargets) {
         if (active && game.phase == "place" && cell in coords) {
             pickCell(cell)
             return
@@ -172,7 +193,6 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                     rolePickerAt = cell
                     return
                 }
-                val targets = roleTargets(displayedSites, map.camera.unit, map.tilt, displayDensity)
                 if (cell in targets.chooser) {
                     rolePickerAt = cell
                     return
@@ -493,7 +513,7 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                 action,
                 active,
                 focus,
-                { cell, point -> pick(cell, point) },
+                { cell, point, targets -> pick(cell, point, targets) },
                 rotation,
                 if (canChoose) { delta -> step(delta) } else null,
                 if (canChoose) { delta -> rotate(delta) } else null,

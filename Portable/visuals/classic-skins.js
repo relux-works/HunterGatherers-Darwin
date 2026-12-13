@@ -36,6 +36,15 @@ function terrainSlots(keys) {
   return result;
 }
 
+// The Trail Map prints a clue at the mean of its actual edge slots when no artist anchor exists.
+export function trailMapAnchor(connection, boxes = terrainSlots(connection.connects)) {
+  if (!boxes.length) return { x: 0.5, y: 0.5 };
+  return {
+    x: boxes.reduce((sum,b) => sum+b[0]+b[2]/2,0) / boxes.length / 96,
+    y: boxes.reduce((sum,b) => sum+b[1]+b[3]/2,0) / boxes.length / 96
+  };
+}
+
 function trailMap(tile) {
   if (trailCache.has(tile)) return trailCache.get(tile);
   const surface = document.createElement('canvas');
@@ -59,9 +68,8 @@ function trailMap(tile) {
     const anchor = tile.visual_anchors?.features?.find(a => a.connection_id === connection.id);
     // More than one historical connection may own the same edge. Draw each path from
     // its actual ports and anchor so the older set remains playable at every rotation.
-    const center = anchor ? [96*anchor.x,96*anchor.y] : boxes.length
-      ? [boxes.reduce((sum,b)=>sum+b[0]+b[2]/2,0)/boxes.length,
-         boxes.reduce((sum,b)=>sum+b[1]+b[3]/2,0)/boxes.length] : [48,48];
+    const point = anchor || trailMapAnchor(connection, boxes);
+    const center = [96*point.x, 96*point.y];
     c.strokeStyle = colors[connection.type]; c.lineWidth = 2.2;
     for (const [x,y,w,h] of boxes) {
       c.beginPath(); c.moveTo(x+w/2,y+h/2); c.lineTo(...center); c.stroke();

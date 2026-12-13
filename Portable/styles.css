@@ -1111,9 +1111,17 @@ tundra-diagnostics {
     order: 2;
   }
   .action-tags {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+    flex-flow: row wrap;
   }
+  .action-tags .option {
+    flex: 1 1 auto;
+    max-width: 100%;
+    flex-wrap: wrap;
+    overflow-wrap: normal;
+  }
+  .no-flex-gap .action-tags { margin-left: -3px; margin-right: -3px; }
+  .no-flex-gap .action-tags .option { margin: 3px; }
+
   .turn-label {
     font-size: 22px;
   }

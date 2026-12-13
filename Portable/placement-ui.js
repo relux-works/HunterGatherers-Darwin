@@ -1,4 +1,5 @@
 import { t } from './locale.js';
+import { trailMapAnchor } from './visuals/classic-skins.js';
 import { drawRotated, rotatedAnchor } from './visuals/art.js';
 
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
@@ -71,33 +72,48 @@ export function paintOccupant(c, x, y, role, color) {
   c.restore();
 }
 
-function featureArt(def, connection) {
-  const a = def?.connections?.find((f) => f.id === connection)?.assets;
-  return !!a && (a.animals?.length || a.fish || a.mushrooms || a.menhir);
+// Reserve room for the painted symbols around each authored feature. Multiple animals
+// and resource marks occupy a wider cluster, even though they share one rules anchor.
+function paintedClues(def, rotation, positions) {
+  const clues = [];
+  for (const feature of def?.connections || []) {
+    const assets = feature.assets || {};
+    const count = (assets.animals?.length || 0) +
+      Number(!!assets.fish) + Number(!!assets.mushrooms) + Number(!!assets.menhir);
+    if (!count) continue;
+    const point = positions?.[feature.id]
+      || def.visual_anchors?.features?.find(a => a.connection_id === feature.id)
+      || trailMapAnchor(feature);
+    clues.push({
+      ...rotatedAnchor(point, rotation),
+      id: feature.id,
+      radius: 0.16 + 0.05 * Math.min(3, count - 1)
+    });
+  }
+  return clues;
 }
 export function occupantSpot(def, occupant, rotation, positions) {
   const actual = rotatedAnchor(positions?.[occupant.connection] || occupant.anchor, rotation);
-  if (!featureArt(def, occupant.connection)) return { actual, marker: actual };
-  const features = positions ? Object.entries(positions).map(([id, p]) => ({...p, connection_id: Number(id)})) : def.visual_anchors?.features || [];
-  const protectedSpots = features
-    .filter((f) => featureArt(def, f.connection_id))
-    .map((f) => rotatedAnchor(f, rotation));
-  let marker = actual,
-    best = Infinity;
-  for (let i = 0; i < 16; i++) {
-    const angle = (Math.PI * i) / 8;
-    const candidate = {
-      x: clamp(actual.x + 0.31 * Math.cos(angle), 0.17, 0.83),
-      y: clamp(actual.y + 0.31 * Math.sin(angle), 0.17, 0.83)
-    };
-    const overlap = protectedSpots.reduce(
-      (n, a) => n + Math.max(0, 0.27 - Math.hypot(candidate.x - a.x, candidate.y - a.y)),
-      0
-    );
-    const cost = 20 * overlap + Math.hypot(candidate.x - actual.x, candidate.y - actual.y);
-    if (cost < best) {
-      best = cost;
-      marker = candidate;
+  const protectedSpots = paintedClues(def, rotation, positions);
+  const coverAt = (p) => protectedSpots.reduce(
+    (total, clue) => total + Math.max(0, 0.165 + clue.radius - Math.hypot(p.x - clue.x, p.y - clue.y)), 0
+  );
+  let marker = actual, leastCover = coverAt(actual), distance = 0;
+  if (!leastCover) return { actual, marker };
+  for (const shift of [0.26, 0.36, 0.48]) {
+    for (let i = 0; i < 16; i++) {
+      const angle = (Math.PI * i) / 8;
+      const candidate = {
+        x: clamp(actual.x + shift * Math.cos(angle), 0.17, 0.83),
+        y: clamp(actual.y + shift * Math.sin(angle), 0.17, 0.83)
+      };
+      const cover = coverAt(candidate);
+      const travel = Math.hypot(candidate.x - actual.x, candidate.y - actual.y);
+      if (cover < leastCover || (cover === leastCover && travel < distance)) {
+        leastCover = cover;
+        distance = travel;
+        marker = candidate;
+      }
     }
   }
   return { actual, marker };
@@ -295,7 +311,7 @@ export class PlacementUI {
       }
       const role = e.target.closest('[data-map-role]');
       if (role) {
-        this.filterRole(role.dataset.mapRole);
+        this.filterRole(role.dataset.mapRole, e.detail === 0);
         return;
       }
       const option = e.target.closest('[data-role-choice]');
@@ -364,14 +380,21 @@ export class PlacementUI {
         site.choices.push(choice);
       }
       this.groups = [...sites.values()];
-      for (const site of this.groups) {
+      for (const [index, site] of this.groups.entries()) {
         const b = el('button', 'role-token');
         b.type = 'button';
         b.dataset.spot = site.id;
         const roles = [...new Set(site.choices.map((o) => o.role))],
           label = roles.map(roleName).join(' / ');
+        // Stable ordinals belong to physical sites, including when a role filter is active.
+        const repeated = this.groups.some(
+          (other) => other !== site && other.choices.some((choice) => roles.includes(choice.role))
+        );
+        site.spokenSite = repeated
+          ? t('tile.spokenSite').replace('{index}', index + 1).replace('{total}', this.groups.length)
+          : '';
         b.title = label;
-        b.setAttribute('aria-label', label);
+        b.setAttribute('aria-label', site.spokenSite ? label + ', ' + site.spokenSite : label);
         const selected = site.choices.find((o) => o.id === m.action);
         b.setAttribute('aria-pressed', String(Boolean(selected)));
         if (roles.length > 1) {
@@ -477,7 +500,7 @@ export class PlacementUI {
       this.callbacks.selectRole(site.choices[0].id, false);
     } else this.showMenu(this.openSite === id ? null : id, true);
   }
-  filterRole(role) {
+  filterRole(role, focus = false) {
     const m = this.board.model;
     if (!m?.canAct || m.game.phase !== 'action') return;
     const matches = m.actions.filter((a) => a.role === role);
@@ -490,6 +513,10 @@ export class PlacementUI {
       this.filter = role;
       this.key = null;
       this.callbacks.clearRole();
+      if (focus) {
+        const site = this.groups.find((s) => !s.button.hidden && s.choices.some((a) => a.role === role));
+        (site?.button || this.board.canvas).focus({ preventScroll: true });
+      }
     }
     this.board.invalidate();
   }
@@ -530,10 +557,8 @@ export class PlacementUI {
     }
     const m = this.board.model;
     if (!m?.canAct || m.game.phase !== 'action') return;
-    const options =
-      id === 'all'
-        ? m.actions.filter((a) => a.role !== 'pass')
-        : this.groups.find((s) => s.id === id)?.choices;
+    const site = this.groups.find((s) => s.id === id);
+    const options = id === 'all' ? m.actions.filter((a) => a.role !== 'pass') : site?.choices;
     if (!options?.length) {
       this.closeMenu();
       return;
@@ -547,7 +572,9 @@ export class PlacementUI {
       if (id === 'all') b.dataset.mapRole = choice.role;
       else b.dataset.roleChoice = choice.id;
       b.innerHTML = roleIcon(choice.role);
-      b.append(document.createTextNode(roleName(choice.role)));
+      const name = roleName(choice.role);
+      b.append(document.createTextNode(name));
+      if (site?.spokenSite) b.setAttribute('aria-label', name + ', ' + site.spokenSite);
       b.setAttribute('aria-pressed', String(m.action === choice.id));
       for (const [event, focus] of [
         ['pointerenter', true],
@@ -646,12 +673,28 @@ export class PlacementUI {
         this.strip.style.top = box.y + 'px';
       }
     }
+    const clues = [];
+    const occupied = [];
+    if (groups.length) {
+      for (const tile of b.model.game.board) {
+        const rect = this.rect(tile);
+        if (rect.x + rect.w < -46 || rect.y + rect.h < -46 || rect.x > w + 46 || rect.y > h + 46) continue;
+        occupied.push({ tile, rect });
+        const localClues = paintedClues(
+          b.definitions.get(tile.id), tile.rotation, b.model.displayAnchors?.[tile.id]
+        );
+        for (const clue of localClues) {
+          clues.push({
+            x: rect.x + rect.w * clue.x, y: rect.y + rect.h * clue.y, radius: rect.w * clue.radius
+          });
+        }
+      }
+    }
     for (const site of groups) {
       const [x, y] = b.screen(site.x + site.anchor.x, site.y + site.anchor.y);
       const size = clamp(b.size * 0.4, 44, 46),
         radius = size / 2,
         step = size + 3;
-      const artwork = featureArt(b.definitions.get(site.tile.id), site.choices[0].connection);
       const candidates = [[x, y]];
       for (const ring of [0.58, 1.08, 1.6, 2.1])
         for (let i = 0; i < 12; i++) {
@@ -659,6 +702,7 @@ export class PlacementUI {
           candidates.push([x + step * ring * Math.cos(angle), y + step * ring * Math.sin(angle)]);
         }
       let best,
+        leastCover = Infinity,
         score = Infinity;
       for (const [px, py] of candidates) {
         if (px - radius < 2 || px + radius > w - 2 || py - radius < 2 || py + radius > h - 2)
@@ -671,14 +715,16 @@ export class PlacementUI {
         )
           continue;
         const d = Math.hypot(px - x, py - y);
-        const overlap = b.model.game.board.reduce(
-          (n, t) => n + (t === site.tile ? 0 : area(hit, this.rect(t))),
-          0
+        const cover = clues.reduce(
+          (n, c) => n + Math.max(0, radius + c.radius + 2 - Math.hypot(px - c.x, py - c.y)), 0
+        );
+        const overlap = occupied.reduce(
+          (n, t) => n + (t.tile === site.tile ? 0 : area(hit, t.rect)), 0
         );
         const offTile = size * size - area(hit, this.rect(site));
-        const cost =
-          offTile * 0.72 + overlap / size + (artwork ? Math.max(0, radius + 4 - d) * 20 : 0) + d;
-        if (cost < score) {
+        const cost = offTile * 0.72 + overlap / size + d;
+        if (cover < leastCover || (cover === leastCover && cost < score)) {
+          leastCover = cover;
           score = cost;
           best = { x: px, y: py, anchorX: x, anchorY: y };
         }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify decoded Apple table audio on a disposable simulator or run the two Linux controls."""
+"""Qualify the loopback browser audio source or its decoded output on a disposable iPhone."""
 import argparse
 import hashlib
 import json
@@ -237,12 +237,15 @@ def native_diagnostic(bundle):
 def qualify(mode, binary, browser, directory, simulator):
     command = [sys.executable, "-B", str(ROOT / "Portable/scripts/livekit.py"),
                "--binary", str(binary), "test", "--", "node",
-               str(ROOT / ".scripts/apple/voice-fixture.mjs"), mode, str(browser),
+               str(ROOT / ".scripts/apple/voice-fixture.mjs"), mode, str(browser or ""),
                str(directory), simulator]
-    child = subprocess.Popen(command, cwd=ROOT, env=clean_environment(), start_new_session=True,
+    environment = clean_environment()
+    if "PLAYWRIGHT_BROWSERS_PATH" in os.environ:
+        environment["PLAYWRIGHT_BROWSERS_PATH"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
+    child = subprocess.Popen(command, cwd=ROOT, env=environment, start_new_session=True,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
-        stdout, _ = child.communicate(timeout=380 if mode == "simulator" else 85)
+        stdout, _ = child.communicate(timeout=460 if mode == "simulator" else 240)
     finally:
         stop_command(child)
     # Never export arbitrary child, browser, Xcode or SFU output.
@@ -252,9 +255,9 @@ def qualify(mode, binary, browser, directory, simulator):
     if child.returncode or rows != [expected]:
         stages = {"source-start", "listener-join", "silent-window", "decoded-window",
                   "listener-leave", "listener-published", "unexpected-seat", "unexpected-media-seat",
-                  "native-test", "native-exit", "media-evidence", "browser-exit", "child-launch",
+                  "native-test", "native-exit", "media-evidence", "browser-exit", "browser-cleanup", "child-launch",
                   "peer", "setup", "cancelled"}
-        role_stage = re.compile(r"(listener|source)-(table|grant|membership|subscribe|receipt|silent-control|decoded-signal|transport|sdk|browser-pipe|navigation|page-module|activation|audio-context|sdk-load|config|admission|signaling|publication|ice|webhook)")
+        role_stage = re.compile(r"(listener|source)-(table|grant|membership|subscribe|receipt|silent-control|decoded-signal|transport|sdk|browser-launch|browser-context|navigation|page-module|activation|audio-context|sdk-load|config|admission|signaling|publication|ice|webhook)")
         at = next((r.get("at") for r in rows if r.get("at") in stages or role_stage.fullmatch(str(r.get("at")))), "fixture")
         if mode == "simulator" and at == "native-test":
             category = native_diagnostic(directory / "private.xcresult")
@@ -268,28 +271,35 @@ def main():
     if sys.argv[1:2] == ["build-for-testing"]:
         raise SystemExit(build_for_testing(sys.argv[2:]))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("simulator", "linux"))
+    parser.add_argument("mode", choices=("simulator", "browser", "linux"))
     parser.add_argument("--scratch", type=Path, required=True, help="existing private disposable directory")
     parser.add_argument("--simulator", default="", help="UUID of the iPhone created by check-mac.sh")
-    parser.add_argument("--browser", type=Path)
+    parser.add_argument("--browser", type=Path, help="optional existing local Linux qualification launcher")
     parser.add_argument("--binary", type=Path, help="existing local SFU for Linux controls")
     args = parser.parse_args()
     if not args.scratch.is_absolute() or not args.scratch.is_dir():
         parser.error("--scratch must be an existing absolute directory")
+    cache = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""))
+    if (not args.browser or "PLAYWRIGHT_BROWSERS_PATH" in os.environ) and not (cache.is_absolute() and cache.is_dir()):
+        parser.error("Set PLAYWRIGHT_BROWSERS_PATH to the installed private browser cache.")
     with tempfile.TemporaryDirectory(prefix="voice.", dir=args.scratch) as temporary:
         folder = Path(temporary)
-        if args.mode == "simulator":
+        if args.mode == "simulator" or (args.mode == "browser" and platform.system() == "Darwin"):
             if platform.system() != "Darwin" or platform.machine() != "arm64" or args.binary or args.browser:
-                parser.error("Use an arm64 macOS runner and its stock Chrome browser")
-            ready_simulator(args.scratch, args.simulator, report=lambda message: print(message, flush=True))
-            print("Apple voice: disposable simulator confirmed Booted.", flush=True)
-            browser = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").resolve(strict=True)
+                parser.error("Use an arm64 macOS runner with the pinned Playwright shell.")
+            if args.mode == "simulator":
+                ready_simulator(args.scratch, args.simulator, report=lambda message: print(message, flush=True))
+                print("Apple voice: disposable simulator confirmed Booted.", flush=True)
+            elif args.simulator:
+                parser.error("Browser qualification does not use a simulator.")
+            browser = None
             binary = darwin_server(folder)
-            modes = ("simulator",)
+            modes = ("simulator",) if args.mode == "simulator" else ("positive", "silent")
         else:
-            if platform.system() != "Linux" or not args.binary or not args.browser or args.simulator:
-                parser.error("Linux controls need --binary and --browser")
-            binary, browser = (p.resolve(strict=True) for p in (args.binary,args.browser))
+            if platform.system() != "Linux" or not args.binary or args.simulator:
+                parser.error("Linux browser controls need --binary.")
+            binary = args.binary.resolve(strict=True)
+            browser = args.browser.resolve(strict=True) if args.browser else None
             modes = ("positive", "silent")
         for mode in modes:
             with tempfile.TemporaryDirectory(prefix=mode+".",dir=folder) as working:

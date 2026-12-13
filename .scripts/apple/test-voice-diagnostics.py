@@ -99,7 +99,8 @@ class VoiceDiagnosticsTests(unittest.TestCase):
             root = Path(directory)
             scripts = root / "Portable/scripts"
             scripts.mkdir(parents=True)
-            for label, expected in (("source-sdk-load", "source-sdk-load"), ("source-webhook", "source-webhook"),
+            for label, expected in (("source-browser-launch", "source-browser-launch"), ("browser-cleanup", "browser-cleanup"),
+                                    ("source-sdk-load", "source-sdk-load"), ("source-webhook", "source-webhook"),
                                     ("source-ice PRIVATE", "fixture"), ("source-unknown", "fixture")):
                 row = json.dumps({"mode": "positive", "verdict": "fail", "at": label, "extra": "PRIVATE"})
                 (scripts / "livekit.py").write_text("print(" + repr("VOICE-QA " + row) + ")\nraise SystemExit(1)\n")

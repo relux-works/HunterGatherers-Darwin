@@ -1,3 +1,21 @@
+function stopCapture(track) {
+  if (!track) return true;
+  const device = track.mediaStreamTrack;
+  try {
+    track.stop();
+  } catch {
+    /* The browser still owns the original capture handle. */
+  }
+  if (device.readyState !== 'ended') {
+    try {
+      device.stop();
+    } catch {
+      /* An unresolved capture requires disconnecting voice. */
+    }
+  }
+  return device.readyState === 'ended';
+}
+
 export class TableVoice {
   constructor(changed, audioHost) {
     this.changed = changed;
@@ -7,7 +25,8 @@ export class TableVoice {
     this.generation = 0;
     this.state = 'left';
     this.error = null;
-    this.micBusy = false;
+    this.startingCapture = null;
+    this.retiringTrack = null;
     this.deaf = false;
     this.volume = 0.8;
     this.speakers = new Set();
@@ -26,7 +45,17 @@ export class TableVoice {
   }
 
   get microphone() {
-    return Boolean(this.localTrack && this.localTrack.mediaStreamTrack.readyState === 'live');
+    const track = this.localTrack;
+    if (!track || this.state !== 'connected' || track.mediaStreamTrack.readyState !== 'live')
+      return false;
+    const publication = this.room.localParticipant.getTrackPublication(this.micSource);
+    return publication?.track === track && !publication.isMuted;
+  }
+  get micBusy() {
+    return this.startingCapture !== null || this.retiringTrack !== null;
+  }
+  get micStarting() {
+    return this.startingCapture !== null && this.startingCapture === this.captureGeneration;
   }
   get playbackBlocked() {
     return this.room?.canPlaybackAudio === false;
@@ -37,9 +66,10 @@ export class TableVoice {
       id: p.identity,
       name: p.name || p.identity,
       local: p === this.room.localParticipant,
-      mic: p.isMicrophoneEnabled,
+      mic: p === this.room.localParticipant ? this.microphone : p.isMicrophoneEnabled,
       level: p.audioLevel,
-      speaking: this.speakers.has(p.identity)
+      speaking:
+        this.speakers.has(p.identity) && (p !== this.room.localParticipant || this.microphone)
     }));
   }
 
@@ -143,13 +173,20 @@ export class TableVoice {
       });
       for (const event of [
         RoomEvent.ParticipantConnected,
-        RoomEvent.TrackMuted,
         RoomEvent.TrackUnmuted,
         RoomEvent.LocalTrackPublished,
-        RoomEvent.LocalTrackUnpublished,
         RoomEvent.AudioPlaybackStatusChanged
       ])
         room.on(event, refresh);
+      for (const [event, removed] of [
+        [RoomEvent.TrackMuted, false],
+        [RoomEvent.LocalTrackUnpublished, true]
+      ]) {
+        room.on(event, (publication, peer) => {
+          if (active()) this.publicationChanged(publication, peer, removed);
+          refresh();
+        });
+      }
       room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
         if (active()) {
           this.speakers = new Set(speakers.map((p) => p.identity));
@@ -199,6 +236,23 @@ export class TableVoice {
     }
   }
 
+  publicationChanged(publication, peer, removed) {
+    const track = this.localTrack;
+    if (
+      !track ||
+      peer !== this.room?.localParticipant ||
+      publication.source !== this.micSource ||
+      publication.track !== track
+    )
+      return;
+    const current = peer.getTrackPublication(this.micSource);
+    if (removed ? current : current !== publication || !publication.isMuted) return;
+    this.holding = false;
+    this.holdGeneration++;
+    this.error = 'voice.micStopped';
+    this.mute(removed);
+  }
+
   async toggleMic(hold = false) {
     const room = this.room;
     if (!room || this.state !== 'connected' || this.micBusy || this.deaf) return;
@@ -207,7 +261,7 @@ export class TableVoice {
       return;
     }
     const holdGeneration = this.holdGeneration,
-      captureGeneration = this.captureGeneration;
+      captureGeneration = ++this.captureGeneration;
     const canceled = () =>
       room !== this.room ||
       this.state !== 'connected' ||
@@ -215,7 +269,7 @@ export class TableVoice {
       document.hidden ||
       captureGeneration !== this.captureGeneration ||
       (hold && (!this.holding || this.holdGeneration !== holdGeneration));
-    this.micBusy = true;
+    this.startingCapture = captureGeneration;
     this.error = null;
     this.changed();
     let track;
@@ -228,20 +282,33 @@ export class TableVoice {
         autoGainControl: true
       });
       if (canceled()) {
-        track.stop();
+        if (!stopCapture(track) && room === this.room) this.leave();
         return;
       }
       this.localTrack = track;
       this.changed();
       await room.localParticipant.publishTrack(track, { source: this.micSource });
       if (canceled()) {
-        track.stop();
+        if (!stopCapture(track) && room === this.room) this.leave();
         if (this.localTrack === track) this.localTrack = null;
         await room.localParticipant.unpublishTrack(track, true);
+      } else if (!this.microphone) {
+        this.error = 'voice.micStopped';
+        await this.mute();
       }
     } catch (error) {
-      track?.stop();
-      if (this.localTrack === track) this.localTrack = null;
+      if (!stopCapture(track) && room === this.room) this.leave();
+      if (track && this.localTrack === track) {
+        const attached = room.localParticipant.getTrackPublication(this.micSource)?.track === track;
+        this.localTrack = null;
+        if (attached) {
+          try {
+            await room.localParticipant.unpublishTrack(track, true);
+          } catch {
+            if (room === this.room) this.leave();
+          }
+        }
+      }
       if (room === this.room && !canceled())
         this.error = ['NotAllowedError', 'PermissionDeniedError', 'SecurityError'].includes(
           error?.name
@@ -249,8 +316,8 @@ export class TableVoice {
           ? 'voice.denied'
           : 'voice.micError';
     } finally {
-      if (room === this.room) {
-        this.micBusy = false;
+      if (this.startingCapture === captureGeneration) {
+        this.startingCapture = null;
         this.changed();
       }
     }
@@ -260,10 +327,10 @@ export class TableVoice {
     if (this.holding || this.microphone || this.micBusy || this.deaf || this.state !== 'connected')
       return;
     this.holding = true;
-    this.holdGeneration++;
+    const hold = ++this.holdGeneration;
     this.changed();
     await this.toggleMic(true);
-    if (!this.microphone) {
+    if (hold === this.holdGeneration && !this.microphone) {
       this.holding = false;
       this.changed();
     }
@@ -289,18 +356,25 @@ export class TableVoice {
     this.changed();
   }
 
-  async mute() {
-    this.captureGeneration++;
+  async mute(alreadyUnpublished = false) {
+    const generation = ++this.captureGeneration;
     const room = this.room,
       track = this.localTrack;
     this.localTrack = null;
-    track?.stop();
+    if (track) this.retiringTrack = track;
     try {
-      if (room && track) await room.localParticipant.unpublishTrack(track, true);
+      if (!stopCapture(track)) throw Error('Capture remains active');
+      if (room && track && !alreadyUnpublished)
+        await room.localParticipant.unpublishTrack(track, true);
     } catch {
-      if (room === this.room) this.leave();
+      if (room === this.room && generation === this.captureGeneration) {
+        this.leave();
+        this.error = 'voice.disconnected';
+      }
+    } finally {
+      if (this.retiringTrack === track) this.retiringTrack = null;
+      this.changed();
     }
-    this.changed();
   }
 
   async toggleDeaf() {
@@ -350,11 +424,12 @@ export class TableVoice {
     this.holdGeneration++;
     this.grantRequest?.abort();
     const previous = this.room;
-    this.localTrack?.stop();
+    stopCapture(this.localTrack);
     this.localTrack = null;
     this.room = null;
     this.state = 'left';
-    this.micBusy = false;
+    this.startingCapture = null;
+    this.retiringTrack = null;
     this.deaf = false;
     this.speakers.clear();
     this.error = null;

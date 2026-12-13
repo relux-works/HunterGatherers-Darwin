@@ -80,6 +80,11 @@ export const tableMessages = {
     'Microphone access was denied. You can still listen and chat.',
     'Доступ к микрофону запрещён. Вы можете слушать и писать.'
   ],
+  'voice.micStarting': ['Starting microphone…', 'Включаем микрофон…'],
+  'voice.micStopped': [
+    'Microphone stopped. You can still listen.',
+    'Микрофон выключен. Вы по-прежнему слышите других игроков.'
+  ],
   'voice.micError': [
     'Microphone unavailable. Check your device or browser permission.',
     'Микрофон недоступен. Проверьте устройство и разрешения браузера.'

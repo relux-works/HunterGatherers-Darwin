@@ -9,10 +9,15 @@ import io.livekit.android.LiveKitOverrides
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.room.Room
+import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.participant.ParticipantTrackPermission
 import io.livekit.android.room.participant.RemoteParticipant
+import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalTrackPublication
 import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.RemoteTrackPublication
+import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.TrackPublication
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -109,7 +114,7 @@ internal class LiveAudioSession(
     private var room: Room? = null
     private var operation: Job? = null
     private var publication: Job? = null
-    private var wantsMic = false
+    private val mic = MicrophoneIntent<LocalTrackPublication>()
     private var observer: Job? = null
     private var watchdog: Job? = null
     private var teardown: Job? = null
@@ -154,8 +159,49 @@ internal class LiveAudioSession(
                 observer =
                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         current.events.collect { event ->
-                            if (room !== current) return@collect
+                            if (room !== current || event.room !== current) return@collect
                             diagnostic("event-" + event.javaClass.simpleName)
+                            when (event) {
+                                is RoomEvent.TrackPublished ->
+                                    if (
+                                        observeLocalMic(
+                                            current,
+                                            event.participant,
+                                            event.publication,
+                                        )
+                                    )
+                                        return@collect
+                                is RoomEvent.TrackUnmuted ->
+                                    if (
+                                        observeLocalMic(
+                                            current,
+                                            event.participant,
+                                            event.publication,
+                                        )
+                                    )
+                                        return@collect
+                                is RoomEvent.TrackMuted ->
+                                    if (
+                                        endedLocalMic(
+                                            current,
+                                            event.participant,
+                                            event.publication,
+                                            false,
+                                        )
+                                    )
+                                        return@collect
+                                is RoomEvent.TrackUnpublished ->
+                                    if (
+                                        endedLocalMic(
+                                            current,
+                                            event.participant,
+                                            event.publication,
+                                            true,
+                                        )
+                                    )
+                                        return@collect
+                                else -> Unit
+                            }
                             when (event) {
                                 is RoomEvent.Connected,
                                 is RoomEvent.Reconnected -> connected.complete(Unit)
@@ -364,7 +410,7 @@ internal class LiveAudioSession(
 
     fun refreshPermissions() {
         val current = room ?: return
-        if (!wantsMic && mutable.value != AudioState.SPEAKING) return
+        if (!mic.request.enabled && mutable.value != AudioState.SPEAKING) return
         try {
             preparePublish(current)
         } catch (e: Exception) {
@@ -383,6 +429,56 @@ internal class LiveAudioSession(
         diagnostic("publisher-scope")
     }
 
+    private fun Room.localMic() = localParticipant.getTrackPublication(Track.Source.MICROPHONE)
+
+    private fun LocalTrackPublication?.isLiveMic(): Boolean =
+        this != null && !muted && (track as? LocalAudioTrack)?.enabled == true
+
+    private fun LocalTrackPublication?.isOff(): Boolean = this == null || muted
+
+    private fun observeLocalMic(
+        current: Room,
+        who: Participant,
+        publication: TrackPublication,
+    ): Boolean {
+        if (!ownsMicrophoneEvent(room, current, current.localParticipant, who, publication.source))
+            return who === current.localParticipant
+        if (publication !is LocalTrackPublication) return true
+        if (publication.isLiveMic() && current.localMic() === publication) {
+            if (mic.request.enabled) mic.live(publication, publication)
+            else if (
+                mutable.value == AudioState.LISTENING || mutable.value == AudioState.SPEAKING
+            ) {
+                // Never accept a late or unsolicited unmute as consent.
+                microphone(false)
+            }
+        }
+        return true
+    }
+
+    private fun endedLocalMic(
+        current: Room,
+        who: Participant,
+        publication: TrackPublication,
+        removed: Boolean,
+    ): Boolean {
+        if (!ownsMicrophoneEvent(room, current, current.localParticipant, who, publication.source))
+            return who === current.localParticipant
+        if (
+            publication is LocalTrackPublication &&
+                mic.ended(publication, current.localMic(), removed, publication.muted)
+        ) {
+            if (
+                current.state == Room.State.CONNECTED &&
+                    mutable.value in listOf(AudioState.LISTENING, AudioState.SPEAKING)
+            ) {
+                mutable.value = AudioState.LISTENING
+                lastProblem.value = "mic-stopped"
+            }
+        }
+        return true
+    }
+
     fun microphone(enabled: Boolean) {
         val current = room ?: return
         if (mutable.value !in listOf(AudioState.LISTENING, AudioState.SPEAKING)) return
@@ -397,53 +493,66 @@ internal class LiveAudioSession(
             lastProblem.value = "input"
             return
         }
-        wantsMic = enabled
+        mic.change(enabled)
         lastProblem.value = null
         if (publication?.isActive == true) return
         publication = scope.launch {
-            try {
-                do {
-                    val target = wantsMic
-                    if (target) preparePublish(current)
-                    val accepted = current.localParticipant.setMicrophoneEnabled(target)
+            while (room === current) {
+                val command = mic.request
+                try {
+                    if (command.enabled) preparePublish(current)
+                    val accepted =
+                        if (!command.enabled && current.localMic().isOff()) true
+                        else current.localParticipant.setMicrophoneEnabled(command.enabled)
                     if (room !== current) return@launch
-                    if (!accepted) {
-                        recoverListener(current, "publish", IllegalStateException("voice"))
+                    if (command != mic.request) continue
+                    val local = current.localMic()
+                    if (
+                        accepted &&
+                            mic.confirms(
+                                command,
+                                local,
+                                if (command.enabled) local.isLiveMic() else !local.isOff(),
+                            )
+                    ) {
+                        mutable.value =
+                            if (command.enabled) AudioState.SPEAKING else AudioState.LISTENING
                         return@launch
                     }
-                    mutable.value = if (target) AudioState.SPEAKING else AudioState.LISTENING
-                    // A release which happens while publishing must still mute.
-                    if (target == wantsMic) return@launch
-                } while (room === current)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                recoverListener(current, if (e is SecurityException) "permission" else "publish", e)
+                    val reason = if (accepted && command.enabled) "mic-stopped" else "publish"
+                    recoverListener(current, reason, IllegalStateException("voice"))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (room !== current) return@launch
+                    if (command != mic.request) continue
+                    recoverListener(
+                        current,
+                        if (e is SecurityException) "permission" else "publish",
+                        e,
+                    )
+                }
+                // A new explicit enable may have arrived while recovering listener mode.
+                if (!mic.request.enabled) return@launch
             }
         }
     }
 
     private suspend fun recoverListener(current: Room, reason: String, error: Exception) {
-        diagnostic("microphone-" + reason, error)
-        wantsMic = false
-        val muted =
-            try {
-                withTimeoutOrNull(3500) { current.localParticipant.setMicrophoneEnabled(false) } ==
-                    true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                false
-            }
         if (room !== current) return
-        val publication =
-            current.localParticipant.getTrackPublication(
-                io.livekit.android.room.track.Track.Source.MICROPHONE
-            )
-        if (
-            current.state == Room.State.CONNECTED &&
-                (muted || publication == null || publication.muted)
-        ) {
+        diagnostic("microphone-" + reason, error)
+        val recovery = mic.change(false)
+        try {
+            if (!current.localMic().isOff())
+                withTimeoutOrNull(3500) { current.localParticipant.setMicrophoneEnabled(false) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            /* Verify the resulting SDK publication below. */
+        }
+        if (room !== current) return
+        if (current.state == Room.State.CONNECTED && current.localMic().isOff()) {
+            if (recovery != mic.request) return
             mutable.value = AudioState.LISTENING
             lastProblem.value = reason
             report(error)
@@ -456,7 +565,7 @@ internal class LiveAudioSession(
         val connecting = operation
         val publishing = publication
         room = null
-        wantsMic = false
+        mic.change(false)
         publication?.cancel()
         publication = null
         mutablePeers.value = emptyList()

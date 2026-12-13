@@ -394,9 +394,22 @@ export class TableTalk {
       joined = this.voice.state !== 'left';
     this.bar.hidden = !joined || this.dialog.open;
     document.body.classList.toggle('table-voice-active', !this.bar.hidden);
-    label(this.bar.firstElementChild, t(mic ? 'voice.live' : 'voice.quiet'));
+    label(
+      this.bar.firstElementChild,
+      t(
+        mic
+          ? 'voice.live'
+          : this.voice.error === 'voice.micStopped'
+            ? 'voice.micStopped'
+            : 'voice.quiet'
+      )
+    );
     this.bar.dataset.mic = String(mic);
-    label(this.bar.lastElementChild, t(mic ? 'voice.mute' : 'voice.unmute'));
+    label(
+      this.bar.lastElementChild,
+      t(mic ? 'voice.mute' : this.voice.micStarting ? 'voice.micStarting' : 'voice.unmute')
+    );
+    this.bar.lastElementChild.setAttribute('aria-pressed', String(mic));
     this.bar.lastElementChild.disabled =
       this.voice.micBusy || this.voice.deaf || this.voice.state !== 'connected';
     if (!this.dialog.open) return;
@@ -501,7 +514,8 @@ export class TableTalk {
     }
     const updates = [];
     for (const event of this.channel.events) {
-      if (event.seq <= previous.head || event.seq > head || this.hidden.has(event.memberId)) continue;
+      if (event.seq <= previous.head || event.seq > head || this.hidden.has(event.memberId))
+        continue;
       const parts = [event.name];
       if (event.type === 'pin') parts.push(this.formatCoordinate(event));
       if (event.type === 'reaction') parts.push(t('table.' + event.reaction));

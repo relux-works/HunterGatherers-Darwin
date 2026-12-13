@@ -6,7 +6,9 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
+import { TableVoice } from '../net/table-voice.js';
 import { createRoomServer } from './server.mjs';
+import { RoomServiceClient, TrackSource } from './vendor/livekit-server.mjs';
 
 // Exercise the shipping UI with a real SFU and two independent browser seats. No test-only
 // media or chat methods are added to the application, and seat/media grants are never logged.
@@ -49,6 +51,7 @@ test(
       });
       await context.addInitScript(() => {
         window.testPeers = [];
+        window.testCaptures = 0;
         const acquire = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
         navigator.mediaDevices.getUserMedia = async (constraints) => {
           if (window.testDenyMic && constraints.audio)
@@ -58,6 +61,7 @@ test(
               window.testResumeMic = resolve;
             });
           const stream = await acquire(constraints);
+          if (constraints.audio) window.testCaptures++;
           window.testLastTrack = stream.getAudioTracks()[0] || null;
           return stream;
         };
@@ -242,6 +246,106 @@ test(
       null,
       { timeout: 18_000 }
     );
+    // A real SFU mute and publication withdrawal release the owned device. Both
+    // seats remain listening, and only a fresh explicit action starts another capture.
+    const endpoint = new URL(process.env.LIVEKIT_API_URL);
+    assert.ok(endpoint.protocol === 'http:' && endpoint.hostname === '127.0.0.1');
+    const service = new RoomServiceClient(
+      endpoint.origin,
+      process.env.LIVEKIT_API_KEY,
+      process.env.LIVEKIT_API_SECRET
+    );
+    const rooms = await service.listRooms();
+    assert.equal(rooms.length, 1);
+    const room = rooms[0].name;
+    const findHost = async () =>
+      (await service.listParticipants(room)).find((p) => p.name === 'Aurora');
+    await guest.locator('[data-talk=mic]').click();
+    await host.waitForFunction(
+      () => document.querySelectorAll('audio[data-voice-member]').length === 1
+    );
+    const received = async () => {
+      let packets = 0,
+        energy = 0;
+      for (const pc of window.testPeers)
+        for (const report of (await pc.getStats()).values())
+          if (report.type === 'inbound-rtp' && (report.kind || report.mediaType) === 'audio') {
+            packets += report.packetsReceived || 0;
+            energy += report.totalAudioEnergy || 0;
+          }
+      return { packets, energy };
+    };
+    for (const reason of ['mute', 'withdraw']) {
+      const me = await findHost();
+      const publication = me?.tracks.find((track) => track.source === TrackSource.MICROPHONE);
+      assert.ok(publication && !publication.muted);
+      const captures = await host.evaluate(() => window.testCaptures);
+      if (reason === 'mute')
+        await service.mutePublishedTrack(room, me.identity, publication.sid, true);
+      else
+        await service.updateParticipant(room, me.identity, {
+          permission: { canSubscribe: true, canPublish: false, canPublishData: false }
+        });
+      await host.locator('.talk-error').filter({ hasText: 'Microphone stopped' }).waitFor();
+      await host.waitForFunction(() => window.testLastTrack.readyState === 'ended');
+      const mic = host.locator('[data-talk=mic]');
+      assert.equal(await mic.getAttribute('aria-pressed'), 'false');
+      assert.equal(
+        await host.locator('.talk-person').filter({ hasText: 'Aurora' }).getAttribute('data-mic'),
+        'false'
+      );
+      await guest.waitForFunction(
+        () =>
+          [...document.querySelectorAll('.talk-person')].find((p) =>
+            p.textContent.includes('Aurora')
+          )?.dataset.mic === 'false'
+      );
+      assert.equal(await host.locator('[data-talk=leave]:visible').count(), 1);
+      const before = await host.evaluate(received);
+      await host.waitForFunction(async (before) => {
+        for (const pc of window.testPeers)
+          for (const report of (await pc.getStats()).values())
+            if (
+              report.type === 'inbound-rtp' &&
+              report.packetsReceived > before.packets &&
+              report.totalAudioEnergy > before.energy
+            )
+              return true;
+        return false;
+      }, before);
+      await host.locator('[data-talk=close]').click();
+      assert.match(
+        await host.locator('[data-talk=open-voice]').textContent(),
+        /Microphone stopped/
+      );
+      await host.locator('[data-table-open]:visible').click();
+      await host.locator('[data-talk=voice]').click();
+      if (reason === 'withdraw')
+        await service.updateParticipant(room, me.identity, {
+          permission: {
+            canSubscribe: true,
+            canPublish: true,
+            canPublishData: false,
+            canPublishSources: [TrackSource.MICROPHONE]
+          }
+        });
+      assert.equal(await host.evaluate(() => window.testCaptures), captures);
+      await mic.click();
+      await host.waitForFunction(
+        () => document.querySelector('[data-talk=mic]').dataset.live === 'true'
+      );
+      await guest.waitForFunction(
+        () =>
+          [...document.querySelectorAll('.talk-person')].find((p) =>
+            p.textContent.includes('Aurora')
+          )?.dataset.mic === 'true'
+      );
+      assert.equal(await host.evaluate(() => window.testCaptures), captures + 1);
+      // A release belonging to no active hold cannot mute a latched microphone.
+      await host.locator('[data-talk=ptt]').dispatchEvent('pointerup');
+      assert.equal(await mic.getAttribute('aria-pressed'), 'true');
+    }
+    await guest.locator('[data-talk=mic]').click();
     await guest.locator('[data-mute-member]').click();
     assert.ok(await guest.locator('audio[data-voice-member]').evaluate((el) => el.muted));
     await guest.locator('[data-mute-member]').click();
@@ -322,3 +426,130 @@ test(
     }
   }
 );
+
+// Drive publication/permission completion in a deliberately adversarial order. The
+// genuine two-browser SFU test above covers the SDK and normal participant event path.
+test('only the current owned microphone publication can retire a live capture', async (t) => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { value: new EventTarget(), configurable: true });
+  t.after(() =>
+    prior ? Object.defineProperty(globalThis, 'document', prior) : delete globalThis.document
+  );
+  const voice = new TableVoice(() => {}, { textContent: '' });
+  let current,
+    track,
+    releasePublication,
+    rejectNext = false;
+  const peer = {
+    identity: 'local',
+    getTrackPublication: () => current,
+    async publishTrack(t) {
+      if (rejectNext) throw Error('Fixture rejected publication');
+      await new Promise((resolve) => {
+        releasePublication = resolve;
+      });
+      return { track: t, source: 'microphone' };
+    },
+    async unpublishTrack(t) {
+      if (current?.track === t) current = null;
+    }
+  };
+  voice.micSource = 'microphone';
+  voice.room = {
+    localParticipant: peer,
+    remoteParticipants: new Map(),
+    disconnect: async () => {}
+  };
+  voice.state = 'connected';
+  voice.acquireMic = async () => {
+    track = {
+      mediaStreamTrack: { readyState: 'live' },
+      stop() {
+        this.mediaStreamTrack.readyState = 'ended';
+      }
+    };
+    return track;
+  };
+  const publish = async () => {
+    const pending = voice.toggleMic();
+    await Promise.resolve();
+    assert.equal(voice.micStarting, true);
+    assert.equal(voice.microphone, false);
+    assert.equal(voice.people[0].mic, false);
+    current = { track, source: 'microphone', isMuted: false };
+    return { pending, publication: current, finish: releasePublication };
+  };
+  const old = await publish();
+  old.publication.isMuted = true;
+  voice.publicationChanged(old.publication, peer, false);
+  assert.equal(track.mediaStreamTrack.readyState, 'ended');
+  old.finish();
+  await old.pending;
+  assert.equal(voice.state, 'connected');
+  assert.equal(voice.error, 'voice.micStopped');
+  assert.equal(voice.micBusy, false);
+  assert.equal(voice.microphone, false);
+
+  const fresh = await publish();
+  fresh.finish();
+  await fresh.pending;
+  assert.equal(voice.microphone, true);
+  assert.equal(voice.people[0].mic, true);
+  for (const [event, member, removed] of [
+    [old.publication, peer, true],
+    [fresh.publication, { identity: 'remote' }, true],
+    [{ ...fresh.publication, source: 'screen_share_audio' }, peer, true],
+    [{ ...fresh.publication, isMuted: true }, peer, false],
+    [fresh.publication, peer, false]
+  ]) {
+    voice.publicationChanged(event, member, removed);
+    assert.equal(voice.microphone, true);
+    assert.equal(voice.error, null);
+  }
+  await voice.startHold();
+  voice.endHold();
+  assert.equal(voice.microphone, true);
+  current = null;
+  voice.publicationChanged(fresh.publication, peer, true);
+  assert.equal(track.mediaStreamTrack.readyState, 'ended');
+  assert.equal(voice.state, 'connected');
+  assert.equal(voice.microphone, false);
+
+  rejectNext = true;
+  await voice.toggleMic();
+  assert.equal(track.mediaStreamTrack.readyState, 'ended');
+  assert.equal(voice.localTrack, null);
+  assert.equal(voice.error, 'voice.micError');
+  assert.equal(voice.state, 'connected');
+
+  rejectNext = false;
+  const last = await publish();
+  voice.leave();
+  last.finish();
+  await last.pending;
+  assert.equal(track.mediaStreamTrack.readyState, 'ended');
+  assert.equal(voice.state, 'left');
+  assert.equal(voice.localTrack, null);
+
+  // If the SDK cannot complete normal withdrawal, disconnect only voice.
+  let disconnected = false;
+  voice.room = {
+    localParticipant: peer,
+    remoteParticipants: new Map(),
+    disconnect: async () => {
+      disconnected = true;
+    }
+  };
+  voice.state = 'connected';
+  const uncertain = await publish();
+  uncertain.finish();
+  await uncertain.pending;
+  peer.unpublishTrack = async () => {
+    throw Error('Fixture unpublish unavailable');
+  };
+  await voice.mute();
+  assert.equal(track.mediaStreamTrack.readyState, 'ended');
+  assert.equal(disconnected, true);
+  assert.equal(voice.state, 'left');
+  assert.equal(voice.error, 'voice.disconnected');
+});

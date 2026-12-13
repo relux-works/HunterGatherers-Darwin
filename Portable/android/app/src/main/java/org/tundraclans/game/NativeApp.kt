@@ -127,41 +127,15 @@ internal fun NativeApp(model: TableModel, openArchive: () -> Unit, askMic: (Bool
             val tableHasToolbar =
                 game != null && (model.page == Page.LOCAL_TABLE || model.page == Page.ONLINE_TABLE)
             if (!tableHasToolbar) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = {
-                            panel = null
-                            model.camp()
-                        },
-                        modifier = Modifier.testTag("camp"),
-                    ) {
-                        Text("△", fontSize = 28.sp, color = Ember)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Tundra Clans",
-                            color = Paper,
-                            fontFamily = DisplayFace,
-                            fontSize = 25.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(
-                        onClick = { panel = "guide" },
-                        modifier = Modifier.testTag("guide"),
-                    ) {
-                        Text(w("Guide", "Правила"))
-                    }
-                    TextButton(
-                        onClick = { panel = "settings" },
-                        modifier = Modifier.testTag("settings"),
-                    ) {
-                        Text(w("Settings", "Настройки"))
-                    }
-                }
+                CampHeader(
+                    "Tundra Clans",
+                    {
+                        panel = null
+                        model.camp()
+                    },
+                    listOf(CampAction.Guide, CampAction.Settings),
+                    { panel = it.tag },
+                )
                 HorizontalDivider(color = Soft.copy(alpha = .17f))
             }
             if (
@@ -286,19 +260,19 @@ private fun Camp(model: TableModel, room: RoomView?, panel: (String) -> Unit, ar
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Pine)
         ) {
             val wide = maxWidth > 650.dp
-            Box(Modifier.fillMaxWidth().height(if (wide) 330.dp else 365.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min = if (wide) 330.dp else 365.dp)) {
                 picture?.let {
                     Image(
                         it.asImageBitmap(),
                         null,
-                        Modifier.fillMaxSize(),
+                        Modifier.matchParentSize().testTag("camp-landscape"),
                         contentScale = ContentScale.Crop,
                         alignment = Alignment.CenterEnd,
                     )
                 }
-                NorthernLight(model.prefs.atmosphere, Modifier.fillMaxSize())
+                NorthernLight(model.prefs.atmosphere, Modifier.matchParentSize())
                 Box(
-                    Modifier.fillMaxSize()
+                    Modifier.matchParentSize()
                         .background(
                             if (wide)
                                 Brush.horizontalGradient(
@@ -344,7 +318,10 @@ private fun Camp(model: TableModel, room: RoomView?, panel: (String) -> Unit, ar
                             "Проложите реку, укройте клан от зимы и соберите северную долину вместе.",
                         )
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Primary(
                             w("Local game", "За одним столом"),
                             { model.go(Page.LOCAL_SETUP) },
@@ -484,7 +461,7 @@ private fun LocalSetup(model: TableModel) {
         )
         if (model.prefs.mode == CLASSIC) {
             Heading(w("Deck", "Колода"))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 for (d in listOf(NEW_DECK, OLD_DECK)) FilterChip(
                     selected = model.prefs.deck == d,
                     onClick = { model.updatePrefs(model.prefs.copy(deck = d)) },
@@ -493,7 +470,7 @@ private fun LocalSetup(model: TableModel) {
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             for (i in 2..5) FilterChip(
                 selected = count == i,
                 onClick = { count = i },

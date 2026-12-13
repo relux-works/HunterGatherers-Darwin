@@ -43,7 +43,12 @@ internal data class Anchor(val x: Float, val y: Float) {
         }
 }
 
-internal data class Piece(val player: Int, val role: String, val anchor: Anchor)
+internal data class Piece(
+    val player: Int,
+    val role: String,
+    val anchor: Anchor,
+    val connection: Int? = null,
+)
 
 internal data class Tile(
     val id: String,
@@ -53,7 +58,13 @@ internal data class Tile(
     val camp: Boolean,
 )
 
-internal data class Action(val id: String, val role: String, val cell: Cell?, val anchor: Anchor?) {
+internal data class Action(
+    val id: String,
+    val role: String,
+    val cell: Cell?,
+    val anchor: Anchor?,
+    val connection: Int? = null,
+) {
     fun move() = obj("type" to "action", "id" to id)
 }
 
@@ -110,6 +121,7 @@ internal data class Game(
                                     p.getInt("player"),
                                     p.getString("role"),
                                     p.getJSONObject("anchor").point(),
+                                    p.optInt("connection", -1).takeIf { it >= 0 },
                                 )
                             },
                             tile.optBoolean("winterCamp"),
@@ -140,6 +152,7 @@ internal data class Game(
                             a.getString("role"),
                             if (a.has("x")) a.cell() else null,
                             a.optJSONObject("anchor")?.point(),
+                            a.optInt("connection", -1).takeIf { it >= 0 },
                         )
                     },
                     game.getJSONObject("record").put("deck", deck),

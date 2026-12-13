@@ -4,7 +4,7 @@ The SwiftUI app runs on iOS 17+ and macOS 14+. **Local game** uses the original 
 
 ## At camp and on the board
 
-Pick **Tundra Clans** for the 97-tile northern game with winter camps. **HG Classic** offers New Horizons (97) and Ancient Trails (95). Local setup lets each clan choose a name, color and emblem. **Camp** returns to the opening screen. **Continue saved game** restores the table and move history, including saves made before clan names and emblems were recorded. Starting another local game asks before replacing an existing one.
+Pick **Tundra Clans** for the 97-tile northern game with winter camps. **HG Classic** offers New Horizons (97) and Ancient Trails (95). With **HG Classic → Ancient Trails**, choose **First Light** (illustrated) or **Trail Map** (original diagrams) in local setup or **Table settings → Tile artwork**. That choice follows the 95-tile catalog when a saved game resumes, independently of the 97-tile styles. A tile without its painting uses its original map geometry. Local setup lets each clan choose a name, color and emblem. **Camp** returns to the opening screen. **Continue saved game** restores the table and move history, including saves made before clan names and emblems were recorded. Starting another local game asks before replacing an existing one.
 
 ### Place a tile
 
@@ -99,7 +99,7 @@ The Mac check also relaunches the same QA app in Russian, restores the recorded 
 | --- | --- | --- |
 | macOS local game | `MacWindows.xcresult` | `macos-home.png`, `macos-local-setup.png`, `macos-first-turn.png`, `macos-settings.png`, `macos-chronicle.png`, `macos-ru-home.png`, `macos-ru-restored.png`, `macos-ru-settings.png` |
 | iOS local game | `LocalWindows.xcresult` | `ios-home.png`, `ios-local-setup.png`, `ios-first-turn.png`, `ios-settings.png`, `ios-chronicle.png` |
-| macOS / iOS local tile gestures | `MacPlacement.xcresult` / `LocalPlacement.xcresult` | The staged draft and follower step on each platform |
+| macOS / iOS local tile gestures | `MacPlacement.xcresult` / `LocalPlacement.xcresult` | The staged draft, follower step, and the same Ancient Trails table in First Light and Trail Map on each platform |
 | macOS / iOS shared table | `MacShared.xcresult` / `RoomUI.xcresult` | Shared setup, board, staged draft, follower step and confirmed chat |
 
 On a Mac, run `.scripts/apple/check-mac.sh ios-test` to produce the simulator results and PNGs. The original iOS test plan writes `AppleTests.xcresult`. The workflow also uploads this bundle and `RoomUI.xcresult` in **native-apple-xcresults**. Its desktop command, `.scripts/apple/check-mac.sh macos-visual`, requires a fresh GitHub-hosted macOS runner and a dedicated app sandbox. For an ordinary desktop launch, build and run **app-macos** on My Mac as described above. Physical microphone routes, FaceTime invitations, App Groups on a signed device, notarization and store submission require their own checks.
@@ -108,6 +108,10 @@ On a Mac, run `.scripts/apple/check-mac.sh ios-test` to produce the simulator re
 ## QA app downloads
 
 The **Native Apple game** workflow produces separate QA ZIPs when each corresponding build and verification succeeds. The filenames include the architectures present in the executable. On an Apple silicon Mac, extract the archive that lists arm64, for example `Tundra-Clans-macOS-QA-arm64.zip`. The ordinary `TundraClans.app` uses its normal application identifier and can see that Mac user's existing local game. This ad-hoc-signed build has no Developer ID notarization. Xcode can run a locally built copy on My Mac.
+
+The manual workflow also runs `.scripts/apple/check-mac.sh ipad-test`. It selects an iPad template from the newest installed iOS runtime that has one, creates a disposable simulator and deletes that simulator on exit. To select a particular installed tablet type and runtime, pass its template UUID as the second argument. The local match starts in portrait, stages a legal square, rotates to landscape, confirms the tile and passes. The check compares the staged coordinates and rotation across the orientation change and reads the actual clan’s placement in the Chronicle. Reproduce the iPhone checks independently with `ios-test`.
+
+The tablet result is `.temp/apple/ui.*/IPadWindows.xcresult`. The app-only captures are `windows/ipad-portrait-draft.png`, `windows/ipad-landscape-draft.png` and `windows/ipad-landscape-follower.png` under that fixture. They appear in the existing **native-apple-game-windows** artifact.
 
 The separate iOS Simulator ZIP, for example `Tundra-Clans-iOS-Simulator-QA-arm64.zip`, contains the standalone simulator app. Select a booted iPhone simulator with a matching architecture and run `xcrun simctl install SIMULATOR_UDID /absolute/path/to/TundraClans.app`. A physical iPhone requires a device build and its own signing.
 

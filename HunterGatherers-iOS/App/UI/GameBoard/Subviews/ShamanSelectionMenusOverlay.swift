@@ -4,6 +4,7 @@ import SwiftUI
 
 extension UI.GameBoard.BoardView {
     struct ShamanSelectionMenusOverlay: View {
+        let displayAnchors: (TileDefinition) -> [Int:VisualAnchor]
         let targets: [ShamanTarget]
         let topology: TopologySnapshot
         let board: BoardSnapshot
@@ -75,9 +76,7 @@ extension UI.GameBoard.BoardView {
             coordinate: Coordinate,
             tile: BoardTile
         ) -> VisualAnchor {
-            let anchorLookup = Dictionary(
-                uniqueKeysWithValues: tile.definition.visualAnchors?.features.map { ($0.connectionID, $0) } ?? []
-            )
+            let anchorLookup = displayAnchors(tile.definition)
 
             let fallbackConnectionID: Int? = {
                 guard let mapping = topology.tileFeatures[coordinate] else { return nil }

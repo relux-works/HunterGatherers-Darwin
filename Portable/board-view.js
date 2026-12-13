@@ -19,6 +19,9 @@ export class BoardView {
     this.listeners = new AbortController();
     const signal = this.listeners.signal;
     this.controls = new PlacementUI(this, callbacks);
+    // Browser text resizing can reflow these controls without resizing the board canvas.
+    this.resize.observe(this.controls.strip);
+    this.resize.observe(this.controls.picker);
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     canvas.addEventListener(
       'contextmenu',
@@ -401,7 +404,7 @@ export class BoardView {
         c.strokeRect(t.x + 0.05, t.y + 0.05, 0.9, 0.9);
       }
       if (t.occupant) {
-        const { actual, marker } = occupantSpot(def, t.occupant, t.rotation);
+        const { actual, marker } = occupantSpot(def, t.occupant, t.rotation, m.displayAnchors?.[t.id]);
         if (marker !== actual) {
           c.beginPath();
           c.moveTo(t.x + actual.x, t.y + actual.y);

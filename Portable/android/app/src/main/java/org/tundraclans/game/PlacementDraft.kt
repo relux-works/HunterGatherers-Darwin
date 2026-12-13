@@ -61,7 +61,6 @@ internal data class BoardViewport(
 
 internal class DraftDrag {
     var viewport by mutableStateOf<BoardViewport?>(null)
-    var cameraTools by mutableStateOf<Rect?>(null)
     var pendingRole: ConfirmedAnchor? = null
     var roleFocus by mutableStateOf<RoleFocus?>(null)
     var manualCamera = false
@@ -82,48 +81,44 @@ internal fun placementToolbarOrigin(
     board: Rect,
     root: Rect,
     tools: Size,
-    cameraTools: Rect?,
     gap: Float,
     occupied: List<Rect> = emptyList(),
+    cameraFits: (Rect) -> Boolean = { true },
 ): Offset? {
-    if (!board.contains(tile.center) || root.width < tools.width || root.height < tools.height)
+    val area = board.intersect(root)
+    if (!area.contains(tile.center) || area.width < tools.width || area.height < tools.height)
         return null
+    val x = (tile.center.x - tools.width / 2f).coerceIn(area.left, area.right - tools.width)
+    val y = (tile.center.y - tools.height / 2f).coerceIn(area.top, area.bottom - tools.height)
+    val candidates =
+        listOf(
+            Offset(x, tile.bottom + gap),
+            Offset(x, tile.top - gap - tools.height),
+            Offset(tile.right + gap, y),
+            Offset(tile.left - gap - tools.width, y),
+        )
     var best: Offset? = null
     var bestCovered = Float.POSITIVE_INFINITY
-    for (area in listOf(board, root)) {
-        if (area.width < tools.width || area.height < tools.height) continue
-        val x = (tile.center.x - tools.width / 2f).coerceIn(area.left, area.right - tools.width)
-        val y = (tile.center.y - tools.height / 2f).coerceIn(area.top, area.bottom - tools.height)
-        val candidates =
-            listOf(
-                Offset(x, tile.bottom + gap),
-                Offset(x, tile.top - gap - tools.height),
-                Offset(tile.right + gap, y),
-                Offset(tile.left - gap - tools.width, y),
-            )
-        for (at in candidates) {
-            val rect = Rect(at, tools)
-            if (
-                rect.left < area.left ||
-                    rect.right > area.right ||
-                    rect.top < area.top ||
-                    rect.bottom > area.bottom ||
-                    rect.overlaps(tile) ||
-                    cameraTools?.overlaps(rect) == true
-            )
-                continue
-            var covered = 0f
-            for (other in occupied) {
-                if (rect.overlaps(other)) {
-                    val overlap = rect.intersect(other)
-                    covered += overlap.width * overlap.height
-                }
-            }
-            if (covered == 0f) return at
-            if (covered < bestCovered) {
-                best = at
-                bestCovered = covered
-            }
+    for (at in candidates) {
+        val rect = Rect(at, tools)
+        if (
+            rect.left < area.left ||
+                rect.top < area.top ||
+                rect.right > area.right ||
+                rect.bottom > area.bottom ||
+                rect.overlaps(tile) ||
+                !cameraFits(rect)
+        )
+            continue
+        var covered = 0f
+        for (other in occupied) if (rect.overlaps(other)) {
+            val overlap = rect.intersect(other)
+            covered += overlap.width * overlap.height
+        }
+        if (covered == 0f) return at
+        if (covered < bestCovered) {
+            best = at
+            bestCovered = covered
         }
     }
     return best

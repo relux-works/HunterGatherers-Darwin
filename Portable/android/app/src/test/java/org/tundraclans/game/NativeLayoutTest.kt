@@ -156,9 +156,11 @@ class NativeLayoutTest {
         ui.waitForIdle()
         assertFalse(board.fetchSemanticsNode().config[MapArtworkReady])
         runBlocking {
-            for (tile in game.board) for (side in listOf(80, 160, 320, 512)) {
+            val px = board.fetchSemanticsNode().config[MapViewportGeometry].camera.unit
+            val skin = skinFor(game, model.prefs)
+            for (tile in game.board) {
                 art.sprite(
-                    Sprite(game.deck, skinFor(game, model.prefs), tile.id, side),
+                    Sprite(game.deck, skin, tile.id, spriteSize(px, skin, game.board.size)),
                     catalog.getValue(tile.id),
                 )
             }

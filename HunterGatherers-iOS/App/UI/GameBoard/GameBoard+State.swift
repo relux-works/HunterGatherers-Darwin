@@ -199,6 +199,7 @@ extension UI.GameBoard {
         /// SwiftUI `Canvas` rendering can miss redraws when only the topology changes (tiles unchanged),
         /// which can leave feature-ownership visuals stale until a full state rebuild.
         @Published var topologyRevision: Int = 0
+        private var finalAwardFeatures = Set<FeatureID>()
         @Published var lastScoreEvent: ScoreEvent?
         @Published var scoreDeltas: [PlayerColor: Int] = [:]
         @Published var players: [Player] = []
@@ -325,6 +326,16 @@ extension UI.GameBoard {
             }
         }
 
+        @Published private(set) var matchArtworkCatalog: TileDatabaseMode?
+
+        @Published var ancientTileStyle: AncientTileStyle {
+            didSet { preferences.set(ancientTileStyle.rawValue, for: .ancientTileStyle) }
+        }
+
+        func appearance(for catalog: TileDatabaseMode?) -> CampTileAppearance {
+            CampTileAppearance(catalog: catalog, modern: tileSkin, mode: renderMode, ancient: ancientTileStyle)
+        }
+
         @Published var tileSkin: TileSkin {
             didSet {
                 preferences.set(tileSkin.rawValue, for: .tileSkin)
@@ -332,7 +343,10 @@ extension UI.GameBoard {
         }
 
         /// A Tundra table can choose new terrain without overwriting the player's memorial classic skin.
-        func prepareArtwork(for ruleset: GameRuleset) {
+        func prepareArtwork(for ruleset: GameRuleset, catalog: TileDatabaseMode?) {
+            matchArtworkCatalog = catalog
+            if let catalog { databaseMode = catalog }
+            guard catalog == .new else { return }
             let previous = preferences.string(for: .lastArtworkRuleset).flatMap(GameRuleset.init(rawValue:)) ?? .classic
             guard previous != ruleset else { return }
             preferences.set(tileSkin.rawValue, for: previous == .classic ? .classicTileSkin : .tundraTileSkin)
@@ -389,7 +403,10 @@ extension UI.GameBoard {
             self.renderMode = savedRenderMode.flatMap(RenderMode.init(rawValue:)) ?? .assets
 
             let savedDbMode = preferences.string(for: .tileDatabaseMode)
-            self.databaseMode = savedDbMode.flatMap(TileDatabaseMode.init(rawValue:)) ?? .new
+            let edition = savedDbMode.flatMap(TileDatabaseMode.init(rawValue:)) ?? .new
+            self.databaseMode = edition
+            self.matchArtworkCatalog = edition
+            self.ancientTileStyle = preferences.string(for: .ancientTileStyle).flatMap(AncientTileStyle.init(rawValue:)) ?? .firstLight
 
             let savedSkin = preferences.string(for: .tileSkin)
             self.tileSkin = savedSkin.flatMap(TileSkin.init(rawValue:)) ?? .fallback
@@ -493,6 +510,12 @@ extension UI.GameBoard {
                 await rebuildTiles(from: board.tilesMap)
             case let .didScoreFeature(event):
                 lastScoreEvent = event
+                // FinalScorer has already banked the score. Preserve the individual resolved award for the Chronicle.
+                if phase == .finalScoring, event.totalPoints > 0, !event.winners.isEmpty,
+                   finalAwardFeatures.insert(event.featureID).inserted {
+                    logs.append(LogEntry(category: .scoring, message: "Scored \(event.totalPoints) on \(event.featureType)",
+                                         detail: "Winners: " + event.winners.map(\.rawValue).joined(separator: ", ")))
+                }
             case let .applyScore(player, delta):
                 guard let idx = players.firstIndex(where: { $0.id == player }) else { break }
                 var snapshot = players
@@ -591,6 +614,7 @@ extension UI.GameBoard {
                 activePlayerIndex = 0
                 bonusStatus = nil
                 logs = []
+                finalAwardFeatures.removeAll()
                 lastMoveDescription = nil
                 lastHuntingTrapSummary = nil
                 lastMovesHighlights = .empty
@@ -643,6 +667,7 @@ extension UI.GameBoard {
             activePlayerIndex = 0
             bonusStatus = nil
             logs = []
+            finalAwardFeatures.removeAll()
             lastMoveDescription = nil
             lastHuntingTrapSummary = nil
             lastMovesHighlights = .empty

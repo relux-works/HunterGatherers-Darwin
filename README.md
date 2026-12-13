@@ -65,6 +65,8 @@ The `Modules/HunterGatherersCore` Swift package tests the core engine in `Tests/
 .scripts/apple/check-mac.sh ios-test
 ```
 
+Run `.scripts/apple/check-mac.sh ipad-test` for the separate iPad portrait-to-landscape game check. It uses a newly created simulator and exports the staged board and role step.
+
 The manual **Native Apple game** workflow also launches a local macOS game under its own test bundle identifier. Named app-window PNGs are published in the **native-apple-game-windows** artifact when captured. See the [Apple guide](Docs/11_Apple_Shared_Tables.md) for output paths, keyboard shortcuts and physical-device checks.
 
 ---
@@ -82,9 +84,11 @@ covering every tile definition ID in `Specs/tile_db_new.json` (97 today).
 | `Northern paintings` | `TILES_TUNDRA` | The project’s original northern terrain, exported from the shared portable renderer |
 | `Scout Marks` | `TILES_DEBUG_SVG1` | Flat diagram with edge-slot labels; useful for topology debugging |
 
-Choose **Table settings → Tile artwork** to switch skins or select the diagrammatic map. **HG Classic** can play either **Ancient Trails** (95 definitions) or **New Horizons** (97). Each save carries its original setup, and the local artwork preference is remembered for each ruleset. `TileSkin` maps stored selections to the asset catalog.
+Choose **Table settings → Tile artwork** to switch skins or select the diagrammatic map. **HG Classic** can play either **Ancient Trails** (95 definitions) or **New Horizons** (97). Each save carries its original setup. Ancient Trails opens with **First Light**, an illustrated set for its own 95 tiles. Choose **Trail Map** to use the original diagrams. Its artwork preference is independent of New Horizons and Tundra Clans. `TileSkin` maps stored selections to the asset catalog.
 
 ### Raster comparison and asset tools
+
+The Apple app builds matching 144-pixel Northern previews from the 432-pixel paintings. Zooming preserves the landmarks at either size. The original Northern thumbnail remains available if a rendition is missing. Both native targets run `.scripts/apple/northern-previews.py` during the normal build, for example `.scripts/apple/check-mac.sh macos`. The script uses Python 3 and macOS `sips`. Its images go into the built app's `NorthernPreviews` resources, with source fingerprints in DerivedData. Run `python3 .scripts/apple/test-northern-previews.py` on a Mac to check incremental rebuilds and downsampling with real artwork.
 
 To compare scrolling on the same board, switch **Tile artwork** between **Living Ink** (SVG)
 and **Woodcut** (PNG). The app remembers the artwork choice for each ruleset.

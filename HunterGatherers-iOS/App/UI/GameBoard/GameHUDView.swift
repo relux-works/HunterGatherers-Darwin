@@ -51,9 +51,15 @@ extension UI.GameBoard {
                         Label(overlay.title, systemImage: "pause.circle").font(.headline)
                         Text(overlay.detail).font(.subheadline)
                     }
-                    if !state.players.isEmpty { standings }
-                    if state.phase != .setup { decks }
-                    if let event = state.lastScoreEvent, !event.winners.isEmpty {
+                    if state.phase == .finalScoring {
+                        CampFinalStandings(ranking: .local(state.players, names: names, locale: locale)) { seat in
+                            state.players.indices.contains(seat) ? state.players[seat].id.tint : CampStyle.muted
+                        }
+                    } else {
+                        if !state.players.isEmpty { standings }
+                        if state.phase != .setup { decks }
+                    }
+                    if state.phase != .finalScoring, let event = state.lastScoreEvent, !event.winners.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Label(t("Last score", "Последние очки"), systemImage: "sparkles").foregroundStyle(
                                 CampStyle.gold)
@@ -124,12 +130,11 @@ extension UI.GameBoard {
         private var standings: some View {
             VStack(alignment: .leading, spacing: 10) {
                 if showStandingsHeading {
-                    Text(state.phase == .finalScoring ? t("Final scores", "Итоги партии") : t("Clans", "Кланы"))
+                    Text(t("Clans", "Кланы"))
                         .font(CampStyle.heading(27)).accessibilityAddTraits(.isHeader)
                 }
                 ForEach(Array(state.players.enumerated()), id: \.element.id) { index, player in
                     let active = index == state.activePlayerIndex && state.phase != .finalScoring
-                    let winner = state.phase == .finalScoring && player.score == state.players.map(\.score).max()
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             let emblem =
@@ -148,7 +153,6 @@ extension UI.GameBoard {
                         }
                         HStack(spacing: 12) {
                             if active { Text(t("Playing", "Ходит")).foregroundStyle(CampStyle.gold) }
-                            if winner { Text(t("Winner", "Победа")).foregroundStyle(CampStyle.gold) }
                             Label("\(player.inventory.meepleCount)", systemImage: "person.fill").accessibilityLabel(
                                 t(
                                     "Clan members: \(player.inventory.meepleCount)",

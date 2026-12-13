@@ -230,20 +230,28 @@ internal fun placementToolbarFrame(
 ): Rect? {
     val map = drag.viewport ?: return null
     val pinned = drag.roleFocus?.anchor
-    if (pinned != null && pinned.cell == cell && pinned.viewport.bounds == map.bounds)
+    if (
+        pinned != null &&
+            pinned.cell == cell &&
+            pinned.viewport.bounds == map.bounds &&
+            pinned.controls.intersect(map.bounds.intersect(root)) == pinned.controls
+    )
         return pinned.controls
     val tile = cell?.let(map::rect) ?: return null
-    val size = with(density) { Size(202.dp.toPx(), 48.dp.toPx()) }
+    val size = with(density) { Size(202.dp.roundToPx().toFloat(), 48.dp.roundToPx().toFloat()) }
+    val initialDock = boardCameraCorner(map.bounds, density.density, tile, null)
     val origin =
         placementToolbarOrigin(
             tile,
             map.bounds,
             root,
             size,
-            drag.cameraTools,
             with(density) { 5.dp.toPx() },
             tiles.map { map.rect(it.cell) },
-        ) ?: return null
+        ) { strip ->
+            initialDock == null ||
+                boardCameraCorner(map.bounds, density.density, tile, strip) != null
+        } ?: return null
     return Rect(origin, size)
 }
 
@@ -269,6 +277,7 @@ internal fun PlacementOverlay(
     confirmPlacement: () -> Unit,
     choose: (Action) -> Unit,
     confirmChoice: () -> Unit,
+    displayedSites: List<Marker>,
 ) {
     val w = LocalWords.current
     val density = LocalDensity.current
@@ -351,56 +360,56 @@ internal fun PlacementOverlay(
                     }
                 }
             } else {
-                val sites =
-                    remember(game.actions, game.latest) {
-                        markers(game).associateBy { it.option.id }
-                    }
+                val sites = remember(displayedSites) { displayedSites.associateBy { it.option.id } }
                 val pass = game.actions.firstOrNull { it.role == "pass" }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    TextButton(
-                        onClick = { menu = true },
-                        enabled = active && game.actions.any { it.role != "pass" },
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("preview-sites")
-                                .semantics {
-                                    contentDescription = w("Choose a role", "Выбрать роль")
-                                },
-                    ) {
-                        Text(
-                            w("Role", "Роль"),
-                            color = Paper,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Text(" ▾", color = Ember, modifier = Modifier.clearAndSetSemantics {})
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        for (option in game.actions.filter { it.role != "pass" }) {
-                            val marker = sites[option.id]
-                            val title =
-                                if (marker == null) w.role(option.role)
-                                else "${marker.number} · ${w.role(option.role)}"
-                            DropdownMenuItem(
-                                text = { Text(title) },
-                                modifier =
-                                    Modifier.testTag(
-                                            if (trayVisible) "preview-action-${option.id}"
-                                            else "action-${option.id}"
-                                        )
-                                        .semantics {
-                                            role = Role.RadioButton
-                                            this.selected = choice?.id == option.id
-                                            stateDescription = w.site(option, marker)
-                                        },
-                                onClick = {
-                                    menu = false
-                                    choose(option)
-                                },
+                    if (game.actions.any { it.role != "pass" }) {
+                        TextButton(
+                            onClick = { menu = true },
+                            enabled = active,
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("preview-sites")
+                                    .semantics {
+                                        contentDescription = w("Choose a role", "Выбрать роль")
+                                    },
+                        ) {
+                            Text(
+                                w("Role", "Роль"),
+                                color = Paper,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge,
                             )
+                            Text(" ▾", color = Ember, modifier = Modifier.clearAndSetSemantics {})
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            for (option in game.actions.filter { it.role != "pass" }) {
+                                val marker = sites[option.id]
+                                val title = w.choiceLabel(option, marker, displayedSites)
+                                DropdownMenuItem(
+                                    text = { Text(title) },
+                                    leadingIcon = {
+                                        RoleIcon(option.role, choice?.id == option.id)
+                                    },
+                                    modifier =
+                                        Modifier.testTag(
+                                                if (trayVisible) "preview-action-${option.id}"
+                                                else "action-${option.id}"
+                                            )
+                                            .semantics {
+                                                role = Role.RadioButton
+                                                this.selected = choice?.id == option.id
+                                                stateDescription = w.site(option, marker)
+                                            },
+                                    onClick = {
+                                        menu = false
+                                        choose(option)
+                                    },
+                                )
+                            }
                         }
                     }
                 }

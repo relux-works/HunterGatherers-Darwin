@@ -15,6 +15,7 @@ struct CampLocalSetup: View {
     let begin: @MainActor ([UI.GameBoard.PlayerConfig], GameRuleset, TileDatabaseMode, Bool) async throws -> Void
 
     @Binding var ruleset: String
+    @Binding var ancientStyle: AncientTileStyle
     @State var edition: TileDatabaseMode
     @State private var names: [UUID: String] = [:]
     @State private var starting = false
@@ -89,17 +90,26 @@ struct CampLocalSetup: View {
         VStack(alignment: .leading, spacing: 9) {
             CampSectionTitle(title: t("Rules & tiles", "Правила и тайлы"), icon: "square.3.layers.3d")
             CampRulesetCards(selection: $ruleset, compact: true)
-            HStack {
-                Text(verbatim: t("Tile edition", "Издание тайлов")).font(.subheadline)
-                Spacer(minLength: 4)
-                if ruleset == GameRuleset.classic.rawValue {
-                    Picker(t("Tile edition", "Издание тайлов"), selection: $edition) {
-                        Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97")).tag(TileDatabaseMode.new)
-                        Text(verbatim: t("Ancient Trails · 95", "Древние тропы · 95")).tag(TileDatabaseMode.legacy)
-                    }.labelsHidden().pickerStyle(.menu).accessibilityIdentifier("local.edition")
-                } else {
-                    Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97"))
-                        .foregroundStyle(CampStyle.muted).accessibilityIdentifier("local.tundra.edition")
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text(verbatim: t("Tile edition", "Издание тайлов")).font(.subheadline)
+                    Spacer(minLength: 4)
+                    if ruleset == GameRuleset.classic.rawValue {
+                        Picker(t("Tile edition", "Издание тайлов"), selection: $edition) {
+                            Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97")).tag(TileDatabaseMode.new)
+                            Text(verbatim: t("Ancient Trails · 95", "Древние тропы · 95")).tag(TileDatabaseMode.legacy)
+                        }.labelsHidden().pickerStyle(.menu).accessibilityIdentifier("local.edition")
+                    } else {
+                        Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97"))
+                            .foregroundStyle(CampStyle.muted).accessibilityIdentifier("local.tundra.edition")
+                    }
+                }
+                if ruleset == GameRuleset.classic.rawValue, edition == .legacy {
+                    HStack {
+                        Text(verbatim: t("Tile artwork", "Оформление тайлов")).font(.subheadline)
+                        Spacer(minLength: 4)
+                        CampAncientStylePicker(style: $ancientStyle, identifier: "local.ancient.art")
+                    }
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 9)

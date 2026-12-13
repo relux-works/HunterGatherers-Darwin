@@ -118,6 +118,7 @@ extension UI.GameBoard {
         private var boardView: some View {
             BoardView(
                 state: state,
+                artworkCatalog: artworkCatalog,
                 isMultiplayerMatchActive: isMultiplayerMatchActive,
                 isMultiplayerPaused: multiplayerHUDInfo?.pauseOverlay != nil,
                 isInputEnabled: isGameInputEnabled,
@@ -133,6 +134,13 @@ extension UI.GameBoard {
                 onPassMeepleAction: passMeepleAction,
                 onUndo: undo, onReturnToCamp: returnToCamp, onOpenPlayers: openPlayers
             )
+        }
+
+        private var artworkCatalog: TileDatabaseMode? {
+            if let manifest = multiplayerState.snapshot.manifest {
+                return TileDatabaseMode.allCases.first { $0.filename == manifest.tileDatabase.resourceName || ($0.filename + ".json") == manifest.tileDatabase.resourceName }
+            }
+            return state.matchArtworkCatalog
         }
 
         private var viewerPlayerColor: PlayerColor? {

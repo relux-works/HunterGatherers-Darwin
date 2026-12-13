@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.PathParser
 
 @Composable
 internal fun RoleLegend(options: List<Action>, choice: Action?) {
@@ -24,7 +25,6 @@ internal fun RoleLegend(options: List<Action>, choice: Action?) {
         remember(options) {
             options.filter { it.role != "pass" }.groupingBy { it.role }.eachCount()
         }
-    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -37,20 +37,7 @@ internal fun RoleLegend(options: List<Action>, choice: Action?) {
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ComposeCanvas(Modifier.size(25.dp).clearAndSetSemantics {}) {
-                    drawIntoCanvas { target ->
-                        drawRoleMarker(
-                            target.nativeCanvas,
-                            paint,
-                            center.x,
-                            center.y,
-                            size.minDimension * .43f,
-                            role,
-                            choice?.role == role,
-                            null,
-                        )
-                    }
-                }
+                RoleIcon(role, choice?.role == role)
                 Text(
                     words.role(role) + if (count > 1) " ×$count" else "",
                     color = Paper,
@@ -61,7 +48,96 @@ internal fun RoleLegend(options: List<Action>, choice: Action?) {
     }
 }
 
-/** Separate silhouettes keep the map readable without reading a numeric key. */
+@Composable
+internal fun RoleIcon(role: String, selected: Boolean = false) {
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    ComposeCanvas(Modifier.size(28.dp).clearAndSetSemantics {}) {
+        drawIntoCanvas { target ->
+            drawRoleMarker(
+                target.nativeCanvas,
+                paint,
+                center.x,
+                center.y,
+                size.minDimension * .45f,
+                role,
+                selected,
+            )
+        }
+    }
+}
+
+internal fun roleFeedbackScale(
+    motion: Boolean,
+    pressed: Boolean,
+    selected: Boolean,
+    pulse: Float,
+): Float =
+    when {
+        !motion -> 1f
+        pressed -> .94f
+        selected -> 1f + .065f * pulse.coerceIn(0f, 1f)
+        else -> 1f
+    }
+
+// The original Apple shapes in a 100 × 100 viewport. Pre-expand their
+// rounded strokes at this scale. API 24 hardware canvases can lose details
+// when a subpixel path is stroked before the canvas enlarges it.
+private val glyphs: Map<String, Path> =
+    mapOf(
+            "fisher" to "M13,87 Q44,15 77,15 L81,66 Q78,90 60,70 M21,78 L29,83",
+            "gatherer" to
+                "M10,45 L90,45 76,83 25,83 Z M32,43 Q50,-5 68,43 M20,62 L81,62 M38,48 L42,78 M64,48 L59,78",
+            "hunter" to
+                "M24,60 Q15,78 28,86 Q34,75 24,60 M41,56 Q49,72 39,81 Q32,72 41,56 M54,18 Q45,36 58,44 Q64,33 54,18 M71,14 Q79,30 69,39 Q62,30 71,14",
+            "hut" to "M9,83 L50,18 92,83 Z M35,80 L50,51 65,80 M42,8 L55,27 M58,8 L47,24",
+            "recall" to "M12,40 L39,16 M12,40 L39,60 M13,40 Q96,28 79,70 Q74,90 43,86",
+        )
+        .let { paths ->
+            val stroke =
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 7.5f
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+            paths.mapValues { (_, data) ->
+                Path().also { outline ->
+                    check(
+                        stroke.getFillPath(
+                            requireNotNull(PathParser.createPathFromPathData(data)),
+                            outline,
+                        )
+                    )
+                }
+            }
+        }
+
+internal fun drawRoleLeader(
+    c: Canvas,
+    paint: Paint,
+    cell: Cell,
+    start: Anchor,
+    center: Anchor,
+    radius: Float,
+    color: Int,
+    width: Float,
+) {
+    val dx = center.x - start.x
+    val dy = center.y - start.y
+    val length = kotlin.math.hypot(dx, dy)
+    if (length <= radius + .008f) return
+    val end = 1f - radius / length
+    paint.color = color
+    paint.strokeWidth = width
+    c.drawLine(
+        cell.x + start.x,
+        cell.y + start.y,
+        cell.x + start.x + dx * end,
+        cell.y + start.y + dy * end,
+        paint,
+    )
+}
+
 internal fun drawRoleMarker(
     c: Canvas,
     paint: Paint,
@@ -70,80 +146,27 @@ internal fun drawRoleMarker(
     radius: Float,
     role: String,
     selected: Boolean,
-    number: Int?,
+    clan: Int? = null,
 ) {
+    val shape = glyphs[role] ?: return
     c.save()
     c.translate(x, y)
     c.scale(radius, radius)
+    val fill = clan ?: if (selected) Ember.toArgb() else 0xff17342b.toInt()
+    val ink = if (clan != null || selected) 0xff172d26.toInt() else 0xffffe7b4.toInt()
     paint.style = Paint.Style.FILL
-    paint.color = if (selected) Ember.toArgb() else 0xff17342b.toInt()
-    c.drawCircle(0f, 0f, 1f, paint)
-    paint.color = if (selected) Ink.toArgb() else 0xffffe7b4.toInt()
+    paint.color = fill
+    c.drawCircle(0f, 0f, .97f, paint)
     paint.style = Paint.Style.STROKE
-    paint.strokeWidth = .09f
-    c.drawCircle(0f, 0f, .92f, paint)
-    if (selected) {
-        paint.color = Ember.toArgb()
-        c.drawCircle(0f, 0f, 1.10f, paint)
-        paint.color = Ink.toArgb()
-    }
-    val shape = Path()
-    when (role) {
-        "fisher" -> {
-            shape.moveTo(-.28f, 0f)
-            shape.quadTo(.06f, -.61f, .58f, 0f)
-            shape.quadTo(.06f, .61f, -.28f, 0f)
-            shape.lineTo(-.59f, -.29f)
-            shape.lineTo(-.59f, .29f)
-            shape.close()
-        }
-        "hunter" -> {
-            shape.moveTo(-.52f, .5f)
-            shape.lineTo(.46f, -.48f)
-            shape.lineTo(.14f, -.42f)
-            shape.moveTo(.46f, -.48f)
-            shape.lineTo(.4f, -.16f)
-            shape.moveTo(-.48f, -.42f)
-            shape.quadTo(.27f, -.34f, .42f, .48f)
-            shape.close()
-        }
-        "hut" -> {
-            shape.moveTo(-.62f, .18f)
-            shape.lineTo(0f, -.55f)
-            shape.lineTo(.62f, .18f)
-            shape.moveTo(-.45f, .02f)
-            shape.lineTo(-.45f, .49f)
-            shape.lineTo(.45f, .49f)
-            shape.lineTo(.45f, .02f)
-            shape.moveTo(0f, .49f)
-            shape.lineTo(0f, .18f)
-        }
-        "gatherer" -> {
-            shape.moveTo(-.4f, .43f)
-            shape.quadTo(-.7f, -.35f, .48f, -.51f)
-            shape.quadTo(.68f, .44f, -.4f, .43f)
-            shape.moveTo(-.49f, .55f)
-            shape.lineTo(.24f, -.23f)
-        }
-        else -> {
-            shape.moveTo(-.50f, -.12f)
-            shape.lineTo(-.12f, -.49f)
-            shape.moveTo(-.50f, -.12f)
-            shape.lineTo(-.12f, .20f)
-            shape.moveTo(-.45f, -.12f)
-            shape.quadTo(.72f, -.42f, .34f, .48f)
-        }
-    }
-    paint.strokeWidth = .14f
+    paint.color =
+        if (clan != null) 0xff283a2e.toInt()
+        else if (selected) 0xff493821.toInt() else 0xffeadac0.toInt()
+    paint.strokeWidth = if (selected) .14f else .09f
+    c.drawCircle(0f, 0f, .94f, paint)
+    paint.color = ink
+    c.translate(-.84f, -.84f)
+    c.scale(.0168f, .0168f)
+    paint.style = Paint.Style.FILL
     c.drawPath(shape, paint)
-    if (number != null) {
-        paint.style = Paint.Style.FILL
-        paint.color = Ink.toArgb()
-        c.drawCircle(.69f, .70f, .45f, paint)
-        paint.color = Paper.toArgb()
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = .68f
-        c.drawText(number.toString(), .69f, .92f, paint)
-    }
     c.restore()
 }

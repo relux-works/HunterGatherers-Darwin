@@ -59,8 +59,7 @@ internal fun Words.placementHint(
         else -> invoke("Rotate or move the tile", "Поверните или переместите тайл")
     }
 
-internal fun Words.site(option: Action, marker: Marker?): String {
-    if (marker == null) return role(option.role)
+private fun Words.featureArea(marker: Marker): String {
     val x =
         when {
             marker.origin.x < .37f -> -1
@@ -73,23 +72,36 @@ internal fun Words.site(option: Action, marker: Marker?): String {
             marker.origin.y > .63f -> 1
             else -> 0
         }
-    val area =
-        when (y * 3 + x) {
-            -4 -> invoke("upper left", "вверху слева")
-            -3 -> invoke("top", "вверху")
-            -2 -> invoke("upper right", "вверху справа")
-            -1 -> invoke("left", "слева")
-            0 -> invoke("center", "центр")
-            1 -> invoke("right", "справа")
-            2 -> invoke("lower left", "внизу слева")
-            3 -> invoke("bottom", "внизу")
-            else -> invoke("lower right", "внизу справа")
-        }
+    return when (y * 3 + x) {
+        -4 -> invoke("upper left", "вверху слева")
+        -3 -> invoke("top", "вверху")
+        -2 -> invoke("upper right", "вверху справа")
+        -1 -> invoke("left", "слева")
+        0 -> invoke("center", "центр")
+        1 -> invoke("right", "справа")
+        2 -> invoke("lower left", "внизу слева")
+        3 -> invoke("bottom", "внизу")
+        else -> invoke("lower right", "внизу справа")
+    }
+}
+
+internal fun Words.choiceLabel(option: Action, marker: Marker?, sites: List<Marker>): String {
+    val role = role(option.role)
+    if (marker == null || sites.count { it.option.role == option.role } <= 1) return role
+    val area = featureArea(marker)
+    val repeated = sites.any {
+        it.option.id != option.id && it.option.role == option.role && featureArea(it) == area
+    }
+    return if (repeated) "$role · $area · ${marker.number}" else "$role · $area"
+}
+
+internal fun Words.site(option: Action, marker: Marker?): String {
+    if (marker == null) return role(option.role)
     return listOf(
             invoke("Site ${marker.number}", "Участок ${marker.number}"),
             role(option.role),
             cell(marker.cell),
-            area,
+            featureArea(marker),
         )
         .joinToString(". ")
 }

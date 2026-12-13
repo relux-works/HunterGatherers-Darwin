@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      - name: Test Northern preview generation with macOS sips
+        run: python3 .scripts/apple/test-northern-previews.py -v
       - name: Install pinned project generators
         run: |
           .scripts/apple/install-tools.sh "$RUNNER_TEMP/tundra-tools"
@@ -41,6 +43,10 @@ jobs:
       - name: Exercise iOS with a real shared table on an isolated simulator
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
         run: .scripts/apple/check-mac.sh ios-test
+      - name: Rotate a staged local tile on a fresh iPad Simulator
+        if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
+        timeout-minutes: 12
+        run: .scripts/apple/check-mac.sh ipad-test
       - name: Build and verify standalone iPhone Simulator app ZIP
         id: sim_zip
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
@@ -64,6 +70,7 @@ jobs:
           path: |
             .temp/apple/ui.*/AppleTests.xcresult
             .temp/apple/ui.*/RoomUI.xcresult
+            .temp/apple/ui.*/IPadWindows.xcresult
           include-hidden-files: true
           if-no-files-found: warn
       - name: Retain game-window PNGs

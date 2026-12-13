@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -36,6 +37,17 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
         produceState<Map<String, Land>>(emptyMap(), game.deck) {
             value = model.art.definitions(game.deck)
         }
+    val skin = skinFor(game, model.prefs)
+    val unavailable by model.art.unavailableFirstLight.collectAsState()
+    val painted: PaintedAnchors =
+        remember(land, skin, unavailable) {
+            if (skin == FIRST_LIGHT)
+                land.values
+                    .filter { it.firstLight.isNotEmpty() && it.id !in unavailable }
+                    .associate { it.id to it.firstLight }
+            else emptyMap()
+        }
+    val displayedSites = remember(game.actions, game.board, painted) { markers(game, painted) }
     var selected by
         remember(
             room?.tableId,
@@ -160,26 +172,13 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                     rolePickerAt = cell
                     return
                 }
-                val targets = roleTargets(markers(game), map.camera.unit, map.tilt, displayDensity)
+                val targets = roleTargets(displayedSites, map.camera.unit, map.tilt, displayDensity)
                 if (cell in targets.chooser) {
                     rolePickerAt = cell
                     return
                 }
-                val hit =
-                    targets.sites
-                        .filter { it.cell == cell }
-                        .minByOrNull {
-                            val dx = (it.point.x - at.x) * map.camera.unit
-                            val dy = (it.point.y - at.y) * map.camera.unit * map.tilt
-                            dx * dx + dy * dy
-                        }
-                if (
-                    hit != null &&
-                        kotlin.math.hypot(
-                            (hit.point.x - at.x) * map.camera.unit,
-                            (hit.point.y - at.y) * map.camera.unit * map.tilt,
-                        ) <= 24f * displayDensity
-                ) {
+                val hit = targets.hit(cell, at, map.camera.unit, map.tilt, displayDensity)
+                if (hit != null) {
                     selectAction(hit.option)
                     return
                 }
@@ -194,19 +193,7 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (game.finished) {
-                Heading(w("The valley is complete", "Долина собрана"))
-                Text(
-                    game.winners.joinToString { game.players[it].name },
-                    color = Ember,
-                    fontWeight = FontWeight.Bold,
-                )
-                Detail(
-                    w(
-                        "Highest final score wins; ties share victory.",
-                        "Побеждает клан с наибольшим счётом. При равенстве победа общая.",
-                    )
-                )
-                for ((i, p) in game.players.withIndex()) ScoreRow(i, p)
+                FinalStandings(game.players, game.winners)
                 Primary(w("Return to camp", "Вернуться в лагерь"), model::camp, "return-camp")
             } else {
                 if (!myTurn || game.phase != "place")
@@ -283,7 +270,15 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                             ": " +
                             player.huts
                     )
-                    if (model.prefs.hints)
+                    val roleAvailable = game.actions.any { it.role != "pass" }
+                    if (model.prefs.hints && !roleAvailable)
+                        Detail(
+                            w(
+                                "Only Pass is available. Select it and confirm.",
+                                "Доступен только пас. Выберите его и подтвердите.",
+                            )
+                        )
+                    if (model.prefs.hints && roleAvailable)
                         Detail(
                             w(
                                 if (trayVisible) "Tap a marked site or choose its role below."
@@ -293,14 +288,12 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                             )
                         )
                     val sites =
-                        remember(game.actions, game.latest) {
-                            markers(game).associateBy { it.option.id }
-                        }
-                    if (!trayVisible) {
+                        remember(displayedSites) { displayedSites.associateBy { it.option.id } }
+                    if (!trayVisible && roleAvailable) {
                         RoleLegend(game.actions, action)
                     }
                     if (trayVisible)
-                        for ((i, opt) in game.actions.withIndex()) {
+                        for (opt in game.actions) {
                             if (opt.role == "pass") continue
                             val color by
                                 animateColorAsState(
@@ -331,13 +324,17 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                                             stateDescription = w.site(opt, sites[opt.id])
                                         },
                             ) {
-                                Text(
-                                    (if (action?.id == opt.id) "✓  " else "") +
-                                        (if (opt.anchor != null) "${i+1} · " else "") +
-                                        w.role(opt.role),
-                                    Modifier.padding(12.dp),
-                                    color = Paper,
-                                )
+                                Row(
+                                    Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    RoleIcon(opt.role, action?.id == opt.id)
+                                    Text(
+                                        w.choiceLabel(opt, sites[opt.id], displayedSites),
+                                        color = Paper,
+                                    )
+                                }
                             }
                         }
                 }
@@ -389,27 +386,57 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                         )
                     } else {
                         val pass = game.actions.firstOrNull { it.role == "pass" }
+                        val passLabel = w.role("pass")
+                        val confirmLabel = w("Confirm action", "Подтвердить")
                         val passChoice: @Composable () -> Unit = {
                             if (pass != null)
                                 FilterChip(
                                     selected = action == pass,
                                     onClick = { selectAction(pass) },
                                     enabled = active,
-                                    label = { Text(w.role("pass")) },
+                                    label = { Text(passLabel) },
                                     modifier =
                                         Modifier.heightIn(min = 48.dp).testTag("action-pass"),
                                 )
                         }
                         val accept: @Composable (Modifier) -> Unit = { bounds ->
                             Primary(
-                                w("Confirm action", "Подтвердить"),
+                                confirmLabel,
                                 { confirmAction() },
                                 "confirm-action",
                                 active && action != null,
                                 bounds,
                             )
                         }
-                        if (largeText && maxWidth < 380.dp) {
+                        val measure = androidx.compose.ui.text.rememberTextMeasurer()
+                        val labelStyle = MaterialTheme.typography.labelLarge
+                        val rowWidth =
+                            with(LocalDensity.current) {
+                                val passWidth =
+                                    measure
+                                        .measure(passLabel, labelStyle, maxLines = 1)
+                                        .size
+                                        .width
+                                        .toDp()
+                                val confirmWidth =
+                                    measure
+                                        .measure(
+                                            confirmLabel,
+                                            labelStyle.copy(fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                        )
+                                        .size
+                                        .width
+                                        .toDp()
+                                passWidth +
+                                    32.dp +
+                                    7.dp +
+                                    (confirmWidth + 48.dp).coerceAtLeast(64.dp)
+                            }
+                        if (
+                            (largeText && maxWidth < 380.dp) ||
+                                (pass != null && maxWidth < rowWidth)
+                        ) {
                             Column(
                                 Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -431,37 +458,85 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
             }
         }
     }
+    val overlay: @Composable (Rect, Rect?) -> Unit = { bounds, frame ->
+        PlacementOverlay(
+            game,
+            model.prefs,
+            model.art,
+            land[game.hand],
+            rotation,
+            active,
+            selected,
+            action,
+            drag,
+            bounds,
+            frame,
+            trayVisible,
+            { delta -> rotate(delta) },
+            { confirmPlacement() },
+            { option -> selectAction(option) },
+            { confirmAction() },
+            displayedSites,
+        )
+    }
+    val boardPane: @Composable (Modifier) -> Unit = { area ->
+        BoxWithConstraints(
+            area.clipToBounds(),
+            contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
+        ) {
+            BoardCanvas(
+                game,
+                model.prefs,
+                model.art,
+                land,
+                selected.takeIf { canChoose },
+                action,
+                active,
+                focus,
+                { cell, point -> pick(cell, point) },
+                rotation,
+                if (canChoose) { delta -> step(delta) } else null,
+                if (canChoose) { delta -> rotate(delta) } else null,
+                boardRoomStatus,
+                Modifier.fillMaxSize(),
+                draftDrag = drag,
+                onStage = { cell -> pickCell(cell) },
+                painted = painted,
+                toolbarBounds = toolsFrame.takeIf { drag.pointer == null },
+            )
+            val map = drag.viewport
+            // Wait for this board's actual size after a window change. Keeping
+            // the controls inside this pane also protects the app bar and tray.
+            if (
+                drag.pointer == null &&
+                    toolsFrame != null &&
+                    map != null &&
+                    map.size.width == constraints.maxWidth &&
+                    map.size.height == constraints.maxHeight
+            ) {
+                overlay(map.bounds, toolsFrame)
+            }
+        }
+    }
     Box(
         Modifier.fillMaxSize().onGloballyPositioned { rootBounds = it.boundsInWindow() },
         contentAlignment = androidx.compose.ui.AbsoluteAlignment.TopLeft,
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 5.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = model::camp, modifier = Modifier.testTag("camp")) {
-                    Text("△", color = Ember, style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        modeTitle(game.mode),
-                        color = Paper,
-                        fontFamily = DisplayFace,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (model.busy)
-                    CircularProgressIndicator(
-                        Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = Ember,
-                    )
+            val toolbarActions =
                 if (room != null && room.member.isNotEmpty())
-                    TextButton(onClick = { panel("chat") }, modifier = Modifier.testTag("chat")) {
-                        Text(w("Chat", "Чат") + (if (room.unread > 0) " · ${room.unread}" else ""))
-                    }
-                TextButton(onClick = { menu = true }, modifier = Modifier.testTag("table-menu")) {
-                    Text(w("Table menu", "Меню стола"))
-                }
-            }
+                    listOf(CampAction.Chat, CampAction.Menu)
+                else listOf(CampAction.Menu)
+            CampHeader(
+                modeTitle(game.mode),
+                model::camp,
+                toolbarActions,
+                { action ->
+                    if (action == CampAction.Chat) panel("chat") else menu = true
+                },
+                unread = room?.unread ?: 0,
+                busy = model.busy,
+            )
             if (room?.recovered == true)
                 Detail(
                     w(
@@ -498,24 +573,7 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                         Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        BoardCanvas(
-                            game,
-                            model.prefs,
-                            model.art,
-                            land,
-                            selected.takeIf { canChoose },
-                            action,
-                            active,
-                            focus,
-                            { cell, point -> pick(cell, point) },
-                            rotation,
-                            if (canChoose) { delta -> step(delta) } else null,
-                            if (canChoose) { delta -> rotate(delta) } else null,
-                            boardRoomStatus,
-                            Modifier.weight(1f).fillMaxHeight(),
-                            draftDrag = drag,
-                            onStage = { cell -> pickCell(cell) },
-                        )
+                        boardPane(Modifier.weight(1f).fillMaxHeight())
                         Surface(
                             Modifier.width(hudWidth).fillMaxHeight(),
                             color = Pine,
@@ -525,69 +583,56 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                         }
                     }
                 } else {
+                    val resultsHeight = maxHeight * if (largeText) .72f else .62f
                     Column(
                         Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        BoardCanvas(
-                            game,
-                            model.prefs,
-                            model.art,
-                            land,
-                            selected.takeIf { canChoose },
-                            action,
-                            active,
-                            focus,
-                            { cell, point -> pick(cell, point) },
-                            rotation,
-                            if (canChoose) { delta -> step(delta) } else null,
-                            if (canChoose) { delta -> rotate(delta) } else null,
-                            boardRoomStatus,
-                            Modifier.fillMaxWidth().weight(if (largeText) .42f else .59f),
-                            draftDrag = drag,
-                            onStage = { cell -> pickCell(cell) },
-                        )
-                        Surface(
-                            Modifier.fillMaxWidth().weight(if (largeText) .58f else .41f),
-                            color = Pine,
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            controls()
+                        if (game.finished) {
+                            Surface(
+                                Modifier.fillMaxWidth().heightIn(max = resultsHeight),
+                                color = Pine,
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Column(Modifier.verticalScroll(rememberScrollState())) { hud() }
+                            }
                         }
+                        boardPane(Modifier.fillMaxWidth().weight(if (largeText) .42f else .59f))
+                        if (!game.finished)
+                            Surface(
+                                Modifier.fillMaxWidth().weight(if (largeText) .58f else .41f),
+                                color = Pine,
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                controls()
+                            }
                     }
                 }
             }
         }
-        PlacementOverlay(
-            game,
-            model.prefs,
-            model.art,
-            land[game.hand],
-            rotation,
-            active,
-            selected,
-            action,
-            drag,
-            rootBounds,
-            toolsFrame,
-            trayVisible,
-            { delta -> rotate(delta) },
-            { confirmPlacement() },
-            { option -> selectAction(option) },
-            { confirmAction() },
-        )
+        if (drag.pointer != null) overlay(rootBounds, null)
     }
     if (rolePickerAt != null && active && game.phase == "action") {
         Sheet(w("Choose a role", "Выберите роль"), { rolePickerAt = null }) {
-            for (marker in markers(game).filter { it.cell == rolePickerAt }) {
-                Secondary(
-                    "${marker.number} · ${w.role(marker.option.role)}",
-                    {
+            for (marker in displayedSites.filter { it.cell == rolePickerAt }) {
+                OutlinedButton(
+                    onClick = {
                         selectAction(marker.option)
                         rolePickerAt = null
                     },
-                    "site-choice-${marker.option.id}",
-                )
+                    modifier =
+                        Modifier.heightIn(min = 48.dp)
+                            .testTag("site-choice-${marker.option.id}")
+                            .semantics {
+                                role = Role.RadioButton
+                                this.selected = action?.id == marker.option.id
+                                stateDescription = w.site(marker.option, marker)
+                            },
+                ) {
+                    RoleIcon(marker.option.role, action?.id == marker.option.id)
+                    Spacer(Modifier.width(8.dp))
+                    Text(w.choiceLabel(marker.option, marker, displayedSites), color = Paper)
+                }
             }
         }
     }

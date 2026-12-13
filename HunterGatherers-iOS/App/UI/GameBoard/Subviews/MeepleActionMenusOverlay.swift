@@ -6,6 +6,7 @@ extension UI.GameBoard.BoardView {
     struct MeepleActionMenusOverlay: View {
         let highlights: MeepleHighlights
         let highlightedRole: String?
+        let displayAnchors: [Int:VisualAnchor]
         let obstacles: [CGRect]
         @State private var hoveredSite: Int?
         @AccessibilityFocusState private var focusedSite: Int?
@@ -39,7 +40,7 @@ extension UI.GameBoard.BoardView {
             let diameter = min(53, max(32, 24 * zoom))
             let geometry: [CampRoleLayout.Site] = sites.map { site in
                 let point = GameBoardLogic.rotatedAnchorPoint(
-                    for: site.anchor, in: baseRect, rotation: tile.instance.rotation)
+                    for: displayAnchors[site.id] ?? site.anchor, in: baseRect, rotation: tile.instance.rotation)
                 let connection = tile.definition.connections.first { $0.id == site.id }
                 let art =
                     connection.map {

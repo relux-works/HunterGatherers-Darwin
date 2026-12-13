@@ -4,8 +4,8 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 cd "$root"
 mode=${1:-preflight}
-usage(){ echo "Usage: .scripts/apple/check-mac.sh preflight | macos | macos-visual | ios-build | ios-test [template-simulator-UUID]" >&2; exit 2; }
-case "$mode" in preflight|macos|macos-visual|ios-build) [[ $# -le 1 ]] || usage ;; ios-test) [[ $# -le 2 ]] || usage ;; *) usage ;; esac
+usage(){ echo "Usage: .scripts/apple/check-mac.sh preflight | macos | macos-visual | ios-build | ios-test [template-iPhone-UUID] | ipad-test [template-iPad-UUID]" >&2; exit 2; }
+case "$mode" in preflight|macos|macos-visual|ios-build) [[ $# -le 1 ]] || usage ;; ios-test|ipad-test) [[ $# -le 2 ]] || usage ;; *) usage ;; esac
 if [[ $mode == macos-visual ]]; then
     [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == macOS ]] || {
         echo "Desktop visual tests require a disposable GitHub-hosted macOS runner." >&2; exit 2
@@ -75,18 +75,24 @@ case "$mode" in
    exit "$suite_status"
    ;;
  ios-build) "${base[@]}" -scheme app-ios -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build ;;
- ios-test)
+ ios-test|ipad-test)
+   family=iPhone
+   if [[ $mode == ipad-test ]]; then family=iPad; fi
    template=${2:-}
    if [[ -n $template ]]; then [[ $template =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] || usage; fi
    fixture=$(mktemp -d "$scratch/ui.XXXXXX")
    xcrun simctl list devices available -j > "$fixture/devices.json"
-   python3 - "$fixture/devices.json" "$template" <<'PYDEVICE' > "$fixture/template"
-import json,sys
+   python3 - "$fixture/devices.json" "$template" "$family" <<'PYDEVICE' > "$fixture/template"
+import json,re,sys
+family = sys.argv[3]
 entries = [(runtime,device) for runtime,devices in json.load(open(sys.argv[1]))["devices"].items()
            for device in devices if "iOS-" in runtime and device.get("isAvailable", True)
-           and "iPhone" in device.get("deviceTypeIdentifier", "")
+           and family in device.get("deviceTypeIdentifier", "")
            and (not sys.argv[2] or device["udid"].upper()==sys.argv[2].upper())]
-if not entries: sys.exit("Install an iOS runtime and create an available iPhone simulator in Xcode.")
+if not entries: sys.exit(f"Install an iOS runtime and create an available {family} simulator in Xcode.")
+if family == "iPad":
+    # The simulation type and runtime are templates only. Never boot or reset the template.
+    entries.sort(key=lambda entry: tuple(map(int, re.findall(r"\d+", entry[0].split("iOS-")[-1]))))
 runtime, device = entries[-1]
 print(runtime); print(device["deviceTypeIdentifier"])
 PYDEVICE
@@ -100,6 +106,14 @@ PYDEVICE
      xcrun simctl delete "$serial" >/dev/null
    }
    trap cleanup EXIT
+   trap 'exit 143' TERM
+   trap 'exit 130' INT
+   if [[ $mode == ipad-test ]]; then
+       window_test ipad-local "$fixture/IPadWindows.xcresult" "${base[@]}" -scheme app-ios-shared-table -destination "id=$serial" \
+           -destination-timeout 120 -test-timeouts-enabled YES -maximum-test-execution-time-allowance 240 \
+           -only-testing:app-ios-room-ui-tests/IPadRotationUITests TUNDRA_VISUAL_CONTEXT=disposable-ipad
+       exit
+   fi
    start_table_fixture
    suite_status=0
    "${base[@]}" -scheme app-ios -testPlan TundraClans -destination "id=$serial" -resultBundlePath "$fixture/AppleTests.xcresult" test || suite_status=$?

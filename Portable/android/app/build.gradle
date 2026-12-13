@@ -94,8 +94,8 @@ android {
         applicationId 'org.tundraclans.game'
         minSdk 24
         targetSdk 36
-        versionCode 3
-        versionName '0.2.1'
+        versionCode 4
+        versionName '0.2.2'
         testInstrumentationRunner(archiveProbe ? 'org.tundraclans.game.ArchiveTestRunner' : 'androidx.test.runner.AndroidJUnitRunner')
         buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'false'
         // The native rules, LiveKit FFI and WebRTC libraries all ship these ABIs.
@@ -180,9 +180,10 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
             exclude '**/tests/**'
         })
         inputs.files(new File(portable.parentFile, 'Specs/tile_db_new.json'),
-                new File(portable.parentFile, 'Specs/tile_db.json'), new File(portable.parentFile, 'LICENSE'))
+                new File(portable.parentFile, 'Specs/tile_db.json'), new File(portable.parentFile, 'Specs/first_light_anchors.json'),
+                new File(portable.parentFile, 'LICENSE'))
         inputs.files(fileTree(new File(portable.parentFile, 'HunterGatherers-iOS/App/Assets/Assets.xcassets')) {
-            include 'TILES_ILLUSTRATED/**', 'TILES_DEBUG_SVG1/**', 'TILES_RASTER/*_384.imageset/**'
+            include 'TILES_ILLUSTRATED/**', 'TILES_DEBUG_SVG1/**', 'TILES_RASTER/*_384.imageset/**', 'TILES_DAWN/**', 'TILES_TUNDRA_DETAIL/**'
         })
     }
     variant.sources.assets.addGeneratedSourceDirectory(task, { it.outputDirectory })

@@ -320,10 +320,12 @@ test(
         await pass.click();
         await button(page, 'confirm').click();
         await page.locator('.result-title').waitFor();
-        assert.match(
-          await page.locator('#turn-panel').innerText(),
-          language === 'en' ? /The table shows/ : /Финальные очки/
-        );
+        const standings = page.locator('.standings');
+        assert.deepEqual(await standings.locator('thead th').allTextContents(),
+          language === 'en' ? ['Rank', 'Clan', 'Points'] : ['Место', 'Клан', 'Очки']);
+        assert.deepEqual(await standings.locator('tbody tr').evaluateAll(rows =>
+          rows.map(row => [...row.cells].map(cell => cell.textContent))),
+          [['1', 'Elm', '0'], ['1', 'Ash', '0']]);
         assert.ok(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)
         );

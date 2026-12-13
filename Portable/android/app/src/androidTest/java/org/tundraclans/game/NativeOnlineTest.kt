@@ -51,7 +51,7 @@ class NativeOnlineTest {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        ui.onNodeWithTag("close-sheet").performScrollTo().performClick()
+        ui.onNodeWithTag("close-sheet").performClick()
         ui.waitUntil(timeout) {
             ui.onAllNodesWithTag("next-cell").fetchSemanticsNodes().isNotEmpty()
         }

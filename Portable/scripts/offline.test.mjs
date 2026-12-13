@@ -103,13 +103,21 @@ test('offline nested installation and integrity-checked update', { timeout: 60_0
     const game = createGame({ mode: 'hg-classic', players: ['A', 'B'], seed: 42, tiles: catalog });
     const manifest = await (await fetch('./manifest.webmanifest')).json();
     const icons = await Promise.all(manifest.icons.map(async (icon) => (await fetch(icon.src)).ok));
+    const painting = new Image();
+    painting.src = './northern/' + catalog.tiles[0].id + '.png';
+    await painting.decode();
+    const overview = new Image();
+    overview.src = './northern-preview.png';
+    await overview.decode();
     return {
+      painting: [painting.naturalWidth, painting.naturalHeight, overview.naturalWidth],
       title: document.title,
       tiles: catalog.tiles.length,
       canPlay: legalPlacements(game).length > 0,
       icons
     };
   });
+  assert.deepEqual(result.painting, [432, 432, 1080]);
   assert.match(result.title, /Tundra Clans/i);
   assert.equal(result.tiles, 97);
   assert.equal(result.canPlay, true);

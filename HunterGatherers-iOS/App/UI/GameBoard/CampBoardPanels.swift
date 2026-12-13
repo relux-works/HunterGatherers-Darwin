@@ -5,6 +5,7 @@ import SwiftUI
 extension UI.GameBoard {
     struct BoardPreferencesView: View {
         @ObservedObject var state: GameBoardState
+        let catalog: TileDatabaseMode?
         @Environment(\.locale) private var locale
 
         @Environment(\.scenePhase) private var scenePhase
@@ -33,13 +34,12 @@ extension UI.GameBoard {
                         .font(.headline).foregroundStyle(CampStyle.paper)
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .center, spacing: 14) {
-                            BoardArtworkSample(skin: state.tileSkin, database: state.databaseMode,
-                                              trailMap: state.databaseMode == .legacy || state.renderMode == .skeleton,
+                            BoardArtworkSample(appearance: state.appearance(for: catalog), catalog: catalog,
                                               placedStart: state.boardSnapshot.tile(at: .init(x: 0, y: 0)))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(t("Tile artwork", "Оформление тайлов"))
                                     .font(.body.weight(.semibold)).accessibilityHidden(true)
-                                if state.databaseMode == .new {
+                                if catalog == .new {
                                     Picker(t("Tile artwork", "Оформление тайлов"), selection: artwork) {
                                         ForEach(TileSkin.allCases) { skin in Text(skinName(skin)).tag(skin.rawValue) }
                                         Text(t("Trail Map", "Карта троп")).tag("map")
@@ -47,9 +47,10 @@ extension UI.GameBoard {
                                     .labelsHidden().pickerStyle(.menu)
                                     .accessibilityLabel(t("Tile artwork", "Оформление тайлов"))
                                     .accessibilityIdentifier("board.settings.art")
+                                } else if catalog == .legacy {
+                                    CampAncientStylePicker(style: $state.ancientTileStyle, identifier: "board.settings.art")
                                 } else {
-                                    Text(t("Trail Map · Ancient Trails", "Карта троп · Древние тропы"))
-                                        .font(.callout).foregroundStyle(CampStyle.muted)
+                                    Text(t("Trail Map", "Карта троп")).font(.callout).foregroundStyle(CampStyle.muted)
                                 }
                             }
                             Spacer(minLength: 0)
@@ -184,37 +185,39 @@ extension UI.GameBoard {
 
     /// Use the same starting landscape for every style so players can compare the illustration itself.
     private struct BoardArtworkSample: View {
-        let skin: TileSkin
-        let database: TileDatabaseMode
-        let trailMap: Bool
+        let appearance: CampTileAppearance
+        let catalog: TileDatabaseMode?
         let placedStart: BoardTile?
+        @Environment(\.displayScale) private var displayScale
         @State private var mapSample: BoardTile?
 
         var body: some View {
-            ZStack {
+            let sample = placedStart ?? mapSample
+            let painting: Image?
+            if let sample { painting = appearance.image(for: sample.definition, pixelSize: Double(64 * displayScale)) }
+            else if appearance != .firstLight { painting = appearance.image(for: "START_01", pixelSize: Double(64 * displayScale)) }
+            else { painting = nil }
+            return ZStack {
                 CampStyle.night
-                if trailMap {
-                    if let tile = placedStart ?? mapSample {
-                        Canvas { context, size in
-                            var drawing = context
-                            GameBoardSkeletonRenderer.render(tile: tile, rect: CGRect(origin: .zero, size: size),
-                                scale: size.width / GameBoardLogic.baseTileSize, context: &drawing,
-                                colorForPalette: GameBoardSkeletonRenderer.color(for:))
-                        }
+                if let painting {
+                    painting.resizable().aspectRatio(contentMode: .fit)
+                } else if let tile = placedStart ?? mapSample {
+                    Canvas { context, size in
+                        var drawing = context
+                        GameBoardSkeletonRenderer.render(tile: tile, rect: CGRect(origin: .zero, size: size),
+                            scale: size.width / GameBoardLogic.baseTileSize, context: &drawing,
+                            colorForPalette: GameBoardSkeletonRenderer.color(for:))
                     }
-                } else {
-                    Image(skin.imageName(for: "START_01"))
-                        .resizable().aspectRatio(contentMode: .fit)
                 }
             }
             .frame(width: 64, height: 64)
             .clipShape(RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(CampStyle.paper.opacity(0.35)))
             .accessibilityHidden(true)
-            .task(id: trailMap && placedStart == nil ? database.filename : "") {
+            .task(id: placedStart == nil && (appearance == .firstLight || appearance == .trailMap) ? catalog?.filename : nil) {
                 mapSample = nil
-                guard trailMap, placedStart == nil else { return }
-                let definitions = try? await CampTileLibrary.shared.definitions(named: database.filename)
+                guard placedStart == nil, let catalog else { return }
+                let definitions = try? await CampTileLibrary.shared.definitions(named: catalog.filename)
                 guard !Task.isCancelled, let start = definitions?.first(where: { $0.deck == .start }) else { return }
                 mapSample = BoardTile(instance: .init(definitionID: start.id, coordinate: .init(x: 0, y: 0), rotation: .degrees0), definition: start)
             }

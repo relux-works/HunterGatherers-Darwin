@@ -13,35 +13,42 @@ const roleNames = {
 };
 export const roleName = (role) => t(roleNames[role] || 'action.pass');
 
-const glyphs = {
-  hunter: '<path d="M4 20 20 4M5 5c8 0 14 6 14 14L5 5Zm12-1h4v4"/>',
+// The same normalized paths as the native table's CampRoleGlyph. The DOM and settled
+// canvas pieces draw these lines at their own resolution.
+const figurePaths = {
+  fisher: 'M13 87Q44 15 77 15L81 66Q78 90 60 70M21 78L29 83',
   gatherer:
-    '<path d="M3 11h18l-3 9H6l-3-9Zm4 0 4-6m6 6-4-6M9 14v3m6-3v3"/><circle cx="7" cy="8" r="1"/>',
-  fisher:
-    '<path d="M2 12c4-5 10-7 15-2l5-3v10l-5-3c-5 5-11 3-15-2Z"/><circle cx="7" cy="11.5" r="1"/>',
-  hut: '<path d="m2 20 10-15 10 15H2Zm7 0 3-6 3 6M9 3l4 4m2-4-4 4"/>',
-  recall: '<path d="m8 4-6 6 6 6m-5-6h10c5 0 8 3 8 9"/>',
-  pass: '<path d="m4 5 10 7-10 7V5Zm14 0v14"/>',
-  left: '<path d="M9 5H3v6m1-5a8 8 0 1 1-1 10"/>',
-  right: '<path d="M15 5h6v6m-1-5a8 8 0 1 0 1 10"/>',
-  confirm: '<path d="m4 12 5 5L20 6"/>',
-  cancel: '<path d="m6 6 12 12M18 6 6 18"/>'
+    'M10 45H90L76 83H25ZM32 43Q50 -5 68 43M20 62H81M38 48L42 78M64 48L59 78',
+  hunter:
+    'M24 60Q15 78 28 86Q34 75 24 60M41 56Q49 72 39 81Q32 72 41 56' +
+    'M54 18Q45 36 58 44Q64 33 54 18M71 14Q79 30 69 39Q62 30 71 14',
+  hut: 'M9 83L50 18L92 83ZM35 80L50 51L65 80M42 8L55 27M58 8L47 24'
+};
+const commandPaths = {
+  recall: 'm8 4-6 6 6 6m-5-6h10c5 0 8 3 8 9',
+  pass: 'm4 5 10 7-10 7V5Zm14 0v14',
+  left: 'M9 5H3v6m1-5a8 8 0 1 1-1 10',
+  right: 'M15 5h6v6m-1-5a8 8 0 1 0 1 10',
+  confirm: 'm4 12 5 5L20 6',
+  cancel: 'm6 6 12 12M18 6 6 18'
 };
 export function roleIcon(key) {
-  return (
-    '<svg class="play-glyph" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
-    glyphs[key] +
-    '</svg>'
-  );
+  const figure = Object.hasOwn(figurePaths, key);
+  if (!figure && !Object.hasOwn(commandPaths, key)) return '';
+  const extent = figure ? 100 : 24;
+  const path = figure ? figurePaths[key] : commandPaths[key];
+  return `<svg class="play-glyph"${figure ? ` data-figure="${key}"` : ''} aria-hidden="true" focusable="false"
+    viewBox="0 0 ${extent} ${extent}" fill="none" stroke="currentColor"
+    stroke-width="${figure ? 7.5 : 1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 }
 
 const strokedGlyphs = new Map();
 export function paintOccupant(c, x, y, role, color) {
-  const shape = glyphs[role] || glyphs.gatherer;
-  let stroke = strokedGlyphs.get(role);
+  const figure = Object.hasOwn(figurePaths, role) ? role : 'gatherer';
+  let stroke = strokedGlyphs.get(figure);
   if (!stroke) {
-    stroke = new Path2D(shape.match(/<path d="([^"]+)"/)[1]);
-    strokedGlyphs.set(role, stroke);
+    stroke = new Path2D(figurePaths[figure]);
+    strokedGlyphs.set(figure, stroke);
   }
   c.save();
   c.translate(x, y);
@@ -52,19 +59,13 @@ export function paintOccupant(c, x, y, role, color) {
   c.lineWidth = 0.024;
   c.strokeStyle = '#233a30';
   c.stroke();
-  c.scale(0.011, 0.011);
-  c.translate(-12, -12);
-  c.lineWidth = 2.2;
+  c.scale(0.0028, 0.0028);
+  c.translate(-50, -50);
+  c.lineWidth = 7.5;
   c.lineCap = 'round';
   c.lineJoin = 'round';
   c.strokeStyle = '#162b23';
   c.stroke(stroke);
-  if (role === 'fisher' || role === 'gatherer') {
-    c.beginPath();
-    c.arc(7, role === 'fisher' ? 11.5 : 8, 1.1, 0, Math.PI * 2);
-    c.fillStyle = '#162b23';
-    c.fill();
-  }
   c.restore();
 }
 
@@ -72,10 +73,11 @@ function featureArt(def, connection) {
   const a = def?.connections?.find((f) => f.id === connection)?.assets;
   return !!a && (a.animals?.length || a.fish || a.mushrooms || a.menhir);
 }
-export function occupantSpot(def, occupant, rotation) {
-  const actual = rotatedAnchor(occupant.anchor, rotation);
+export function occupantSpot(def, occupant, rotation, positions) {
+  const actual = rotatedAnchor(positions?.[occupant.connection] || occupant.anchor, rotation);
   if (!featureArt(def, occupant.connection)) return { actual, marker: actual };
-  const protectedSpots = (def.visual_anchors?.features || [])
+  const features = positions ? Object.entries(positions).map(([id, p]) => ({...p, connection_id: Number(id)})) : def.visual_anchors?.features || [];
+  const protectedSpots = features
     .filter((f) => featureArt(def, f.connection_id))
     .map((f) => rotatedAnchor(f, rotation));
   let marker = actual,
@@ -324,6 +326,8 @@ export class PlacementUI {
   }
 
   update(m) {
+    const newChoice = this.stamp === m.stamp && this.lastChoice !== m.action ? m.action : null;
+    this.lastChoice = m.action;
     const wasFocused = this.layer.contains(document.activeElement);
     const previous = document.activeElement?.dataset;
     const focusCmd = wasFocused ? previous?.do : null,
@@ -342,6 +346,7 @@ export class PlacementUI {
       m.canAct,
       m.action,
       m.locale,
+      Boolean(m.displayAnchors),
       m.preview?.x,
       m.preview?.y,
       m.preview?.rotation,
@@ -366,7 +371,7 @@ export class PlacementUI {
             id,
             x: choice.x,
             y: choice.y,
-            anchor: rotatedAnchor(choice.anchor, tile.rotation),
+            anchor: rotatedAnchor(m.displayAnchors?.[tile.id]?.[choice.connection] || choice.anchor, tile.rotation),
             choices: [],
             tile
           };
@@ -383,13 +388,22 @@ export class PlacementUI {
           label = roles.map(roleName).join(' / ');
         b.title = label;
         b.setAttribute('aria-label', label);
-        b.setAttribute('aria-pressed', String(site.choices.some((o) => o.id === m.action)));
+        const selected = site.choices.find((o) => o.id === m.action);
+        b.setAttribute('aria-pressed', String(Boolean(selected)));
         if (roles.length > 1) {
           b.classList.add('mixed');
           b.setAttribute('aria-expanded', 'false');
           b.setAttribute('aria-controls', this.picker.id);
         }
         b.innerHTML = roles.map(roleIcon).join('');
+        if (selected) {
+          const icon = b.children[roles.indexOf(selected.role)];
+          if (roles.length > 1) {
+            icon.classList.add('chosen-figure');
+            b.setAttribute('aria-description', roleName(selected.role));
+          }
+          if (selected.id === newChoice) icon.classList.add('figure-picked');
+        }
         for (const [event, value] of [
           ['pointerenter', site.id],
           ['pointerleave', null],
@@ -438,7 +452,9 @@ export class PlacementUI {
         );
         complete.classList.add('main');
         complete.textContent = selected ? t('tile.done') : t('tile.pass');
-        this.strip.append(roles, complete);
+        const offersRoles = m.actions.some(option => option.role !== 'pass');
+        if (offersRoles) this.strip.append(roles);
+        this.strip.append(complete);
       }
     }
     if (
@@ -626,6 +642,8 @@ export class PlacementUI {
         ].join('/');
         box =
           this.roleBox &&
+          this.roleBox.w === this.strip.offsetWidth &&
+          this.roleBox.h === this.strip.offsetHeight &&
           area(this.roleBox, rect) < 1 &&
           (!cameraBox || area(this.roleBox, cameraBox) < 1)
             ? this.roleBox
@@ -646,7 +664,7 @@ export class PlacementUI {
     }
     for (const site of groups) {
       const [x, y] = b.screen(site.x + site.anchor.x, site.y + site.anchor.y);
-      const size = clamp(b.size * 0.4, 38, 46),
+      const size = clamp(b.size * 0.4, 44, 46),
         radius = size / 2,
         step = size + 3;
       const artwork = featureArt(b.definitions.get(site.tile.id), site.choices[0].connection);

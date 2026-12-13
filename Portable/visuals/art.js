@@ -1,3 +1,4 @@
+import * as northernInk from './northern-ink.js';
 // Original map marks. Coordinates are normalized to the unrotated tile definition.
 export const colors = ['#e9b65d', '#ed856e', '#8fc399', '#86c4dc', '#c7a2db'];
 const paths = {
@@ -294,15 +295,43 @@ function terrainAt(x, y, sites) {
   }
   return kind;
 }
-export function tileArtwork(tile, pixelSize = 144) {
-  // A full-board overview needs many small tiles in its first frame. Generate
-  // only the detail it can display, and reuse a larger cached image on zoom-out.
-  const n = pixelSize <= 60 ? 48 : pixelSize <= 100 ? 96 : 144;
-  for (const available of [n, 96, 144]) {
-    if (available < n) continue;
-    const cached = artCache.get(tile.id + '/' + available);
-    if (cached) return cached;
+const previewBudget = 2 * 1024 * 1024;
+let previewPixels = 0;
+function thumbnail(tile, pixelSize, detailed) {
+  const size = pixelSize <= 60 ? 48 : pixelSize <= 100 ? 96 : 144;
+  const prefix = (detailed ? 'north/' : 'archive/') + tile.id + '/';
+  for (const available of [48, 96, 144]) {
+    if (available < size) continue;
+    const key = prefix + available;
+    const cached = artCache.get(key);
+    if (cached) {
+      artCache.delete(key);
+      artCache.set(key, cached);
+      return cached;
+    }
   }
+  const surface = renderNorthern(tile, size, detailed ? northernInk : undefined);
+  artCache.set(prefix + size, surface);
+  previewPixels += size * size;
+  while (previewPixels > previewBudget) {
+    const [key, oldest] = artCache.entries().next().value;
+    artCache.delete(key);
+    previewPixels -= oldest.width * oldest.height;
+  }
+  return surface;
+}
+export function tileArtwork(tile, pixelSize = 144) {
+  return thumbnail(tile, pixelSize, false);
+}
+export function northernPreview(tile, pixelSize = 144) {
+  return thumbnail(tile, pixelSize, true);
+}
+export function fullNorthernPainting(tile) {
+  return renderNorthern(tile, 432, northernInk);
+}
+
+// Exported for offline image authoring. Game frames use the bounded density tiers above.
+function renderNorthern(tile, n, detail) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = n;
   const c = canvas.getContext('2d');
@@ -320,6 +349,10 @@ export function tileArtwork(tile, pixelSize = 144) {
     }
   });
   const grainRandom = random(hash(tile.id + '/grain'));
+  const grainSide = 72;
+  const grainGrid = detail
+    ? Float32Array.from({ length: grainSide * grainSide }, () => grainRandom() - 0.5)
+    : null;
   const pixels = c.createImageData(n, n);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
@@ -329,7 +362,20 @@ export function tileArtwork(tile, pixelSize = 144) {
         sites
       );
       const base = terrains[kind];
-      const grain = (grainRandom() - 0.5) * 8 + 3 * Math.sin((x * 10.8 + y * 7.2) / n);
+      let fiber;
+      if (grainGrid) {
+        const fx = (x / n) * (grainSide - 1),
+          fy = (y / n) * (grainSide - 1),
+          gx = Math.floor(fx),
+          gy = Math.floor(fy);
+        const dx = fx - gx,
+          dy = fy - gy,
+          index = gy * grainSide + gx;
+        fiber =
+          (grainGrid[index] * (1 - dx) + grainGrid[index + 1] * dx) * (1 - dy) +
+          (grainGrid[index + grainSide] * (1 - dx) + grainGrid[index + grainSide + 1] * dx) * dy;
+      } else fiber = grainRandom() - 0.5;
+      const grain = fiber * 8 + 3 * Math.sin((x * 10.8 + y * 7.2) / n);
       const k = (y * n + x) * 4;
       pixels.data[k] = base[0] + grain;
       pixels.data[k + 1] = base[1] + grain;
@@ -357,51 +403,54 @@ export function tileArtwork(tile, pixelSize = 144) {
         0.7
       );
   }
-  for (const [i, v] of tile.connections.entries()) {
-    if (v.type !== 'RIVER_SEGMENT') continue;
-    const [ax, ay] = centers[i].map((q) => q * 100);
-    const links = v.connects
-      .filter((s) => s !== 'CENTER')
-      .map((s) => edgeMid[s[0]])
-      .filter(Boolean);
-    if (!links.length) continue;
-    c.beginPath();
-    const [px, py] = links[0].map((q) => q * 100);
-    c.moveTo(px, py);
-    c.quadraticCurveTo(px * 0.6 + ax * 0.4, py * 0.6 + ay * 0.4, ax, ay);
-    if (links.length > 1) {
-      const [qx, qy] = links[1].map((q) => q * 100);
-      c.quadraticCurveTo(ax * 0.4 + qx * 0.6, ay * 0.4 + qy * 0.6, qx, qy);
-    } else if (tile.has_lake) c.lineTo(50, 50);
-    c.strokeStyle = '#496d60';
-    c.lineWidth = 10;
-    c.stroke();
-    c.strokeStyle = '#80b5a3';
-    c.lineWidth = 7;
-    c.stroke();
-    c.strokeStyle = '#b8d5b8';
-    c.lineWidth = 1;
-    c.stroke();
-    for (const p of links.slice(2)) {
-      line(
-        c,
-        [
-          [ax, ay],
-          [p[0] * 100, p[1] * 100]
-        ],
-        '#80b5a3',
-        7
-      );
+  if (detail) detail.paintWater(c, tile, centers, random(hash(tile.id + '/water')));
+  else {
+    for (const [i, v] of tile.connections.entries()) {
+      if (v.type !== 'RIVER_SEGMENT') continue;
+      const [ax, ay] = centers[i].map((q) => q * 100);
+      const links = v.connects
+        .filter((s) => s !== 'CENTER')
+        .map((s) => edgeMid[s[0]])
+        .filter(Boolean);
+      if (!links.length) continue;
+      c.beginPath();
+      const [px, py] = links[0].map((q) => q * 100);
+      c.moveTo(px, py);
+      c.quadraticCurveTo(px * 0.6 + ax * 0.4, py * 0.6 + ay * 0.4, ax, ay);
+      if (links.length > 1) {
+        const [qx, qy] = links[1].map((q) => q * 100);
+        c.quadraticCurveTo(ax * 0.4 + qx * 0.6, ay * 0.4 + qy * 0.6, qx, qy);
+      } else if (tile.has_lake) c.lineTo(50, 50);
+      c.strokeStyle = '#496d60';
+      c.lineWidth = 10;
+      c.stroke();
+      c.strokeStyle = '#80b5a3';
+      c.lineWidth = 7;
+      c.stroke();
+      c.strokeStyle = '#b8d5b8';
+      c.lineWidth = 1;
+      c.stroke();
+      for (const p of links.slice(2)) {
+        line(
+          c,
+          [
+            [ax, ay],
+            [p[0] * 100, p[1] * 100]
+          ],
+          '#80b5a3',
+          7
+        );
+      }
     }
-  }
-  if (tile.has_lake) {
-    c.fillStyle = '#618f82';
-    c.beginPath();
-    c.ellipse(50, 50, 13, 10, -0.3, 0, 7);
-    c.fill();
-    c.strokeStyle = '#a1c5ab';
-    c.lineWidth = 1.4;
-    c.stroke();
+    if (tile.has_lake) {
+      c.fillStyle = '#618f82';
+      c.beginPath();
+      c.ellipse(50, 50, 13, 10, -0.3, 0, 7);
+      c.fill();
+      c.strokeStyle = '#a1c5ab';
+      c.lineWidth = 1.4;
+      c.stroke();
+    }
   }
   tile.connections.forEach((v, i) => {
     const a = v.assets || {};
@@ -420,6 +469,10 @@ export function tileArtwork(tile, pixelSize = 144) {
         Math.max(8, Math.min(89, x * 100 + (j - (marks.length - 1) / 2) * 11)),
         Math.max(10, Math.min(89, y * 100 + 2))
       );
+      if (detail && detail.drawMark(c, mark, a, marks.length)) {
+        c.restore();
+        return;
+      }
       c.scale(mark === 'fish' ? 0.64 : 0.63, mark === 'fish' ? 0.64 : 0.63);
       if (a.animals?.includes(mark)) c.translate(-7, 1);
       c.strokeStyle = '#eee1a9';
@@ -446,23 +499,37 @@ export function tileArtwork(tile, pixelSize = 144) {
       ],
       '#805538'
     );
-    c.fillStyle = '#f7e3ac';
-    c.font = 'bold 12px serif';
-    c.textAlign = 'center';
-    c.fillText('✦', 88, 16);
+    if (detail) detail.star(c);
+    else {
+      c.fillStyle = '#f7e3ac';
+      c.font = 'bold 12px serif';
+      c.textAlign = 'center';
+      c.fillText('✦', 88, 16);
+    }
   }
   c.strokeStyle = '#4b4d3299';
   c.lineWidth = 1;
   c.strokeRect(0.5, 0.5, 99, 99);
   c.restore();
-  artCache.set(tile.id + '/' + n, canvas);
   return canvas;
 }
 export function drawRotated(c, image, x, y, size, rotation = 0) {
   c.save();
   c.translate(x + size / 2, y + size / 2);
   c.rotate((rotation * Math.PI) / 2);
-  c.drawImage(image, -size / 2, -size / 2, size, size);
+  if (image.source)
+    c.drawImage(
+      image.source,
+      image.left,
+      image.top,
+      image.side,
+      image.side,
+      -size / 2,
+      -size / 2,
+      size,
+      size
+    );
+  else c.drawImage(image, -size / 2, -size / 2, size, size);
   c.restore();
 }
 export function rotatedAnchor(anchor, rotation = 0) {

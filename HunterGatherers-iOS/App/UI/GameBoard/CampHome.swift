@@ -163,10 +163,19 @@ struct CampRulesetCards: View {
     @Binding var selection: String
     var compact: Bool
     @Environment(\.locale) private var locale
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
         layout { card(.tundra); card(.classic) }
+    }
+
+    @ViewBuilder private func cardArtwork(tundra: Bool, side: CGFloat) -> some View {
+        if tundra {
+            if let painting = CampTileAppearance.modern(.northern).image(for: "MEN_FOREST_S_HUNTINGTRAP_01", pixelSize: Double(side * displayScale)) {
+                painting.resizable().interpolation(.high).scaledToFill()
+            } else { CampMark().padding(5) }
+        } else { Image(TileSkin.raster.imageName(for: "START_01")).resizable().interpolation(.high).scaledToFill() }
     }
 
     private func card(_ mode: GameRuleset) -> some View {
@@ -179,8 +188,7 @@ struct CampRulesetCards: View {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) { selection = mode.rawValue }
         } label: {
             HStack(spacing: compact ? 12 : 15) {
-                Image((tundra ? TileSkin.northern : TileSkin.raster).imageName(for: tundra ? "MEN_FOREST_S_HUNTINGTRAP_01" : "START_01"))
-                    .resizable().interpolation(.high).scaledToFill()
+                cardArtwork(tundra: tundra, side: compact ? 54 : 74)
                     .frame(width: compact ? 54 : 74, height: compact ? 54 : 74)
                     .clipShape(RoundedRectangle(cornerRadius: 5)).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {

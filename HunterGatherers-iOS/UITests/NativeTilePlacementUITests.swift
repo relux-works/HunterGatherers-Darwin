@@ -56,50 +56,7 @@ final class NativeTilePlacementUITests: XCTestCase {
         press(button("local.entry"))
         press(button("local.start"))
         let hand = element("board.hand")
-        // macOS may duplicate both dialog choices in the Touch Bar. Only the visible pair
-        // inside a real application window is eligible for this disposable-profile approval.
-        func replacementInGameWindow() -> XCUIElement? {
-            #if os(iOS)
-            // UIKit may present this native confirmation above the game's window subtree. The
-            // test has already verified the dedicated simulator and requested a normal new game.
-            let choice = app.buttons["Start a new game"].firstMatch
-            return choice.exists && choice.isEnabled && choice.isHittable ? choice : nil
-            #else
-            for window in app.windows.containing(.button, identifier: "Keep saved game").allElementsBoundByIndex {
-                let frame = window.frame
-                let containers =
-                    window.sheets.allElementsBoundByIndex + window.alerts.allElementsBoundByIndex
-                    + window.popovers.allElementsBoundByIndex
-                let prompt = NSPredicate(
-                    format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "current local table will be replaced",
-                    "current local table will be replaced")
-                // Some OS versions expose an alert as its own application window, instead of an AXSheet child.
-                let promptWindow = window.staticTexts.matching(prompt).firstMatch.exists ? [window] : []
-                for surface in containers + promptWindow {
-                    let keep = surface.buttons.matching(identifier: "Keep saved game").allElementsBoundByIndex
-                    let start = surface.buttons.matching(identifier: "Start a new game").allElementsBoundByIndex
-                    func visible(_ option: XCUIElement) -> Bool {
-                        option.exists && option.isEnabled && option.isHittable && !option.frame.isEmpty
-                            && frame.contains(CGPoint(x: option.frame.midX, y: option.frame.midY))
-                    }
-                    if keep.contains(where: visible), let choice = start.first(where: visible) { return choice }
-                }
-            }
-            return nil
-            #endif
-        }
-        let decisionDeadline = Date().addingTimeInterval(30)
-        while !hand.exists {
-            if let choice = replacementInGameWindow() {
-                press(choice)
-                break
-            }
-            guard Date() < decisionDeadline else {
-                XCTFail("Expected a real hand or the visible replacement sheet in the game window")
-                return
-            }
-            _ = hand.waitForExistence(timeout: 0.3)
-        }
+        awaitNewHand(in: app, hand: hand, press: press)
         let canvas = element("board.canvas")
         XCTAssertTrue(hand.waitForExistence(timeout: 25))
         XCTAssertTrue(canvas.waitForExistence(timeout: 15))
@@ -230,6 +187,143 @@ final class NativeTilePlacementUITests: XCTestCase {
             recordedPlacement.waitForExistence(timeout: 15),
             "The chronicle must contain the confirmed placement even if scoring followed it.")
     }
+    // A real native app picks the 95-tile catalog, switches its styles, and restores the original two-clan board after relaunch.
+    @MainActor func testFirstLightAndTrailMapResumeTheSameAncientGame() throws {
+        continueAfterFailure = false
+        let (app, platform) = try disposableApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-tundra.shared.language", "en"]
+        app.launch()
+        defer { app.terminate() }
+        func visible(_ id: String) -> XCUIElement {
+            #if os(macOS)
+            app.windows.descendants(matching: .any).matching(identifier: id).firstMatch
+            #else
+            app.descendants(matching: .any).matching(identifier: id).firstMatch
+            #endif
+        }
+        func press(_ item: XCUIElement) {
+            XCTAssertTrue(item.waitForExistence(timeout: 20))
+            #if os(iOS)
+                if item.identifier == "rules.classic" || item.identifier == "local.edition"
+                    || item.identifier == "local.ancient.art"
+                {
+                    for _ in 0..<4 where !item.isHittable { app.swipeUp() }
+                }
+            #endif
+            expectation(for: NSPredicate(format: "isEnabled == true AND isHittable == true"), evaluatedWith: item)
+            waitForExpectations(timeout: 15)
+            #if os(macOS)
+                item.click()
+            #else
+                item.tap()
+            #endif
+        }
+        func select(_ title: String, in picker: XCUIElement) {
+            press(picker)
+            #if os(macOS)
+                press(app.menus.menuItems[title].firstMatch)
+            #else
+                press(app.buttons[title].firstMatch)
+            #endif
+        }
+        func expectSelection(_ title: String, in picker: XCUIElement) {
+            let selected = NSPredicate(format: "value CONTAINS[c] %@ OR label CONTAINS[c] %@", title, title)
+            expectation(for: selected, evaluatedWith: picker)
+            waitForExpectations(timeout: 15)
+        }
+        press(visible("local.entry"))
+        press(visible("rules.classic"))
+        select("Ancient Trails · 95", in: visible("local.edition"))
+        let setupStyle = visible("local.ancient.art")
+        select("First Light", in: setupStyle)
+        expectSelection("First Light", in: setupStyle)
+        press(visible("local.start"))
+        let hand = visible("board.hand")
+        awaitNewHand(in: app, hand: hand, press: press)
+        XCTAssertTrue(hand.waitForExistence(timeout: 25))
+        press(visible("board.nextCell"))
+        let confirm = visible("board.place")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 15))
+        for _ in 0..<3 where !confirm.isEnabled { press(visible("board.preview.right")) }
+        press(confirm)
+        press(visible("board.pass"))
+        XCTAssertTrue(hand.waitForExistence(timeout: 25))
+        try attachWindow(app, after: "board.hand", named: platform + "-ancient-first-light")
+        press(visible("board.settings"))
+        let art = visible("board.settings.art")
+        expectSelection("First Light", in: art)
+        select("Trail Map", in: art)
+        expectSelection("Trail Map", in: art)
+        press(visible("board.settings.close"))
+        try attachWindow(app, after: "board.hand", named: platform + "-ancient-trail-map")
+        app.terminate()
+        app.launch()
+        press(visible("local.resume"))
+        XCTAssertTrue(hand.waitForExistence(timeout: 25))
+        press(visible("board.history"))
+        let recorded = app.windows.descendants(matching: .any).matching(identifier: "board.history.event")
+            .matching(
+                NSPredicate(
+                    format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "Placed a land tile", "Placed a land tile"
+                )
+            ).firstMatch
+        XCTAssertTrue(recorded.waitForExistence(timeout: 15))
+        press(visible("board.history.close"))
+        press(visible("board.settings"))
+        expectSelection("Trail Map", in: art)
+        select("First Light", in: art)
+        expectSelection("First Light", in: art)
+        press(visible("board.settings.close"))
+        XCTAssertTrue(visible("board.tile.0.0").waitForExistence(timeout: 15))
+    }
+
+    @MainActor private func awaitNewHand(in app: XCUIApplication, hand: XCUIElement, press: (XCUIElement) -> Void) {
+        // macOS may duplicate both dialog choices in the Touch Bar. Only the visible pair
+        // inside a real application window is eligible for this disposable-profile approval.
+        func replacementInGameWindow() -> XCUIElement? {
+            #if os(iOS)
+            // UIKit may present this native confirmation above the game's window subtree. The
+            // test has already verified the dedicated simulator and requested a normal new game.
+            let choice = app.buttons["Start a new game"].firstMatch
+            return choice.exists && choice.isEnabled && choice.isHittable ? choice : nil
+            #else
+            for window in app.windows.containing(.button, identifier: "Keep saved game").allElementsBoundByIndex {
+                let frame = window.frame
+                let containers =
+                    window.sheets.allElementsBoundByIndex + window.alerts.allElementsBoundByIndex
+                    + window.popovers.allElementsBoundByIndex
+                let prompt = NSPredicate(
+                    format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "current local table will be replaced",
+                    "current local table will be replaced")
+                // Some OS versions expose an alert as its own application window, instead of an AXSheet child.
+                let promptWindow = window.staticTexts.matching(prompt).firstMatch.exists ? [window] : []
+                for surface in containers + promptWindow {
+                    let keep = surface.buttons.matching(identifier: "Keep saved game").allElementsBoundByIndex
+                    let start = surface.buttons.matching(identifier: "Start a new game").allElementsBoundByIndex
+                    func visible(_ option: XCUIElement) -> Bool {
+                        option.exists && option.isEnabled && option.isHittable && !option.frame.isEmpty
+                            && frame.contains(CGPoint(x: option.frame.midX, y: option.frame.midY))
+                    }
+                    if keep.contains(where: visible), let choice = start.first(where: visible) { return choice }
+                }
+            }
+            return nil
+            #endif
+        }
+        let decisionDeadline = Date().addingTimeInterval(30)
+        while !hand.exists {
+            if let choice = replacementInGameWindow() {
+                press(choice)
+                break
+            }
+            guard Date() < decisionDeadline else {
+                XCTFail("Expected a real hand or the visible replacement sheet in the game window")
+                return
+            }
+            _ = hand.waitForExistence(timeout: 0.3)
+        }
+    }
+
     private enum ProfileError: Error { case unsafeApplication }
 
     @MainActor private func disposableApplication() throws -> (XCUIApplication, String) {

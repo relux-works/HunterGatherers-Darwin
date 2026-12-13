@@ -9,8 +9,12 @@ import android.graphics.RectF
 import android.util.LruCache
 import androidx.core.graphics.PathParser
 import com.caverock.androidsvg.SVG
+import java.io.IOException
 import kotlin.math.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -31,9 +35,60 @@ internal data class Land(
     val features: List<Feature>,
     val lake: Boolean,
     val special: String,
+    val firstLight: Map<Int, Anchor> = emptyMap(),
 )
 
 internal data class Sprite(val deck: String, val skin: String, val id: String, val side: Int)
+
+private const val CACHE_BYTES = 24 * 1024 * 1024
+private const val OVERVIEW = 96
+private const val NORTHERN_THUMBNAIL = 144
+private const val DETAIL = 432
+
+/**
+ * Requested side is in physical display pixels. At crowded tablet/desktop zooms all visible sprites
+ * must fit the shared LRU, including the hand.
+ */
+internal fun northernSide(pixels: Float, visibleCount: Int = 1): Int =
+    when {
+        pixels <= OVERVIEW -> OVERVIEW
+        pixels <= NORTHERN_THUMBNAIL -> NORTHERN_THUMBNAIL
+        pixels <= DETAIL / 2 || visibleCount > CACHE_BYTES / (4 * DETAIL * DETAIL) - 2 -> DETAIL / 2
+        else -> DETAIL
+    }
+
+internal fun northernPainting(
+    id: String,
+    side: Int,
+    open: (String) -> java.io.InputStream,
+): Bitmap {
+    val detail =
+        try {
+            open("northern/$id.png").use {
+                BitmapFactory.decodeStream(
+                    it,
+                    null,
+                    BitmapFactory.Options().apply {
+                        inSampleSize =
+                            when {
+                                side <= OVERVIEW -> 4
+                                side <= DETAIL / 2 -> 2
+                                else -> 1
+                            }
+                    },
+                )
+            }
+        } catch (_: IOException) {
+            null
+        }
+    if (detail != null) {
+        if (side > NORTHERN_THUMBNAIL || detail.width <= side) return detail
+        // The small overview and enlarged role view should keep the same
+        // silhouettes. Only this sampled intermediate is owned here.
+        return Bitmap.createScaledBitmap(detail, side, side, true).also { detail.recycle() }
+    }
+    return open("native-tiles/$id.png").use { requireNotNull(BitmapFactory.decodeStream(it)) }
+}
 
 internal fun trailAnchor(slots: List<String>): Anchor {
     // Older decks omit many visual anchors. The archive joins each feature
@@ -73,8 +128,24 @@ internal fun trailAnchor(slots: List<String>): Anchor {
  * use their own diagram instead of guessing artwork IDs.
  */
 internal class TileArt(private val assets: AssetManager) {
+    private val missingPaintings = MutableStateFlow<Set<String>>(emptySet())
+    val unavailableFirstLight = missingPaintings.asStateFlow()
+    private val paintedPositions: PaintedAnchors by lazy {
+        try {
+            val files = assets.list("classic/first-light").orEmpty().toSet()
+            val doc =
+                assets.open("data/first-light-anchors.json").bufferedReader().use {
+                    JSONObject(it.readText())
+                }
+            readPaintedAnchors(doc, files)
+        } catch (_: IOException) {
+            emptyMap()
+        } catch (_: org.json.JSONException) {
+            emptyMap()
+        }
+    }
     private val cache =
-        object : LruCache<Sprite, Bitmap>(24 * 1024 * 1024) {
+        object : LruCache<Sprite, Bitmap>(CACHE_BYTES) {
             override fun sizeOf(key: Sprite, value: Bitmap) = value.allocationByteCount
         }
     private val catalog = mutableMapOf<String, Map<String, Land>>()
@@ -141,6 +212,13 @@ internal class TileArt(private val assets: AssetManager) {
                                 features,
                                 t.optBoolean("has_lake") || features.any { it.type == "LAKE" },
                                 t.optString("special", "NONE"),
+                                if (deck == OLD_DECK)
+                                    paintedPositions[id]
+                                        ?.takeIf { map ->
+                                            map.keys == features.map { it.id }.toSet()
+                                        }
+                                        .orEmpty()
+                                else emptyMap(),
                             )
                     }
                 }
@@ -151,6 +229,26 @@ internal class TileArt(private val assets: AssetManager) {
 
     fun cached(k: Sprite): Bitmap? = cache.get(k)
 
+    /**
+     * Keep the same painted tile visible while its higher-resolution bucket loads. Readiness still
+     * uses cached() and requires the requested bucket to finish.
+     */
+    fun display(k: Sprite): Bitmap? {
+        cached(k)?.let {
+            return it
+        }
+        if (k.skin != "tundra" || k.side <= OVERVIEW) return null
+        if (k.side > DETAIL / 2)
+            cached(k.copy(side = DETAIL / 2))?.let {
+                return it
+            }
+        if (k.side > NORTHERN_THUMBNAIL)
+            cached(k.copy(side = NORTHERN_THUMBNAIL))?.let {
+                return it
+            }
+        return cached(k.copy(side = OVERVIEW))
+    }
+
     suspend fun sprite(key: Sprite, land: Land): Bitmap =
         withContext(Dispatchers.Default) {
             cache.get(key)?.let {
@@ -158,6 +256,36 @@ internal class TileArt(private val assets: AssetManager) {
             }
             val result =
                 when (key.skin) {
+                    FIRST_LIGHT -> {
+                        val painted =
+                            if (
+                                key.deck == OLD_DECK &&
+                                    land.firstLight.isNotEmpty() &&
+                                    land.id !in missingPaintings.value
+                            ) {
+                                try {
+                                    assets.open("classic/first-light/${land.id}.png").use { input ->
+                                        BitmapFactory.decodeStream(
+                                            input,
+                                            null,
+                                            BitmapFactory.Options().apply {
+                                                inSampleSize =
+                                                    when {
+                                                        key.side <= 96 -> 4
+                                                        key.side <= 192 -> 2
+                                                        else -> 1
+                                                    }
+                                            },
+                                        )
+                                    }
+                                } catch (_: IOException) {
+                                    null
+                                }
+                            } else null
+                        if (painted == null && land.firstLight.isNotEmpty())
+                            missingPaintings.update { it + land.id }
+                        painted ?: trailMap(land, key.side)
+                    }
                     "living-ink",
                     "scout-marks" -> svg(key.skin, land.id, key.side)
                     "woodcut" ->
@@ -181,9 +309,8 @@ internal class TileArt(private val assets: AssetManager) {
                             }
                     "trail-map" -> trailMap(land, key.side.coerceAtMost(384))
                     "tundra" ->
-                        assets.open("native-tiles/${land.id}.png").use {
-                            requireNotNull(BitmapFactory.decodeStream(it))
-                        }
+                        if (key.deck == NEW_DECK) northernPainting(land.id, key.side, assets::open)
+                        else trailMap(land, key.side.coerceAtMost(384))
                     else -> throw IllegalArgumentException("Unknown tile artwork")
                 }
             cache.put(key, result)

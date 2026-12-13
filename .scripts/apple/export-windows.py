@@ -10,9 +10,10 @@ import sys
 import tempfile
 
 LOCAL = {"home", "local-setup", "first-turn", "settings", "chronicle"}
-GESTURE = {"local-draft", "local-follower"}
+GESTURE = {"local-draft", "local-follower", "ancient-first-light", "ancient-trail-map"}
 SHARED = {"shared-setup", "shared-board", "shared-mismatch", "shared-draft", "shared-committed", "shared-follower", "shared-chat"}
-EXPECTED = {"macos-local": LOCAL | {"ru-home", "ru-restored", "ru-settings"}, "ios-local": LOCAL,
+IPAD = {"portrait-draft", "landscape-draft", "landscape-follower"}
+EXPECTED = {"ipad-local": IPAD, "macos-local": LOCAL | {"ru-home", "ru-restored", "ru-settings"}, "ios-local": LOCAL,
             "macos-gesture": GESTURE, "ios-gesture": GESTURE, "macos-shared": SHARED, "ios-shared": SHARED}
 
 

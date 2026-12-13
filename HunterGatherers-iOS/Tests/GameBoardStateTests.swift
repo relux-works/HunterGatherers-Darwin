@@ -5,6 +5,30 @@ import HunterGatherersCore
 import HunterGatherersGameLoop
 
 struct GameBoardStateTests {
+    // Final feature awards are presentation events. They survive repeated delivery exactly once in the Chronicle
+    // and never alter the points the game loop has already banked.
+    @Test @MainActor
+    func finalAwardsStayInHistoryWithoutChangingScores() async {
+        let state = UI.GameBoard.GameBoardState(preferences: InMemoryPreferencesStore())
+        let scores = [Player(color: .red, score: 28), Player(color: .blue, score: 28)]
+        let award = ScoreEvent(featureID: FeatureID(42), featureType: .grassland, totalPoints: 7, winners: [.red,.blue])
+        await state.reduce(with: GameAction.setPlayers(scores))
+        await state.reduce(with: GameAction.setPhase(.meepleAction))
+        await state.reduce(with: GameAction.didScoreFeature(award))
+        #expect(state.logs.isEmpty)
+        await state.reduce(with: GameAction.setPhase(.finalScoring))
+        await state.reduce(with: GameAction.didScoreFeature(award))
+        await state.reduce(with: GameAction.didScoreFeature(award))
+        #expect(state.logs.count == 1)
+        #expect(state.logs.first?.detail == "Winners: RED, BLUE")
+        #expect(state.players.map(\.score) == [28,28])
+        await state.reduce(with: UI.GameBoard.Action.resetToSetup)
+        #expect(state.logs.isEmpty)
+        await state.reduce(with: GameAction.setPhase(.finalScoring))
+        await state.reduce(with: GameAction.didScoreFeature(award))
+        #expect(state.logs.count == 1)
+    }
+
     @Test
     func sortedRenderableTilesOrdersByYThenX() {
         let tileA = makeTile(id: "A", x: 0, y: 0)
@@ -268,6 +292,30 @@ struct GameBoardStateTests {
             preferences: InMemoryPreferencesStore()
         )
         #expect(state.tileControlsEdgePriority == .southRightLeftNorth)
+    }
+
+    // A prior archive choice survives a cold app state while its 97-tile skin, map mode and ruleset remain independent.
+    @Test @MainActor
+    func ancientPreferencesAreIsolatedFromModernArtwork() {
+        let preferences = InMemoryPreferencesStore()
+        preferences.set(TileSkin.illustrated.rawValue, for: .tileSkin)
+        preferences.set(RenderMode.skeleton.rawValue, for: .renderMode)
+        preferences.set(GameRuleset.tundra.rawValue, for: .lastArtworkRuleset)
+        let state = UI.GameBoard.GameBoardState(preferences: preferences)
+        #expect(state.ancientTileStyle == .firstLight)
+        state.prepareArtwork(for: .classic, catalog: .legacy)
+        #expect(state.appearance(for: state.matchArtworkCatalog) == .firstLight)
+        #expect(state.tileSkin == .illustrated && state.renderMode == .skeleton)
+        #expect(preferences.string(for: .lastArtworkRuleset) == GameRuleset.tundra.rawValue)
+        state.ancientTileStyle = .trailMap
+        let cold = UI.GameBoard.GameBoardState(preferences: preferences)
+        #expect(cold.appearance(for: cold.matchArtworkCatalog) == .trailMap)
+        cold.ancientTileStyle = .firstLight
+        cold.prepareArtwork(for: .tundra, catalog: .new)
+        #expect(cold.appearance(for: cold.matchArtworkCatalog) == .trailMap)
+        #expect(cold.tileSkin == .illustrated)
+        cold.prepareArtwork(for: .classic, catalog: nil)
+        #expect(cold.matchArtworkCatalog == nil && cold.appearance(for: nil) == .trailMap)
     }
 
     @Test

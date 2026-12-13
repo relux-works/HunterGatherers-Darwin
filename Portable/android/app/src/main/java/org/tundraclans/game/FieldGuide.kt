@@ -1,10 +1,8 @@
 package org.tundraclans.game
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -81,7 +79,8 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
     val context = LocalContext.current
     var diagnostics by remember { mutableStateOf(false) }
     var license by remember { mutableStateOf<String?>(null) }
-    val deck = game?.deck ?: prefs.deck
+    val activeTable = model.page == Page.LOCAL_TABLE || model.page == Page.ONLINE_TABLE
+    val deck = if (activeTable) game?.deck ?: prefs.deck else prefs.deck
     Sheet(w("Settings", "Настройки"), close) {
         Detail(
             w(
@@ -90,7 +89,7 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
             )
         )
         Text(w("Language", "Язык"), color = Paper, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for ((k, t) in
                 listOf(
                     "system" to w("System", "Система"),
@@ -102,6 +101,43 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
                 label = { Text(t) },
                 modifier = Modifier.testTag("lang-$k"),
             )
+        }
+        Text(
+            if (deck == OLD_DECK) w("Ancient Trails artwork", "Оформление древних троп")
+            else w("HG Classic artwork", "Оформление HG Classic"),
+            color = Paper,
+            fontWeight = FontWeight.Bold,
+        )
+        val early = deck == OLD_DECK
+        val appearance = if (early) earlySkin(prefs.earlyArtwork) else prefs.skin
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            for (s in
+                if (early) listOf(FIRST_LIGHT, TRAIL_MAP)
+                else listOf("woodcut", "living-ink", "scout-marks", TRAIL_MAP)) {
+                val name =
+                    when {
+                        s == FIRST_LIGHT -> w("First Light", "Первый свет")
+                        early && s == TRAIL_MAP -> w("Trail Map", "Карта троп")
+                        else -> skinTitle(s)
+                    }
+                FilterChip(
+                    selected = appearance == s,
+                    leadingIcon =
+                        if (early) {
+                            { EarlyArtworkSample(model.art, s) }
+                        } else null,
+                    onClick = {
+                        model.updatePrefs(
+                            if (early) prefs.copy(earlyArtwork = s) else prefs.copy(skin = s)
+                        )
+                    },
+                    label = { Text(name) },
+                    modifier = Modifier.testTag("skin-$s"),
+                )
+            }
         }
         Toggle(w("Tabletop perspective", "Наклон игрового стола"), prefs.tilt) {
             model.updatePrefs(prefs.copy(tilt = it))
@@ -126,31 +162,6 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
         }
         Toggle(w("Use Trail Map in Tundra Clans", "Схема троп в Tundra Clans"), prefs.tundraMap) {
             model.updatePrefs(prefs.copy(tundraMap = it))
-        }
-        Text(
-            w("HG Classic artwork", "Оформление HG Classic"),
-            color = Paper,
-            fontWeight = FontWeight.Bold,
-        )
-        if (deck == OLD_DECK)
-            Detail(
-                w(
-                    "Ancient Trails uses its original map geometry.",
-                    "Для Ancient Trails используется исходная схема местности.",
-                )
-            )
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            for (s in
-                if (deck == OLD_DECK) listOf("trail-map")
-                else listOf("woodcut", "living-ink", "scout-marks", "trail-map")) FilterChip(
-                selected = if (deck == OLD_DECK) true else prefs.skin == s,
-                onClick = { if (deck != OLD_DECK) model.updatePrefs(prefs.copy(skin = s)) },
-                label = { Text(skinTitle(s)) },
-                modifier = Modifier.testTag("skin-$s"),
-            )
         }
         Detail(
             w(

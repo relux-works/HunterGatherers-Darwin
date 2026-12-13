@@ -73,7 +73,7 @@ struct CampSettings: View {
                     Text(verbatim: "Русский").tag("ru")
                 }.pickerStyle(.menu).accessibilityIdentifier("camp.language")
             }.padding(18)
-            if let state { UI.GameBoard.BoardPreferencesView(state: state).padding(.horizontal, 18).padding(.bottom, 18) }
+            if let state { UI.GameBoard.BoardPreferencesView(state: state, catalog: state.databaseMode).padding(.horizontal, 18).padding(.bottom, 18) }
           }.frame(maxWidth: 700, alignment: .leading).frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -8,6 +8,25 @@ import kotlin.math.*
 
 internal data class RoleTargets(val sites: List<Marker>, val chooser: Set<Cell>)
 
+/**
+ * The painted center, TalkBack box and physical tap use the same 48dp square. Never choose a
+ * different site from the neighboring tile.
+ */
+internal fun RoleTargets.hit(
+    cell: Cell,
+    at: Anchor,
+    unit: Float,
+    tilt: Float,
+    density: Float,
+): Marker? {
+    if (cell in chooser) return null
+    return sites.singleOrNull { m ->
+        m.cell == cell &&
+            abs(m.point.x - at.x) * unit < 24f * density &&
+            abs(m.point.y - at.y) * unit * tilt < 24f * density
+    }
+}
+
 internal val MapViewportGeometry = SemanticsPropertyKey<BoardViewport>("MapViewportGeometry")
 
 internal enum class CameraCorner {
@@ -15,6 +34,22 @@ internal enum class CameraCorner {
     LowerRight,
     UpperLeft,
     UpperRight,
+}
+
+internal fun boardCameraCorner(
+    board: Rect,
+    density: Float,
+    tile: Rect?,
+    toolbar: Rect?,
+): CameraCorner? {
+    val button = (48f * density).roundToInt().toFloat()
+    return cameraCorner(
+        board,
+        Size(3 * button, button),
+        (8f * density).roundToInt().toFloat(),
+        tile,
+        toolbar,
+    )
 }
 
 internal fun cameraCorner(

@@ -184,8 +184,7 @@ extension UI.GameBoard {
             try await EntryPoint.startGame(with: clans, rules: rules, resourceName: edition.filename,
                                            replacing: replace, beforeStart: {
                 state.setupPlayers = clans
-                state.databaseMode = edition
-                state.prepareArtwork(for: rules)
+                state.prepareArtwork(for: rules, catalog: edition)
             })
         }
 
@@ -198,8 +197,7 @@ extension UI.GameBoard {
                 do {
                     try await EntryPoint.continueSavedHotseatGame { save, profiles, edition in
                         state.setupPlayers = profiles ?? save.setup.players.map { PlayerConfig(color: $0.id) }
-                        if let edition { state.databaseMode = edition }
-                        state.prepareArtwork(for: save.setup.ruleset)
+                        state.prepareArtwork(for: save.setup.ruleset, catalog: edition)
                     }
                 } catch {
                     resumeFailed = true
@@ -422,7 +420,7 @@ extension UI.GameBoard {
                         CampLocalSetup(players: players, availableColors: availableColorsProvider,
                             canRemove: canRemovePlayer, canAdd: canAddPlayer, canStart: canStartGame,
                             add: onAddPlayer, remove: onRemovePlayer, changeColor: onUpdateColor,
-                            changeSymbol: onUpdateSymbol, begin: onStartGame, ruleset: $ruleset, edition: state.databaseMode)
+                            changeSymbol: onUpdateSymbol, begin: onStartGame, ruleset: $ruleset, ancientStyle: $state.ancientTileStyle, edition: state.databaseMode)
                     case .sharePlay:
                         SharePlaySetupView(
                             sharePlayStatusText: sharePlayStatusText,

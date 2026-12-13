@@ -5,9 +5,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.Font
@@ -50,16 +52,23 @@ internal val LocalWords = staticCompositionLocalOf { Words(false) }
 
 internal fun modeTitle(mode: String) = if (mode == CLASSIC) "HG Classic" else "Tundra Clans"
 
-internal fun deckTitle(deck: String) =
-    if (deck == OLD_DECK) "Ancient Trails · 95" else "New Horizons · 97"
+@Composable
+internal fun deckTitle(deck: String): String {
+    val w = LocalWords.current
+    return if (deck == OLD_DECK) w("Ancient Trails · 95", "Древние тропы · 95")
+    else w("New Horizons · 97", "Новые горизонты · 97")
+}
 
-internal fun skinTitle(skin: String) =
-    when (skin) {
-        "living-ink" -> "Living Ink"
-        "scout-marks" -> "Scout Marks"
-        "trail-map" -> "Trail Map"
-        else -> "Woodcut"
+@Composable
+internal fun skinTitle(skin: String): String {
+    val w = LocalWords.current
+    return when (skin) {
+        "living-ink" -> w("Living Ink", "Живые чернила")
+        "scout-marks" -> w("Scout Marks", "Знаки разведчика")
+        "trail-map" -> w("Trail Map", "Карта троп")
+        else -> w("Woodcut", "Гравюра")
     }
+}
 
 @Composable
 internal fun CampTheme(language: String, content: @Composable () -> Unit) {
@@ -152,15 +161,39 @@ internal fun Sheet(title: String, close: () -> Unit, body: @Composable ColumnSco
                     testTagsAsResourceId = true
                 },
         ) {
-            Column(
-                Modifier.verticalScrollCompat().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Heading(title)
-                body()
-                TextButton(onClick = close, modifier = Modifier.testTag("close-sheet")) {
-                    Text(LocalWords.current("Done", "Готово"))
+            Column {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        title,
+                        Modifier.weight(1f).semantics { heading() },
+                        fontFamily = DisplayFace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Paper,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    TextButton(
+                        onClick = close,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("close-sheet"),
+                    ) {
+                        Text(LocalWords.current("Done", "Готово"), maxLines = 1)
+                    }
                 }
+                HorizontalDivider(color = Soft.copy(alpha = .22f))
+                Column(
+                    Modifier.weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScrollCompat()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = body,
+                )
             }
         }
     }

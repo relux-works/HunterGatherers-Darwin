@@ -9,11 +9,13 @@ import { createRequire } from 'node:module';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(path.join(root, 'Portable/package.json'));
 const { chromium } = require('playwright');
-const source = await fs.readFile(path.join(root, 'Portable/visuals/art.js'));
+const modules = new Map();
+for (const name of ['art.js','northern-ink.js'])
+  modules.set('/'+name,await fs.readFile(path.join(root,'Portable/visuals',name)));
 const catalog = JSON.parse(await fs.readFile(path.join(root, 'Specs/tile_db_new.json'))).tiles;
 const output = path.join(root, 'HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_TUNDRA');
 const server = createServer((req, res) => {
-  if (req.url === '/art.js') { res.setHeader('content-type', 'text/javascript'); res.end(source); }
+  if (modules.has(req.url)) { res.setHeader('content-type', 'text/javascript'); res.end(modules.get(req.url)); }
   else { res.setHeader('content-type','text/html'); res.end('<!doctype html><meta charset="utf-8">'); }
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));

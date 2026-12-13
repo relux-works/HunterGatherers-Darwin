@@ -125,6 +125,11 @@ export const messages = Object.freeze({
   'turn.yours': ['Your turn', 'Ваш ход'],
   'turn.results': ['Results', 'Итоги'],
   'turn.clan': ['Clan turn', 'Ход клана'],
+  'end.rank': ['Rank', 'Место'],
+  'end.clan': ['Clan', 'Клан'],
+  'end.points': ['Points', 'Очки'],
+  'end.award': ['Award', 'Награда'],
+  'end.lastAwards': ['Last-turn awards', 'Очки за последний ход'],
   'end.valley': ['The valley is complete', 'Долина собрана'],
   'end.tie': ['Tie', 'Ничья'],
   'end.win': ['Victory', 'Победа'],
@@ -332,9 +337,11 @@ export const messages = Object.freeze({
   ],
   'settings.art': ['HG Classic artwork', 'Оформление HG Classic'],
   'settings.language': ['Language', 'Язык'],
+  'skin.dawn': ['First Light', 'Первый свет'],
+  'skin.trails': ['Trail Map', 'Карта троп'],
   'settings.early': [
-    'The original Trail Map covers this early deck.',
-    'Для ранней колоды сохранена исходная карта троп.'
+    'First Light paints the 95 original tiles. Trail Map shows their historical diagrams.',
+    '«Первый свет» создан для 95 тайлов ранней колоды. «Карта троп» показывает их исходные схемы.'
   ],
   'settings.current': [
     'The original game’s artwork. You can switch looks during play.',

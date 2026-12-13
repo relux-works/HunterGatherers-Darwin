@@ -97,7 +97,7 @@ class NativeArchiveFaultTest {
             ui.onNodeWithTag("archive-retry").assertIsDisplayed()
             assertEquals(nativePid, Process.myPid())
             assertEquals(old, store.getString("local", null))
-            ui.onNodeWithTag("close-sheet").performScrollTo().performClick()
+            ui.onNodeWithTag("close-sheet").performClick()
             ui.onNodeWithTag("resume-local").performClick()
             ui.onNodeWithTag("native-board").assertExists()
         } finally {

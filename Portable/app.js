@@ -19,10 +19,12 @@ import {
   fillIcons,
   paintPack,
   tileArtwork,
+  northernPreview,
   drawRotated,
   rotatedAnchor
 } from './visuals/art.js';
 import { classicSkins, classicTile } from './visuals/classic-skins.js';
+import { loadNorthernPreview, northernTile } from './visuals/tile-images.js';
 import {
   esc,
   modeName,
@@ -65,6 +67,7 @@ function preferences() {
     return {};
   }
 }
+const storedPreferences = preferences();
 const prefs = {
   mode: 'tundra-clans',
   tilt: false,
@@ -72,7 +75,9 @@ const prefs = {
   endpoint: '',
   skin: 'woodcut',
   classicDeck: 'new-horizons',
-  ...preferences()
+  earlySkin: storedPreferences.classicDeck === 'ancient-trails' && storedPreferences.skin === 'trail-map'
+    ? 'trail-map' : 'first-light',
+  ...storedPreferences
 };
 setLanguage(prefs.language, navigator.languages || [navigator.language]);
 localizePage();
@@ -90,6 +95,7 @@ const form = {
   endpoint: prefs.endpoint || '',
   deck: prefs.classicDeck
 };
+let firstLightAnchors;
 let tiles,
   definitions,
   local,
@@ -374,7 +380,12 @@ function activeDeck() {
 }
 function selectedSkin(deck) {
   const options = classicSkins(deck);
-  return options.some((s) => s.id === prefs.skin) ? prefs.skin : options[0].id;
+  const choice = deck === 'ancient-trails' ? prefs.earlySkin : prefs.skin;
+  return options.some(s => s.id === choice) ? choice : options[0].id;
+}
+function displayAnchors() {
+  return game?.mode === 'hg-classic' && activeDeck() === 'ancient-trails' && selectedSkin('ancient-trails') === 'first-light'
+    ? firstLightAnchors : undefined;
 }
 function showSettings() {
   const deck = activeDeck();
@@ -403,11 +414,11 @@ function artwork(def, pixelSize) {
   return game?.mode === 'hg-classic'
     ? classicTile(def, {
         deck: activeDeck(),
-        skin: selectedSkin(activeDeck()),
+        skin: activeDeck() === 'ancient-trails' && !firstLightAnchors ? 'trail-map' : selectedSkin(activeDeck()),
         pixelSize,
         onReady: artReady
       })
-    : tileArtwork(def, pixelSize);
+    : northernTile(def, pixelSize, artReady, northernPreview, tileArtwork);
 }
 function startLocal() {
   try {
@@ -559,7 +570,7 @@ function pick(x, y, world) {
   const choose = actions
     .filter((a) => a.anchor && a.x === x && a.y === y)
     .map((a) => {
-      const p = rotatedAnchor(a.anchor, t.rotation);
+      const p = rotatedAnchor(displayAnchors()?.[t.id]?.[a.connection] || a.anchor, t.rotation);
       return { a, d: Math.hypot(world.x - x - p.x, world.y - y - p.y) };
     })
     .sort((a, b) => a.d - b.d);
@@ -730,6 +741,8 @@ function mountGame(reset = false) {
   choices = ownTurn() ? legalPlacements(game) : [];
   actions = ownTurn() ? legalActions(game) : [];
   freeCells = game.phase === 'place' && ownTurn() ? frontier(game.board) : new Map();
+  $('.game-layout').classList.toggle('game-finished', game.phase === 'finished');
+  $('.score-box').hidden = game.phase === 'finished';
   $('#scores').innerHTML = game.players
     .map(
       (p, i) =>
@@ -750,6 +763,46 @@ function mountGame(reset = false) {
   if (enteringBoard && !document.querySelector('dialog[open]'))
     $('#board').focus({ preventScroll: true });
 }
+function finalStandings() {
+  const ordered = game.players
+    .map((player, seat) => ({ player, seat }))
+    .sort((a, b) => b.player.score - a.player.score || a.seat - b.seat);
+  let rank = 0;
+  const rows = ordered.map(({ player, seat }, index) => {
+    if (!index || ordered[index - 1].player.score !== player.score) rank = index + 1;
+    return '<tr><td>' + rank + '</td><th scope="row"><span class="player-color" style="background:' +
+      colors[seat] + '"></span>' + esc(player.name) + '</th><td>' + player.score + '</td></tr>';
+  }).join('');
+  return '<table class="standings"><caption class="speech-only">' + msg('turn.results') +
+    '</caption><thead><tr><th scope="col">' + msg('end.rank') + '</th><th scope="col">' +
+    msg('end.clan') + '</th><th scope="col">' + msg('end.points') +
+    '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+function finalAwards(events) {
+  const grouped = new Map();
+  for (const event of events) {
+    if (event.points <= 0 || !event.players?.length) continue;
+    if (!grouped.has(event.reason)) grouped.set(event.reason, new Map());
+    const details = grouped.get(event.reason);
+    const seats = event.players.join(',');
+    if (!details.has(seats)) details.set(seats, { players: event.players, awards: [] });
+    details.get(seats).awards.push('+' + event.points);
+  }
+  if (!grouped.size) return '';
+  const sections = [...grouped].map(([reason, details]) => {
+    const label = reasons[reason] ? msg(reasons[reason]) : msg('end.award');
+    const awards = [...details.values()].map(({ players, awards }) => {
+      const names = players.map(seat => game.players[seat].name).join(', ');
+      return '<dd>' + esc(names) + ' <span>' + awards.join(', ') + '</span></dd>';
+    }).join('');
+    return '<div><dt>' + esc(label) + '</dt>' + awards + '</div>';
+  }).join('');
+  const open = $('#turn-panel .final-awards')?.open ? ' open' : '';
+  return '<details class="final-awards"' + open + '><summary>' + msg('end.lastAwards') +
+    '</summary><dl>' + sections + '</dl></details>';
+}
+
 function updateHUD() {
   if (!board || !game) return;
   const current = game.players[game.current];
@@ -785,7 +838,7 @@ function updateHUD() {
       (game.winners.length > 1 ? msg('end.tie') : msg('end.win')) +
       ' · ' +
       esc(winners) +
-      `</h2><p>${msg('end.scores')}</p>` +
+      '</h2>' + finalStandings() + finalAwards(game.events || []) +
       control('home', msg('action.camp'), 'primary');
   } else if (!isMine) {
     html +=
@@ -874,7 +927,7 @@ function updateHUD() {
         .join('') +
       '</div>';
   }
-  if (game.events?.length)
+  if (game.phase !== 'finished' && game.events?.length)
     html +=
       '<p class="hud-note">' +
       game.events
@@ -889,13 +942,16 @@ function updateHUD() {
         .join('<br>') +
       '</p>';
   const focusElement = document.activeElement;
+  const restoreAwards = focusElement?.matches('.final-awards summary');
   const restoreFocus = focusElement?.closest('#turn-panel') && {
     cmd: focusElement.dataset.do,
     id: focusElement.dataset.action,
     group: focusElement.dataset.roleGroup
   };
   $('#turn-panel').innerHTML = html;
-  if (restoreFocus) {
+  if (restoreAwards && $('#turn-panel .final-awards summary')) {
+    $('#turn-panel .final-awards summary').focus({ preventScroll: true });
+  } else if (restoreFocus) {
     const el = [...$('#turn-panel').querySelectorAll('button')].find(
       (e) =>
         (restoreFocus.id && e.dataset.action === restoreFocus.id) ||
@@ -928,6 +984,7 @@ function updateHUD() {
     canPlace: isMine && !pending && game.phase === 'place',
     canAct: isMine && !pending && game.phase !== 'finished',
     locale: document.documentElement.lang,
+    displayAnchors: displayAnchors(),
     actions,
     action,
     preview,
@@ -1243,9 +1300,10 @@ document.addEventListener('change', (e) => {
     return;
   }
   if (e.target.id === 'pref-skin') {
-    prefs.skin = e.target.value;
+    if (activeDeck() === 'ancient-trails') prefs.earlySkin = e.target.value;
+    else prefs.skin = e.target.value;
     persistPrefs();
-    artReady();
+    if (board) updateHUD();
     return;
   }
   if (e.target.id === 'pref-tilt' || e.target.id === 'pref-hints') {
@@ -1337,7 +1395,21 @@ document.querySelectorAll('[data-scene]').forEach((c) => paintPack(c, c.dataset.
 setMode(prefs.mode);
 home();
 connection();
+async function loadFirstLightAnchors() {
+  try {
+    const source = await fetch('./data/first-light-anchors.json');
+    if (!source.ok) return;
+    const map = await source.json();
+    if (map.version !== 1 || !map.tiles) return;
+    firstLightAnchors = map.tiles;
+  } catch {
+    // Older or partially available hosts can still serve the historical diagram.
+    return;
+  }
+  if (board && displayAnchors()) updateHUD();
+}
 async function bootstrap() {
+  void loadFirstLightAnchors();
   try {
     await Promise.all(
       [
@@ -1347,6 +1419,7 @@ async function bootstrap() {
         const response = await fetch('./data/' + name + '.json');
         if (!response.ok) throw Error('tiles');
         const doc = await response.json();
+        if (id === 'new-horizons') loadNorthernPreview(doc.tiles, artReady);
         catalogs.set(id, { doc, definitions: new Map(doc.tiles.map((t) => [t.id, t])) });
       })
     );

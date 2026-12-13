@@ -721,6 +721,7 @@ tundra-diagnostics {
 }
 .game-title {
   font-size: 32px;
+  line-height: 1.16;
 }
 .game-head .subtle {
   margin-top: 3px;
@@ -870,6 +871,7 @@ tundra-diagnostics {
   font-size: 12px;
 }
 .result-title {
+  line-height: 1.16;
   color: var(--ember);
   font-size: 29px;
   margin: 5px 0 12px;
@@ -1092,7 +1094,7 @@ tundra-diagnostics {
   }
   .action-tags {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
   }
   .turn-label {
     font-size: 22px;
@@ -1262,7 +1264,9 @@ tundra-diagnostics {
   max-width: 100%;
 }
 .tile-tools[data-phase='action'] {
-  grid-template-columns: 1fr 1fr;
+  width: min(calc(100% - 8px), max(182px, 11.375rem));
+  height: max(50px, 1.8rem);
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
 }
 .tile-tools[hidden],
 .site-picker[hidden],
@@ -1308,7 +1312,23 @@ tundra-diagnostics {
   gap: 0;
 }
 .role-token.mixed .play-glyph {
-  width: 50%;
+  position: absolute;
+  width: 57%;
+  height: 57%;
+}
+.role-token.mixed .play-glyph:first-child {
+  top: 5%;
+  left: 3%;
+}
+.role-token.mixed .play-glyph:last-child {
+  bottom: 4%;
+  right: 2%;
+}
+.role-token.mixed[aria-pressed='true'] .play-glyph:not(.chosen-figure) {
+  opacity: 0.65;
+}
+.role-token.mixed .chosen-figure {
+  stroke-width: 9;
 }
 .role-token[aria-pressed='true'] {
   color: #172a23;
@@ -1346,9 +1366,32 @@ tundra-diagnostics {
   box-shadow: 0 5px 16px #0005;
 }
 .hand-rotate:active,
-.map-tool:active,
-.map-role-option:active {
+.map-tool:active {
   filter: brightness(1.13);
+}
+.role-token:enabled:active .play-glyph,
+.map-role-option:enabled:active .play-glyph,
+.action-tags .option:enabled:active .play-glyph {
+  opacity: 0.8;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .role-token .play-glyph,
+  .map-role-option .play-glyph,
+  .action-tags .option .play-glyph {
+    transition: transform 90ms ease-out;
+  }
+  .role-token:enabled:active .play-glyph,
+  .map-role-option:enabled:active .play-glyph,
+  .action-tags .option:enabled:active .play-glyph {
+    transform: scale(0.94);
+  }
+  .figure-picked {
+    animation: choose-figure 100ms ease-out;
+  }
+  @keyframes choose-figure {
+    from { transform: scale(0.94); }
+    to { transform: scale(1); }
+  }
 }
 @media (max-width: 740px) {
   .hand-rig .hand-tile {
@@ -1361,6 +1404,18 @@ tundra-diagnostics {
   }
 }
 @media (forced-colors: active) {
+  .role-token.mixed[aria-pressed='true'] .play-glyph:not(.chosen-figure),
+  .role-token:enabled:active .play-glyph,
+  .map-role-option:enabled:active .play-glyph,
+  .action-tags .option:enabled:active .play-glyph {
+    opacity: 1;
+  }
+  .role-token:enabled:active,
+  .map-role-option:enabled:active,
+  .action-tags .option:enabled:active {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
   .map-tool,
   .role-token,
   .map-role-option,
@@ -1410,24 +1465,11 @@ tundra-diagnostics {
 
 .option {
   min-height: 44px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 0.875rem;
   gap: 0.55rem;
-}
-.role-token.mixed .play-glyph:first-child {
-  position: absolute;
-  width: 64%;
-  height: 64%;
-  top: 8%;
-  left: 6%;
-}
-.role-token.mixed .play-glyph:last-child {
-  position: absolute;
-  width: 45%;
-  height: 45%;
-  right: 4%;
-  bottom: 6%;
-  background: inherit;
-  border-radius: 50%;
 }
 @media (orientation: landscape) and (max-height: 550px) and (min-width: 560px) {
   .game-open .mast-inner {
@@ -1513,7 +1555,48 @@ tundra-diagnostics {
   visibility: hidden;
   pointer-events: none;
 }
+.board-wrap { container-type: inline-size; }
+.map-role-option {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 16rem) {
+  .site-picker {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: min(calc(100% - 8px), 7.5rem);
+  }
+}
 .site-picker .close-sites {
   grid-column: 1 / -1;
   color: var(--soft);
+}
+
+.standings {
+  width: 100%;
+  margin: 0.75rem 0 1rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.standings th, .standings td { padding: .38rem .25rem; text-align: left; }
+.standings thead th { font-size: .75rem; color: var(--muted); font-weight: 500; }
+.standings tbody tr { border-top: 1px solid var(--line); }
+.standings tbody th { overflow-wrap: anywhere; }
+.standings th .player-color { margin-inline-end: .4rem; }
+.standings tr > :last-child { text-align: end; }
+.final-awards { margin: .25rem 0 .85rem; }
+.final-awards summary { cursor: pointer; color: var(--ember); min-height: 36px; align-content: center; }
+.final-awards dl { margin: .2rem 0 .6rem; }
+.final-awards dl > div + div { margin-block-start: .55rem; }
+.final-awards dt { font-weight: 600; }
+.final-awards dd { margin: .16rem 0 .16rem .6rem; }
+.final-awards dd span { font-variant-numeric: tabular-nums; }
+.tile-tools[data-phase='action'] > .map-tool:only-child { grid-column: 1 / -1; }
+@media (max-width: 740px) and (min-height: 551px) {
+  .game-finished .hud { order: -1; }
+}
+@media (forced-colors: active) {
+  .game-head { background-color: Canvas; }
+  .game-head .game-title, .game-head .subtle { color: CanvasText; }
+  .game-head .icon-btn { color: ButtonText; background: ButtonFace; border-color: ButtonText; }
 }

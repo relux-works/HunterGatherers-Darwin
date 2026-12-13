@@ -2,7 +2,6 @@ package org.tundraclans.game
 
 import android.graphics.Bitmap
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -20,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -56,14 +55,17 @@ internal data class Marker(
     val point: Anchor,
 )
 
-internal fun markers(game: Game): List<Marker> {
+internal fun markers(game: Game, painted: PaintedAnchors = emptyMap()): List<Marker> {
     val groups =
         game.actions
             .mapIndexedNotNull { i, action ->
                 val cell = action.cell ?: return@mapIndexedNotNull null
                 val tile =
                     game.board.firstOrNull { it.cell == cell } ?: return@mapIndexedNotNull null
-                val point = action.anchor?.rotated(tile.rotation) ?: return@mapIndexedNotNull null
+                val point =
+                    painted
+                        .locate(tile.id, action.connection, action.anchor)
+                        ?.rotated(tile.rotation) ?: return@mapIndexedNotNull null
                 Marker(action, i + 1, cell, point, point)
             }
             .groupBy { it.cell to it.origin }
@@ -114,8 +116,9 @@ internal fun zoomCamera(
     )
 }
 
-private fun spriteSize(px: Float) =
+internal fun spriteSize(px: Float, skin: String, visibleCount: Int = 1) =
     when {
+        skin == "tundra" -> northernSide(px, visibleCount)
         px <= 85 -> 80
         px <= 190 -> 160
         px <= 384 -> 320
@@ -125,7 +128,7 @@ private fun spriteSize(px: Float) =
 internal fun skinFor(game: Game, prefs: NativePrefs) =
     when {
         game.mode != CLASSIC -> if (prefs.tundraMap) "trail-map" else "tundra"
-        game.deck == OLD_DECK -> "trail-map"
+        game.deck == OLD_DECK -> earlySkin(prefs.earlyArtwork)
         else -> prefs.skin
     }
 
@@ -147,6 +150,8 @@ internal fun BoardCanvas(
     modifier: Modifier = Modifier,
     draftDrag: DraftDrag? = null,
     onStage: (Cell) -> Unit = {},
+    painted: PaintedAnchors = emptyMap(),
+    toolbarBounds: Rect? = null,
 ) {
     val words = LocalWords.current
     val density = LocalDensity.current.density
@@ -178,7 +183,6 @@ internal fun BoardCanvas(
     DisposableEffect(drag) {
         onDispose {
             drag.viewport = null
-            drag.cameraTools = null
         }
     }
     val all = remember(game.board, positions) { game.board.map { it.cell } + positions }
@@ -245,22 +249,45 @@ internal fun BoardCanvas(
     fun visible(c: Cell) = bounds.contains(c.x.toFloat(), c.y.toFloat())
     val visibleTiles = game.board.filter { visible(it.cell) }
     val skin = skinFor(game, prefs)
-    val side = spriteSize(camera.unit)
     val ids =
         (visibleTiles.map { it.id } + listOfNotNull(game.hand.takeIf { selected != null }))
             .distinct()
+    val side = spriteSize(camera.unit, skin, ids.size)
     var revision by remember { mutableIntStateOf(0) }
     val available =
         remember(ids, game.deck, skin, side, revision) {
             ids.isNotEmpty() && ids.all { art.cached(Sprite(game.deck, skin, it, side)) != null }
         }
-    val allMarkers = remember(game.actions, game.board) { markers(game) }
+    val allMarkers = remember(game.actions, game.board, painted) { markers(game, painted) }
     val targets =
         remember(allMarkers, camera.unit, tilt, density) {
             roleTargets(allMarkers, camera.unit, tilt, density)
         }
     val markerLayout = targets.sites
-    LaunchedEffect(seed, game.phase, game.current, legal, prefs.roleZoom) {
+    val choiceLeaders =
+        remember(markerLayout, game.board, lands, painted) {
+            buildMap {
+                for ((cell, markers) in
+                    markerLayout.filter { it.point != it.origin }.groupBy { it.cell }) {
+                    val tile = game.board.firstOrNull { it.cell == cell } ?: continue
+                    val marks =
+                        lands[tile.id]
+                            ?.let { printedMarks(it, painted) }
+                            .orEmpty()
+                            .map { it.copy(center = it.center.rotated(tile.rotation)) }
+                    for (m in markers) put(m.option.id, leaderStart(m.origin, m.point, marks))
+                }
+            }
+        }
+    LaunchedEffect(
+        seed,
+        game.phase,
+        game.current,
+        legal,
+        prefs.roleZoom,
+        skin,
+        lands.isNotEmpty(),
+    ) {
         val currentFocus = drag.roleFocus
         if (game.phase != "action" || !prefs.roleZoom) {
             if (currentFocus != null) {
@@ -269,7 +296,8 @@ internal fun BoardCanvas(
             }
             return@LaunchedEffect
         }
-        if (!legal || drag.manualCamera) return@LaunchedEffect
+        if (!legal || drag.manualCamera || (skin == FIRST_LIGHT && lands.isEmpty()))
+            return@LaunchedEffect
         val anchor = drag.pendingRole ?: return@LaunchedEffect
         drag.pendingRole = null
         if (anchor.cell != game.latest.cell || anchor.viewport.bounds != viewport.bounds)
@@ -288,8 +316,35 @@ internal fun BoardCanvas(
                 if (drag.roleFocus === plan) cameraForPinnedEdge(anchor, value)?.let { camera = it }
             }
     }
-    val repeatedRoles =
-        remember(markerLayout) { markerLayout.groupingBy { it.option.role }.eachCount() }
+    // Only recalculate positions when accepted board state or active artwork changes.
+    val settled =
+        remember(game.board, lands, painted) {
+            buildMap {
+                for (tile in game.board) {
+                    val piece = tile.piece ?: continue
+                    val at = painted.locate(tile.id, piece.connection, piece.anchor) ?: piece.anchor
+                    val marks = lands[tile.id]?.let { printedMarks(it, painted) }.orEmpty()
+                    put(tile.cell, settledRole(at, marks))
+                }
+            }
+        }
+    val observedTargets by rememberUpdatedState(targets)
+    var pressed by remember(seed, game.current, game.phase) { mutableStateOf<String?>(null) }
+    val pulse = remember(seed) { Animatable(0f) }
+    val motion =
+        prefs.atmosphere &&
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+    LaunchedEffect(action?.id, legal, motion) {
+        pulse.snapTo(0f)
+        if (legal && motion && action?.anchor != null) {
+            pulse.snapTo(1f)
+            pulse.animateTo(0f, tween(150))
+        }
+    }
     LaunchedEffect(ids, skin, side, lands, game.deck) {
         for (id in ids) {
             val land = lands[id] ?: continue
@@ -301,6 +356,7 @@ internal fun BoardCanvas(
         }
     }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    val rolePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val mismatchOutline = remember {
         android.graphics.DashPathEffect(floatArrayOf(.095f, .052f), 0f)
     }
@@ -331,7 +387,7 @@ internal fun BoardCanvas(
             action != null ->
                 turnDescription +
                     ". " +
-                    words.site(action, markers(game).firstOrNull { it.option.id == action.id })
+                    words.site(action, allMarkers.firstOrNull { it.option.id == action.id })
             else ->
                 turnDescription +
                     ". " +
@@ -480,7 +536,29 @@ internal fun BoardCanvas(
                     }
                 }
                 .pointerInput(seed, window, tilt, game.phase, game.current, legal) {
-                    detectTapGestures { p ->
+                    detectTapGestures(
+                        onPress = { p ->
+                            val map = drag.viewport
+                            val location = map?.hit(origin + p)
+                            if (legal && game.phase == "action" && map != null && location != null)
+                                pressed =
+                                    observedTargets
+                                        .hit(
+                                            location.first,
+                                            location.second,
+                                            map.camera.unit,
+                                            map.tilt,
+                                            density,
+                                        )
+                                        ?.option
+                                        ?.id
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                pressed = null
+                            }
+                        }
+                    ) { p ->
                         drag.viewport?.hit(origin + p)?.let { (cell, anchor) ->
                             currentPick(cell, anchor)
                         }
@@ -565,7 +643,7 @@ internal fun BoardCanvas(
                     c.save()
                     c.translate(x + .5f, y + .5f)
                     c.rotate(rotation * 90f)
-                    val image = art.cached(Sprite(game.deck, skin, id, side))
+                    val image = art.display(Sprite(game.deck, skin, id, side))
                     if (image != null) {
                         paint.color = android.graphics.Color.WHITE
                         c.drawBitmap(image, null, RectF(-.492f, -.492f, .492f, .492f), paint)
@@ -589,35 +667,32 @@ internal fun BoardCanvas(
                             paint,
                         )
                     }
-                    t.piece?.let { piece ->
-                        val a = piece.anchor.rotated(t.rotation)
-                        c.save()
-                        c.translate(t.cell.x + a.x, t.cell.y + a.y)
-                        val shape =
-                            if (piece.role == "hut")
-                                Path().apply {
-                                    moveTo(-.15f, .12f)
-                                    lineTo(0f, -.17f)
-                                    lineTo(.15f, .12f)
-                                    close()
-                                }
-                            else
-                                Path().apply {
-                                    addCircle(0f, -.08f, .067f, Path.Direction.CW)
-                                    moveTo(-.1f, .12f)
-                                    lineTo(-.045f, -.055f)
-                                    lineTo(.045f, -.055f)
-                                    lineTo(.1f, .12f)
-                                    close()
-                                }
-                        paint.style = Paint.Style.STROKE
-                        paint.strokeWidth = .035f
-                        paint.color = 0xff1f3025.toInt()
-                        c.drawPath(shape, paint)
-                        paint.style = Paint.Style.FILL
-                        paint.color = ClanColors[piece.player].toArgb()
-                        c.drawPath(shape, paint)
-                        c.restore()
+                    val piece = t.piece
+                    val badge = settled[t.cell]
+                    if (piece != null && badge != null) {
+                        val center = badge.center.rotated(t.rotation)
+                        val start = badge.leadStart.rotated(t.rotation)
+                        val radius = min(SETTLED_RADIUS, 16f * density / camera.unit)
+                        drawRoleLeader(
+                            c,
+                            rolePaint,
+                            t.cell,
+                            start,
+                            center,
+                            radius,
+                            0xff453c2c.toInt(),
+                            min(.023f, 2f * density / camera.unit),
+                        )
+                        drawRoleMarker(
+                            c,
+                            rolePaint,
+                            t.cell.x + center.x,
+                            t.cell.y + center.y,
+                            radius,
+                            piece.role,
+                            false,
+                            ClanColors[piece.player].toArgb(),
+                        )
                     }
                     if (t == game.latest && settling.value > 0f) {
                         paint.style = Paint.Style.STROKE
@@ -664,20 +739,33 @@ internal fun BoardCanvas(
                     for (m in markerLayout) {
                         val x = m.cell.x + m.point.x
                         val y = m.cell.y + m.point.y
-                        if (m.point != m.origin) {
-                            paint.color = Ember.toArgb()
-                            paint.strokeWidth = .024f
-                            c.drawLine(m.cell.x + m.origin.x, m.cell.y + m.origin.y, x, y, paint)
+                        val radius = (18f * density / camera.unit).coerceIn(.065f, .23f)
+                        choiceLeaders[m.option.id]?.let { start ->
+                            drawRoleLeader(
+                                c,
+                                rolePaint,
+                                m.cell,
+                                start,
+                                m.point,
+                                radius,
+                                Ember.toArgb(),
+                                min(.018f, 2f * density / camera.unit),
+                            )
                         }
                         drawRoleMarker(
                             c,
-                            paint,
+                            rolePaint,
                             x,
                             y,
-                            (16f * density / camera.unit).coerceIn(.065f, .22f),
+                            radius *
+                                roleFeedbackScale(
+                                    motion,
+                                    pressed == m.option.id,
+                                    action == m.option,
+                                    pulse.value,
+                                ),
                             m.option.role,
-                            action == m.option,
-                            m.number.takeIf { (repeatedRoles[m.option.role] ?: 0) > 1 },
+                            action == m.option || pressed == m.option.id,
                         )
                     }
                 c.restore()
@@ -719,15 +807,7 @@ internal fun BoardCanvas(
                 ?: selected?.cell
                 ?: game.latest.cell.takeIf { legal && game.phase == "action" }
         val protected = protectedCell?.let(viewport::rect)
-        val dock =
-            cameraCorner(
-                viewport.bounds,
-                androidx.compose.ui.geometry.Size(144f * density, 48f * density),
-                8f * density,
-                protected,
-                drag.roleFocus?.anchor?.controls,
-            )
-        if (dock == null) SideEffect { drag.cameraTools = null }
+        val dock = boardCameraCorner(viewport.bounds, density, protected, toolbarBounds)
         if (dock != null)
             Surface(
                 Modifier.align(
@@ -741,8 +821,7 @@ internal fun BoardCanvas(
                                 androidx.compose.ui.AbsoluteAlignment.TopRight
                         }
                     )
-                    .padding(8.dp)
-                    .onGloballyPositioned { drag.cameraTools = it.boundsInWindow() },
+                    .padding(8.dp),
                 shape = RoundedCornerShape(10.dp),
                 color = Night.copy(alpha = .94f),
             ) {
@@ -785,15 +864,23 @@ internal fun HandTile(
     modifier: Modifier = Modifier,
 ) {
     val id = game.hand ?: return
-    var pixels by remember { mutableIntStateOf(160) }
-    val key = Sprite(game.deck, skinFor(game, prefs), id, pixels)
+    var width by remember { mutableIntStateOf(0) }
+    val skin = skinFor(game, prefs)
+    val pixels = spriteSize(width.toFloat(), skin)
+    val sprite = Sprite(game.deck, skin, id, pixels)
+    val measured = width > 0
     val bitmap by
-        produceState<Bitmap?>(art.cached(key), key, land) {
-            if (land != null) value = art.sprite(key, land)
+        key(game.deck, skin, id) {
+            produceState<Bitmap?>(null, sprite, land, measured) {
+                if (measured && land != null) {
+                    art.display(sprite)?.let { value = it }
+                    value = art.sprite(sprite, land)
+                }
+            }
         }
     Canvas(
         modifier
-            .onSizeChanged { pixels = spriteSize(it.width.toFloat()) }
+            .onSizeChanged { width = it.width }
             .clip(RoundedCornerShape(5.dp))
             .background(Color(0xff9ca178))
     ) {

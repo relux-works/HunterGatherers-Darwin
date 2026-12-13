@@ -14,6 +14,18 @@ Drag the hand tile to an empty square next to the board, or click or tap the squ
 
 On the action step, select the hunter, gatherer, fisher or hut at the feature you want. A shared water site offers **Fisher** and **Hut**. Point to or focus an available site to highlight its location, then confirm by the tile or choose **Pass**. **Show active tile** brings the camera back to your current draft or the latest placement. On a focused board, arrows cycle choices, R turns clockwise, Shift+R turns counterclockwise, Enter confirms and Escape returns the draft. Home fits the board. End centers the active tile.
 
+## Northern tile detail
+
+Tundra Clans uses the same 97 original northern designs on web, Android and Apple. Large tiles use 432px indexed paintings. The PWA’s overview uses a single 108px-per-tile sheet built from those paintings so rivers and wildlife remain in place through zoom. A missing detailed resource can fall back to the original 144px northern drawing. Game records, feature locations and scoring are independent of this artwork.
+
+With Playwright Chromium installed in Portable, run `node ../.scripts/assets/render-northern-detail.mjs --check` to reproduce the checked-in assets. Use `--write` to regenerate the separate `TILES_TUNDRA_DETAIL` namespace. The normal web build copies the 97 approved PNGs into `northern/` and derives `northern-preview.png`. Both ship in the PWA offline cache.
+
+## Ancient Trails artwork
+
+Choose **HG Classic → Ancient Trails** to play the original 95 tiles in **First Light**. Forests, riverbanks, lake fish and animals are drawn from each tile’s original connections. Each fish silhouette counts once, including in schools of five. **Settings → HG Classic artwork → Trail Map** restores the historical diagrams. The two classic decks remember their artwork separately. Switching artwork leaves saved turns and scores intact.
+
+To regenerate the illustrations with the pinned Playwright Chromium, run `npm ci` and `npx playwright install chromium` in Portable, then run `node ../.scripts/assets/first-light/render.mjs --check`. The `--write` option regenerates the 95 PNGs in the native `TILES_DAWN` catalog and their display anchors in `Specs/first_light_anchors.json`. Use `--sample /absolute/output/directory` for a 15-tile contact sheet. The web build bundles the checked-in pictures under `classic/first-light/`.
+
 ## Play and host
 
 From this directory, with Node.js 22 or later:

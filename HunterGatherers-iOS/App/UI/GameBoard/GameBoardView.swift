@@ -67,7 +67,6 @@ extension UI.GameBoard {
 	            let topControls: AnyView
 	            let topBanners: AnyView
 	            let placementMessageBanner: AnyView
-	            let finalScoringBanner: AnyView
 
 	            var body: some View {
 	                ZStack(alignment: .topLeading) {
@@ -110,9 +109,7 @@ extension UI.GameBoard {
 	                        .padding(.bottom, 58)
 	                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
-	                    finalScoringBanner
-	                        .padding(.top)
-	                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
 	                }
 	            }
 	        }
@@ -120,6 +117,8 @@ extension UI.GameBoard {
 		        @Environment(\.colorScheme) private var colorScheme
         @Environment(\.displayScale) private var displayScale
 			        @ObservedObject var state: GameBoardState
+        let artworkCatalog: TileDatabaseMode?
+        private var appearance: CampTileAppearance { state.appearance(for: artworkCatalog) }
 	        let isMultiplayerMatchActive: Bool
         let isMultiplayerPaused: Bool
 	        let isInputEnabled: Bool
@@ -304,7 +303,9 @@ extension UI.GameBoard {
         }
 
         @ViewBuilder private func tableAndTray(in size: CGSize) -> some View {
-            if size.width >= 700 && size.height < 455 {
+            if state.phase == .finalScoring {
+                finishedBoard(in: size)
+            } else if size.width >= 700 && size.height < 455 {
                 HStack(spacing: 0) {
                     viewport
                     if state.phase != .setup {
@@ -320,6 +321,24 @@ extension UI.GameBoard {
                     if state.phase != .setup {
                         turnTray(width: size.width, playArea: size)
                     }
+                }
+            }
+        }
+
+        @ViewBuilder private func finishedBoard(in size: CGSize) -> some View {
+#if os(macOS)
+            if clansSidebarVisible { viewport }
+            else { mapAndStandings(in: size) }
+#else
+            mapAndStandings(in: size)
+#endif
+        }
+
+        private func mapAndStandings(in size: CGSize) -> some View {
+            CampFinishedTable(size: size) { viewport } results: {
+                let ranks = CampFinalRanking.local(state.players, names: playerNames, locale: locale)
+                CampFinalStandings(ranking: ranks) { seat in
+                    state.players.indices.contains(seat) ? state.players[seat].id.tint : CampStyle.muted
                 }
             }
         }
@@ -370,8 +389,7 @@ extension UI.GameBoard {
 		                shamanZoomHintBanner: AnyView(shamanZoomHintBanner),
 	                topControls: AnyView(cameraTools),
 	                topBanners: AnyView(topBanners),
-	                placementMessageBanner: AnyView(placementMessageBanner),
-	                finalScoringBanner: AnyView(finalScoringBanner)
+	                placementMessageBanner: AnyView(placementMessageBanner)
 	            )
 
 		            var view: AnyView = AnyView(stack)
@@ -873,6 +891,7 @@ extension UI.GameBoard {
 	                MeepleActionMenusOverlay(
 	                    highlights: state.meepleHighlights,
                         highlightedRole: highlightedRole,
+                        displayAnchors: appearance.anchors(for: tile.definition),
                         obstacles: roleObstacles(at: state.meepleHighlights.tileCoordinate),
 	                    tile: tile,
 		                    zoom: zoom,
@@ -899,6 +918,7 @@ extension UI.GameBoard {
                !options.shamanTargets.isEmpty,
                let topologySnapshot {
                 ShamanSelectionMenusOverlay(
+                        displayAnchors: { appearance.anchors(for: $0) },
                     targets: options.shamanTargets,
                     topology: topologySnapshot,
                     board: state.boardSnapshot,
@@ -1367,7 +1387,7 @@ extension UI.GameBoard {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if history { BoardHistoryView(entries: state.logs, names: playerNames) }
-                        else { BoardPreferencesView(state: state) }
+                        else { BoardPreferencesView(state: state, catalog: artworkCatalog) }
                         if CampDeveloperTools.enabled {
                             DisclosureGroup("Developer diagnostics") {
                                 Button("Export action log", action: exportMinimalActionLog)
@@ -1518,8 +1538,13 @@ extension UI.GameBoard {
             guard boardSize.width > 0, boardSize.height > 0 else { return }
             let rect = tileRect(coordinate)
             let sites = CampFollowerMarker.sites(in: state.meepleHighlights)
-            let recorded = state.boardSnapshot.tile(at: coordinate).map { CampRoleLayout.catalogSites($0.definition) } ?? []
-            let anchors = sites.isEmpty ? recorded.map(\.anchor) : sites.map { CGPoint(x:$0.anchor.x,y:$0.anchor.y) }
+            let definition = state.boardSnapshot.tile(at: coordinate)?.definition
+            let recorded = definition.map(CampRoleLayout.catalogSites) ?? []
+            let mapped = definition.map { appearance.anchors(for: $0) } ?? [:]
+            let anchors = sites.isEmpty ? recorded.map { site in mapped[site.id].map { CGPoint(x:$0.x,y:$0.y) } ?? site.anchor } : sites.map { site in
+                let anchor = mapped[site.id] ?? site.anchor
+                return CGPoint(x:anchor.x,y:anchor.y)
+            }
             let desired = CampRoleLayout.comfortableSide(anchors: anchors, viewport: boardSize)
             let reference = roleReference
             roleReference = nil
@@ -2035,7 +2060,7 @@ extension UI.GameBoard {
             let scale = max(0.5, tileSize / self.tileSize)
             let rect = CGRect(x: center.x - tileSize / 2, y: center.y - tileSize / 2, width: tileSize, height: tileSize)
             
-	            if state.renderMode == .assets && state.databaseMode == .new {
+	            if let painting = appearance.image(for: tile.definition, pixelSize: Double(tileSize * displayScale)) {
 	                // Asset Mode
 	                var layerContext = context
 	                layerContext.translateBy(x: center.x, y: center.y)
@@ -2043,24 +2068,7 @@ extension UI.GameBoard {
 	                layerContext.rotate(by: angle)
 	                layerContext.translateBy(x: -center.x, y: -center.y)
                 
-                // Draw the image
-                // Each skin is its own namespaced asset-catalog group.
-                let imageName = state.tileSkin.imageName(
-                    for: tile.definition.id,
-                    pixelSize: Double(tileSize * displayScale)
-                )
-                if let resolved = context.resolveSymbol(id: imageName) {
-                    layerContext.draw(resolved, in: rect)
-                } else {
-                    // Try loading directly (standard Image)
-                    let image = Image(imageName)
-                    layerContext.draw(image, in: rect)
-                }
-                
-                // Draw minimal overlay for debugging (coordinates/IDs) if needed?
-                // For now, let's keep visual anchors and occupants as they are essential for gameplay.
-                // We might want to hide the complex skeleton lines.
-                
+                layerContext.draw(painting, in: rect)
             } else {
                 GameBoardSkeletonRenderer.render(
                     tile: tile,
@@ -2074,7 +2082,7 @@ extension UI.GameBoard {
             // Common Overlays (Meeples, Anchors)
             // In Asset mode, we might not need connection lines, but anchors/meeples are needed.
             // Let's draw visual anchors and occupants on top of assets too.
-            if CampDeveloperTools.enabled && state.renderMode == .skeleton {
+            if CampDeveloperTools.enabled && appearance == .trailMap {
                 drawVisualAnchors(for: tile, in: rect, scale: scale, context: &context)
             }
             drawMeepleOccupants(for: tile, in: rect, scale: scale, topology: topology, context: &context)
@@ -2140,7 +2148,7 @@ extension UI.GameBoard {
         private func drawMeepleOccupants(for tile: BoardTile, in rect: CGRect, scale: CGFloat, topology: TopologySnapshot?, context: inout GraphicsContext) {
             guard let topology else { return }
             
-            let anchorLookup = Dictionary(uniqueKeysWithValues: tile.definition.visualAnchors?.features.map { ($0.connectionID, $0) } ?? [])
+            let anchorLookup = appearance.anchors(for: tile.definition)
             let selections = GameBoardOccupantRenderSelectionLogic.selections(
                 for: tile.instance.coordinate,
                 topology: topology,
@@ -2356,20 +2364,7 @@ extension UI.GameBoard {
             rotateCommitted { $0.rotatedCounterClockwise }
         }
         
-        private var finalScoringBanner: some View {
-            Group {
-                if GameBoardLogic.shouldShowFinalScoring(state.phase) {
-                    Text(t("Final scores", "Итоги партии"))
-                        .font(.callout.bold())
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
-                        .background(CampStyle.surface)
-                        .clipShape(Capsule())
-                        .shadow(radius: 8)
-                }
-            }
-        }
+
     }
 }
 

@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import { createRoomServer } from './server.mjs';
 
 const dist = process.env.TUNDRA_TEST_DIST;
@@ -74,6 +74,128 @@ async function drag(page, from, to, touch = false, cancel = false) {
 const tools = (page) => page.locator('.tile-tools');
 const tool = (page, cmd) => tools(page).locator('[data-do="' + cmd + '"]');
 const pressed = async (locator) => assert.equal(await locator.isEnabled(), true);
+
+// The role ink has recognizable landmarks in both actual renderers. Blank samples catch a
+// fish body/eye or old bow in place of the rod and diagonal hoof pairs.
+async function checkRoleArt(page) {
+  const result = await page.evaluate(async () => {
+    const { paintOccupant } = await import('./placement-ui.js');
+    const witnesses = {
+      fisher: { ink: [[13, 87], [77, 15], [80, 51]], paper: [[51, 50], [17, 47]] },
+      gatherer: { ink: [[50, 19], [11, 45], [50, 62]], paper: [[50, 32], [50, 73]] },
+      hunter: { ink: [[24, 60], [28, 85], [54, 18], [69, 39]], paper: [[50, 50], [24, 20]] },
+      hut: { ink: [[9, 83], [50, 51], [58, 8]], paper: [[21, 20], [50, 69]] }
+    };
+    const failures = [];
+    for (const [role, samples] of Object.entries(witnesses)) {
+      const svg = document.querySelector('.action-tags [data-figure="' + role + '"]');
+      if (!svg) { failures.push(role + ' missing from the named choices'); continue; }
+      const path = svg.querySelector('path').getAttribute('d');
+      if (![...document.querySelectorAll('.role-token [data-figure="' + role + '"]')].some(
+        (icon) => icon.querySelector('path').getAttribute('d') === path
+      )) failures.push(role + ' missing from its board site');
+      for (const surface of ['legend', 'occupied']) {
+        const c = document.createElement('canvas').getContext('2d');
+        c.canvas.width = c.canvas.height = 100;
+        if (surface === 'legend') {
+          const scale = 100 / svg.viewBox.baseVal.width;
+          c.scale(scale, scale);
+          c.strokeStyle = '#162b23';
+          c.lineWidth = Number(svg.getAttribute('stroke-width'));
+          c.lineCap = c.lineJoin = 'round';
+          c.stroke(new Path2D(path));
+        } else {
+          // Map the actual painter's 28%-of-tile figure into the same 100-pixel inspection window.
+          c.setTransform(100 / 0.28, 0, 0, 100 / 0.28, 50, 50);
+          paintOccupant(c, 0, 0, role, '#ffffff');
+        }
+        for (const [kind, points] of Object.entries(samples)) {
+          for (const [x, y] of points) {
+            const [red, , , alpha] = c.getImageData(x, y, 1, 1).data;
+            if ((alpha > 100 && red < 110) !== (kind === 'ink'))
+              failures.push([surface, role, kind, x, y].join('/'));
+          }
+        }
+      }
+    }
+    return failures;
+  });
+  assert.deepEqual(result, []);
+}
+
+// Holding or canceling a role never commits. The same dual-site and chooser respond under
+// a real pointer with a stable 44px target and honor the live reduce-motion preference.
+test('role motifs, physical presses and chosen sites agree on the real table', { timeout: 95000 }, async (t) => {
+  const rooms = await fs.mkdtemp(path.join(os.tmpdir(), 'tundra-role-ink-'));
+  const server = createRoomServer({ dist, dataDir: rooms, pollMs: 80 });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(rooms, { recursive: true, force: true });
+  });
+  const engine = { chromium, firefox, webkit }[process.env.TUNDRA_BROWSER || 'chromium'];
+  assert.ok(engine);
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  const base = 'http://127.0.0.1:' + server.address().port + '/';
+  const page = await browser.newPage({ viewport: { width: 1130, height: 820 }, locale: 'en-GB' });
+  await configure(page, base, 'tundra-clans', 'new-horizons', 0, false, [
+    { type: 'place', x: 0, y: -1, rotation: 2 }
+  ]);
+  await page.locator('.role-token').first().waitFor();
+  await checkRoleArt(page);
+  for (const motion of ['no-preference', 'reduce']) {
+    await page.emulateMedia({ reducedMotion: motion });
+    await configure(page, base, 'tundra-clans', 'new-horizons', 24, false, [
+      { type: 'place', x: 0, y: -1, rotation: 0 }
+    ]);
+    const site = page.locator('.role-token.mixed:visible').first();
+    const before = await record(page);
+    async function hold(button) {
+      await button.scrollIntoViewIfNeeded();
+      const box = await button.boundingBox();
+      assert.ok(box.width >= 44 && box.height >= 44);
+      const at = center(box);
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.waitForFunction(({ selector, moving }) => {
+        const marks = [...document.querySelectorAll(selector + ':active .play-glyph')];
+        return marks.length > 0 && marks.every((mark) => {
+          const style = getComputedStyle(mark);
+          return Number(style.opacity) <= 0.81 && (moving ? style.transform !== 'none' : style.transform === 'none');
+        });
+      }, { selector: await button.evaluate((b) => '.' + b.classList[0]), moving: motion === 'no-preference' });
+      assert.deepEqual(await button.boundingBox(), box);
+      assert.deepEqual(await record(page), before);
+    }
+    await hold(site);
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    assert.equal(await site.getAttribute('aria-expanded'), 'false');
+    await site.press('Enter');
+    const option = page.locator('.site-picker [data-role-choice^="fisher:"]');
+    const id = await option.getAttribute('data-role-choice');
+    const chooserInk = await option.locator('path').getAttribute('d');
+    const namedInk = await page.locator('.action-tags [data-figure="fisher"] path').getAttribute('d');
+    assert.equal(chooserInk, namedInk);
+    await hold(option);
+    if (motion === 'no-preference') await saveWindow(page, 'role-chooser-press');
+    await page.mouse.up();
+    const chosen = page.locator('.role-token[aria-pressed=true]');
+    await chosen.waitFor();
+    assert.equal(await chosen.getAttribute('aria-description'), 'Fisher');
+    assert.equal(await chosen.locator('.chosen-figure path').getAttribute('d'), chooserInk);
+    const animation = await chosen.locator('.figure-picked').evaluate((n) => getComputedStyle(n).animationName);
+    assert.equal(animation, motion === 'reduce' ? 'none' : 'choose-figure');
+    assert.deepEqual(await record(page), before);
+    await tool(page, 'confirm').click();
+    assert.equal((await record(page)).moves.at(-1).id, id);
+    assert.equal(await page.locator('.figure-picked').count(), 0);
+    if (motion === 'no-preference') await saveWindow(page, 'fisher-occupied');
+  }
+});
 
 // Tests use real authored catalogues and the production v1 replay format. Each directional
 // witness is chosen independently from physical edge matches, not inferred from the UI.
@@ -485,8 +607,18 @@ test(
       await g.locator('#panel [data-room-pin]').click();
       assert.equal(await g.locator('#table-pin').inputValue(), '0,0');
       await saveWindow(h, 'online-host-before-drag');
-      const hand = center(await h.locator('#hand').boundingBox()),
-        board = center(await h.locator('#board').boundingBox());
+      // Long-poll delivery can replace the actionable hand node between an element
+      // lookup and a second layout read. Resolve both real visible targets in one frame.
+      const targets = await h.waitForFunction(() => {
+        const board = document.querySelector('#board')?.getBoundingClientRect();
+        const hand = document
+          .querySelector('[data-do="inspect-hand"]:enabled #hand')
+          ?.getBoundingClientRect();
+        if (!board?.width || !board.height || !hand?.width || !hand.height) return false;
+        const middle = (box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+        return { hand: middle(hand), board: middle(board) };
+      });
+      const { hand, board } = await targets.jsonValue();
       await h.mouse.move(hand.x, hand.y);
       await h.mouse.down();
       await h.mouse.move(board.x + 20, board.y, { steps: 10 });
@@ -523,6 +655,258 @@ test(
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
       await fs.rm(rooms, { recursive: true, force: true });
+    }
+  }
+);
+
+// Real completed games place player totals before awards, keep ties at equal rank, and
+// leave an action phase with no usable figures one explicit adjacent Pass control.
+test(
+  'final standings, ties and the last-turn award disclosure reflect the confirmed game',
+  { timeout: 50000 },
+  async (t) => {
+    const { createGame, exportGame, applyMove, legalPlacements, legalActions } = await import(
+      '../engine/index.js'
+    );
+    const tileDb = JSON.parse(
+      await fs.readFile(new URL('../../Specs/tile_db_new.json', import.meta.url))
+    );
+    const rooms = await fs.mkdtemp(path.join(os.tmpdir(), 'tundra-results-'));
+    const server = createRoomServer({ dist, dataDir: rooms });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+      await fs.rm(rooms, { recursive: true, force: true });
+    });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    let noPieces;
+    for (const [seed, language, viewport, expected] of [
+      [
+        24,
+        'ru-RU',
+        { width: 390, height: 844 },
+        [
+          ['1', 'Cedar', '54'],
+          ['2', 'Birch', '30'],
+          ['3', 'Alder', '20']
+        ]
+      ],
+      [
+        35,
+        'en-GB',
+        { width: 1280, height: 840 },
+        [
+          ['1', 'Cedar', '28'],
+          ['1', 'Alder', '28'],
+          ['3', 'Birch', '20']
+        ]
+      ]
+    ]) {
+      const context = await browser.newContext({ locale: language, viewport });
+      const p = await context.newPage();
+      await p.goto('http://127.0.0.1:' + server.address().port + '/');
+      await p.locator('#home-screen [data-do=setup]').waitFor();
+      let game = createGame({
+        mode: 'tundra-clans',
+        tiles: tileDb,
+        seed,
+        players: ['Birch', 'Cedar', 'Alder']
+      });
+      while (game.phase !== 'finished') {
+        const moves = game.phase === 'place' ? legalPlacements(game) : legalActions(game);
+        if (!noPieces && game.phase === 'action' && moves.length === 1 && moves[0].role === 'pass')
+          noPieces = exportGame(game);
+        game = applyMove(
+          game,
+          game.phase === 'place'
+            ? { type: 'place', ...moves[(game.moves.length * 13 + 3) % moves.length] }
+            : { type: 'action', id: moves[0].id }
+        );
+      }
+      const resume = async (doc) => {
+        await p.evaluate(
+          (doc) =>
+            localStorage.setItem(
+              'tundra.local.v1',
+              JSON.stringify({ ...doc, deck: 'new-horizons' })
+            ),
+          doc
+        );
+        await p.reload();
+        await p.locator('[data-do=resume]').click();
+        await p.locator('#board').waitFor();
+      };
+      await resume(exportGame(game));
+      const table = p.locator('.standings');
+      const rows = await table
+        .locator('tbody tr')
+        .evaluateAll((nodes) => nodes.map((tr) => [...tr.cells].map((td) => td.textContent)));
+      assert.deepEqual(rows, expected);
+      assert.deepEqual(
+        await p.locator('.result-title').innerText(),
+        seed === 35 ? 'Tie · Cedar, Alder' : 'Победа · Cedar'
+      );
+      assert.equal(await p.locator('.score-box').isVisible(), false);
+      const details = p.locator('.final-awards');
+      assert.equal(await details.getAttribute('open'), null);
+      assert.equal(await details.locator('dl').isVisible(), false);
+      if (viewport.width === 390) {
+        const standings = await table.boundingBox(),
+          board = await p.locator('#board').boundingBox();
+        assert.ok(standings.y + standings.height < board.y);
+      }
+      await saveWindow(p, seed === 35 ? 'finished-clans-tied' : 'finished-ranked-phone');
+      await details.locator('summary').press('Enter');
+      assert.equal(await details.locator('dl').isVisible(), true);
+      const amounts = (await details.locator('dd span').allTextContents())
+        .flatMap((awards) => awards.split(', '))
+        .sort();
+      assert.deepEqual(
+        amounts,
+        game.events
+          .filter((event) => event.points > 0)
+          .map((event) => '+' + event.points)
+          .sort()
+      );
+      assert.equal((await record(p)).moves.length, game.moves.length);
+      if (seed === 24) {
+        assert.ok(noPieces);
+        await resume(noPieces);
+        const pass = p.locator('.tile-tools [data-do=pass-here]');
+        await pass.waitFor();
+        assert.equal(await p.locator('.tile-tools [data-do=nearby-sites]').count(), 0);
+        assert.equal(await pass.isEnabled(), true);
+        await pass.click();
+        assert.equal((await record(p)).moves.length, noPieces.moves.length + 1);
+      }
+      await context.close();
+    }
+  }
+);
+
+// A real crowded action phase must preserve label bounds, 44px targets, board state,
+// and keyboard focus as the player increases text size and opens the nearby picker.
+test(
+  'large text reflows the actual nearby role choices without hiding a label or changing a turn',
+  { timeout: 50000 },
+  async (t) => {
+    const rooms = await fs.mkdtemp(path.join(os.tmpdir(), 'tundra-large-roles-'));
+    const server = createRoomServer({ dist, dataDir: rooms });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(async () => {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+      await fs.rm(rooms, { recursive: true, force: true });
+    });
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    for (const [w, h, fontSize, locale, forcedColors] of [
+      [320, 640, 26, 'ru-RU', 'none'],
+      [375, 812, 32, 'ru-RU', 'none'],
+      [390, 844, 32, 'en-GB', 'active']
+    ]) {
+      const context = await browser.newContext({
+        viewport: { width: w, height: h },
+        locale,
+        forcedColors,
+        reducedMotion: 'reduce'
+      });
+      const p = await context.newPage();
+      await configure(
+        p,
+        'http://127.0.0.1:' + server.address().port + '/',
+        'tundra-clans',
+        'new-horizons',
+        24,
+        false,
+        [{ type: 'place', x: 0, y: -1, rotation: 0 }]
+      );
+      const initial = await record(p),
+        trigger = p.locator('.tile-tools [data-do=nearby-sites]');
+      await trigger.waitFor();
+      await trigger.focus();
+      await p.evaluate((size) => {
+        document.documentElement.style.fontSize = size + 'px';
+      }, fontSize);
+      await p.waitForFunction(
+        () =>
+          getComputedStyle(document.querySelector('.action-tags')).gridTemplateColumns.split(' ')
+            .length === 1
+      );
+      const measure = () =>
+        p.evaluate(() => {
+          const violations = [];
+          for (const b of document.querySelectorAll(
+            '.tile-tools button,.role-spots button,.action-tags button,.site-picker button'
+          )) {
+            const box = b.getBoundingClientRect();
+            if (!box.width || !box.height || getComputedStyle(b).visibility === 'hidden') continue;
+            if (
+              box.width < 43.9 ||
+              box.height < 43.9 ||
+              b.scrollWidth > b.clientWidth + 1 ||
+              b.scrollHeight > b.clientHeight + 1
+            )
+              violations.push(b.textContent);
+            const range = document.createRange();
+            for (const node of b.childNodes) {
+              if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
+              range.selectNodeContents(node);
+              for (const rect of range.getClientRects()) {
+                if (
+                  rect.left < box.left - 1 ||
+                  rect.right > box.right + 1 ||
+                  rect.top < box.top - 2 ||
+                  rect.bottom > box.bottom + 2
+                )
+                  violations.push(node.textContent);
+              }
+            }
+          }
+          return { violations, overflow: document.documentElement.scrollWidth > innerWidth + 1 };
+        });
+      assert.deepEqual(await measure(), { violations: [], overflow: false });
+      assert.equal(await trigger.evaluate((b) => b === document.activeElement), true);
+      if (forcedColors === 'active') {
+        const heading = await p.evaluate(() => {
+          const palette = document.createElement('span');
+          palette.style.cssText = 'forced-color-adjust:none;background-color:Canvas;color:CanvasText';
+          document.body.append(palette);
+          const matches = getComputedStyle(document.querySelector('.game-title')).color === getComputedStyle(palette).color &&
+            getComputedStyle(document.querySelector('.game-head')).backgroundColor === getComputedStyle(palette).backgroundColor;
+          palette.remove();
+          return matches;
+        });
+        assert.equal(heading, true);
+      }
+      await saveWindow(p, 'large-type-actions-' + locale + '-' + w);
+      await p.keyboard.press('Enter');
+      await p.locator('.site-picker button:focus').waitFor();
+      assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+      assert.deepEqual(await measure(), { violations: [], overflow: false });
+      if (forcedColors === 'active') {
+        const role = p.locator('.site-picker [data-map-role=fisher]');
+        await role.scrollIntoViewIfNeeded();
+        const pos = center(await role.boundingBox());
+        await p.mouse.move(pos.x, pos.y);
+        await p.mouse.down();
+        assert.deepEqual(await role.evaluate((n) => {
+          const icon = getComputedStyle(n.querySelector('svg'));
+          return [icon.opacity, icon.transform, getComputedStyle(n).outlineWidth];
+        }), ['1', 'none', '2px']);
+        await p.mouse.move(2, 2);
+        await p.mouse.up();
+      }
+      await saveWindow(p, 'large-type-roles-' + locale + '-' + w);
+      await p.keyboard.press('Escape');
+      assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+      assert.equal(await trigger.evaluate((b) => b === document.activeElement), true);
+      assert.deepEqual(await record(p), initial);
+      await context.close();
     }
   }
 );

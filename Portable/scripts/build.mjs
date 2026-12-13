@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { classicAssets } from './classic-assets.mjs';
+import { northernPreviewAtlas } from './northern-preview.mjs';
+import { classicAssets, northernAssets } from './classic-assets.mjs';
 
 const portable = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const dist = path.resolve(process.argv[2] || path.join(portable, '../.temp/portable-dist'));
@@ -53,7 +54,12 @@ for (const name of paths.sort()) content.set(name, await fs.readFile(path.join(p
 content.set('data/tiles.json', Buffer.from(JSON.stringify(JSON.parse(catalog))));
 const legacy = await fs.readFile(path.join(portable, '../Specs/tile_db.json'), 'utf8');
 content.set('data/tile_db.json', Buffer.from(JSON.stringify(JSON.parse(legacy))));
-for (const [name, data] of await classicAssets(path.dirname(portable))) content.set(name, data);
+const dawnAnchors = await fs.readFile(path.join(portable, '../Specs/first_light_anchors.json'), 'utf8');
+content.set('data/first-light-anchors.json', Buffer.from(JSON.stringify(JSON.parse(dawnAnchors))));
+for (const [name,data] of await classicAssets(path.dirname(portable))) content.set(name,data);
+const northern = await northernAssets(path.dirname(portable));
+for (const [name,data] of northern) content.set(name,data);
+content.set('northern-preview.png', northernPreviewAtlas(northern));
 content.set('LICENSE.txt', await fs.readFile(path.join(portable, '../LICENSE')));
 const entries = [...content.keys()]
   .sort()

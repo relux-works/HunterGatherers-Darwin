@@ -1,10 +1,11 @@
-// The names follow TileSkin.swift. The earlier Ancient Trails catalog predates the
-// complete illustrated sets; Trail Map renders that catalog's actual connection data.
+import { readImage } from './tile-images.js';
+
+// Each catalog owns its art choices. A shared ID can describe different land in another deck.
 const currentStyles = Object.freeze([
   { id: 'woodcut', name: 'Woodcut' }, { id: 'living-ink', name: 'Living Ink' },
   { id: 'scout-marks', name: 'Scout Marks' }, { id: 'trail-map', name: 'Trail Map' }
 ].map(Object.freeze));
-const earlyStyles = Object.freeze(currentStyles.slice(-1));
+const earlyStyles = Object.freeze([Object.freeze({ id: 'first-light', name: 'First Light' }), currentStyles.at(-1)]);
 export function classicSkins(deck = 'new-horizons') {
   return deck === 'ancient-trails' ? earlyStyles : currentStyles;
 }
@@ -83,54 +84,13 @@ function trailMap(tile) {
   return surface;
 }
 
-const images = new Map();
-const pixelBudget = 8 * 1024 * 1024;
-let cachedPixels = 0;
-
-// Scale on first decode. A zoomed-out board can contain the entire deck on screen;
-// retaining every tile at maximum zoom resolution would waste mobile graphics memory.
-function readImage(url, size, onReady) {
-  const key = size + '/' + url;
-  let entry = images.get(key);
-  if (entry?.surface) {
-    images.delete(key);
-    images.set(key, entry);
-    return entry.surface;
-  }
-  if (!entry || (entry.failedAt && Date.now() - entry.failedAt > 15000)) {
-    const img = new Image(size, size);
-    entry = { surface: null, failedAt: 0, callbacks: new Set() };
-    images.set(key, entry);
-    img.decoding = 'async';
-    img.onload = () => {
-      const surface = document.createElement('canvas');
-      surface.width = surface.height = size;
-      const ctx = surface.getContext('2d');
-      ctx.drawImage(img, 0, 0, size, size);
-      entry.surface = surface;
-      cachedPixels += size * size;
-      for (const [otherKey, item] of images) {
-        if (cachedPixels <= pixelBudget) break;
-        if (otherKey !== key && item.surface) {
-          images.delete(otherKey);
-          cachedPixels -= item.surface.width * item.surface.height;
-        }
-      }
-      for (const render of entry.callbacks) render();
-      entry.callbacks.clear();
-    };
-    img.onerror = () => {
-      entry.failedAt = Date.now();
-      entry.callbacks.clear();
-    };
-    img.src = url;
-  }
-  if (!entry.failedAt && onReady) entry.callbacks.add(onReady);
-  return null;
-}
-
 export function classicTile(definition,{deck='new-horizons',skin='woodcut',onReady,pixelSize=0} = {}) {
-  if (deck === 'ancient-trails' || skin === 'trail-map') return trailMap(definition);
+  if (skin === 'trail-map') return trailMap(definition);
+  if (deck === 'ancient-trails') {
+    const url = new URL('../classic/first-light/' + encodeURIComponent(definition.id) + '.png', import.meta.url).href;
+    const size = [96,192,384].find(n => n >= (pixelSize || 192)) || 384;
+    return readImage(url, size, onReady) || trailMap(definition);
+  }
   const style = currentStyles.find(s=>s.id===skin)?.id || 'woodcut';
   // The vector source is identical to the native Woodcut raster authoring source.
   // Request it when a zoomed tile exceeds the bundled 384px original raster's density.

@@ -154,7 +154,7 @@ class NativeVoiceLiveTest {
                 model.voice.state.value,
             )
             mark("microphone published")
-            tap("close-sheet", true)
+            tap("close-sheet")
             if (exists("lobby-chat")) tap("lobby-chat", true) else tap("chat")
             val beforeAnnounce = model.rooms.view.value!!.messages.maxOfOrNull { it.seq } ?: 0
             ui.onNodeWithTag("chat-input").performTextReplacement("Android microphone published")

@@ -42,6 +42,7 @@ struct SharedNativeBoard: View {
     @State private var stageSize: CGSize = .zero
     @State private var action: String?
     @Environment(\.locale) private var locale
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var zoom: CGFloat = 86
     @State private var inspected: TableTile?
@@ -61,7 +62,9 @@ struct SharedNativeBoard: View {
 
     var body: some View {
         GeometryReader { geo in
-            if geo.size.width >= 720 && !typeSize.isAccessibilitySize {
+            if game.phase == .finished {
+                CampFinishedTable(size: geo.size) { board } results: { finalResults }
+            } else if geo.size.width >= 720 && !typeSize.isAccessibilitySize {
                 HStack(spacing: 0) {
                     board
                     Divider()
@@ -79,7 +82,7 @@ struct SharedNativeBoard: View {
             GeometryReader { geo in
                 if let pointer, let carriedTile, carriedTile.source == dragSource, live(carriedTile.context) {
                     let frame = geo.frame(in: .global)
-                    image(carriedTile.hand)
+                    image(carriedTile.hand, side: min(zoom, 106))
                         .rotationEffect(.degrees(Double(carriedTile.rotation) * 90))
                         .frame(width: min(zoom, 106), height: min(zoom, 106)).opacity(0.82)
                         .position(x: pointer.x - frame.minX, y: pointer.y - frame.minY)
@@ -138,7 +141,7 @@ struct SharedNativeBoard: View {
         }
         .sheet(item: Binding(get: { inspected.map(TileSelection.init) }, set: { inspected = $0?.tile })) { item in
             VStack(spacing: 16) {
-                image(item.tile.id).rotationEffect(.degrees(Double(item.tile.rotation) * 90)).frame(
+                image(item.tile.id, side: 140).rotationEffect(.degrees(Double(item.tile.rotation) * 90)).frame(
                     width: 140, height: 140)
                 Text(verbatim: words("Map square ", "Клетка поля ") + "(\(item.tile.x), \(-item.tile.y))")
                     .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
@@ -189,7 +192,7 @@ struct SharedNativeBoard: View {
                                                 recent: tile.point == game.board.last?.point,
                                                 reduceMotion: reduceMotion
                                             ) {
-                                                image(tile.id).rotationEffect(.degrees(Double(tile.rotation) * 90))
+                                                image(tile.id, side: zoom - 1).rotationEffect(.degrees(Double(tile.rotation) * 90))
                                             }
                                             if let occupant = tile.occupant { occupantMarker(occupant, on: tile) }
                                             if tile.winterCamp == true {
@@ -465,17 +468,47 @@ struct SharedNativeBoard: View {
         .buttonStyle(.plain).foregroundStyle(CampStyle.gold).accessibilityLabel(Text(label)).help(Text(label))
     }
 
+    private var finalResults: some View {
+        let clans = game.players.enumerated().map { seat, player in
+            CampFinalRanking.Clan(id: seat, name: player.name, points: player.score)
+        }
+        let ranking = CampFinalRanking(clans: clans, confirmedWinners: game.winners)
+        return VStack(alignment: .leading, spacing: 12) {
+            CampFinalStandings(ranking: ranking) { colors[$0 % colors.count] }
+            if !game.events.isEmpty {
+                DisclosureGroup(words("Last-turn awards", "Очки за последний ход")) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        ForEach(Array(game.events.enumerated()), id: \.offset) { _, event in
+                            ForEach(event.players, id: \.self) { seat in
+                                if game.players.indices.contains(seat) {
+                                    Text(verbatim: game.players[seat].name + " · " + awardName(event.reason) + " +" + String(event.points))
+                                        .font(.subheadline).foregroundStyle(CampStyle.paper)
+                                }
+                            }
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                }.tint(CampStyle.gold)
+            }
+        }
+    }
+
+    private func awardName(_ reason: String) -> String {
+        switch reason {
+        case "forest": return words("Forest", "Лес")
+        case "river": return words("River", "Река")
+        case "hunting-trap": return words("Hunting trap", "Охотничья ловушка")
+        case "logboat": return words("Dugout canoe", "Долблёная лодка")
+        case "water-system": return words("Water system", "Речная система")
+        case "grassland": return words("Meadow", "Луг")
+        case "winter-camp": return words("Winter camp", "Зимовье")
+        default: return words("Score", "Очки")
+        }
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
             TablePanel {
-                if game.phase == .finished {
-                    Label("Final scores", systemImage: "trophy").font(.title2.weight(.medium))
-                    ForEach(game.winners, id: \.self) { i in
-                        if game.players.indices.contains(i) {
-                            Label(game.players[i].name, systemImage: "trophy.fill").foregroundStyle(CampStyle.gold)
-                        }
-                    }
-                } else if game.players.indices.contains(game.current) {
+                if game.players.indices.contains(game.current) {
                     if room.seat == game.current {
                         Text(verbatim: words("Your turn", "Ваш ход")).font(.caption.weight(.semibold))
                             .foregroundStyle(CampStyle.muted)
@@ -708,7 +741,7 @@ struct SharedNativeBoard: View {
     }
 
     @ViewBuilder private func draggableTile(_ hand: String, size: CGFloat, id: String) -> some View {
-        let artwork = ZStack { image(hand).rotationEffect(.degrees(Double(draft.rotation) * 90)) }.frame(
+        let artwork = ZStack { image(hand, side: size).rotationEffect(.degrees(Double(draft.rotation) * 90)) }.frame(
             width: size, height: size)
         if canAct, game.phase == .place {
             artwork.contentShape(Rectangle())
@@ -1102,15 +1135,25 @@ struct SharedNativeBoard: View {
         return name
     }
 
-    private func image(_ id: String) -> some View {
-        let n: String
-        if skin == "tundra" || (skin == "automatic" && room.mode == .tundra) {
-            n = "TILES_TUNDRA/" + id
+    @ViewBuilder private func image(_ id: String, side: CGFloat) -> some View {
+        let northern = skin == "tundra" || TileSkin(rawValue: skin) == .northern || (skin == "automatic" && room.mode == .tundra)
+        if northern {
+            if let paint = CampTileAppearance.modern(.northern).image(for: id, pixelSize: Double(side * displayScale)) {
+                paint.resizable().aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
+            } else if let definition = definitions[id] {
+                Canvas { context, size in
+                    var drawing = context
+                    let tile = BoardTile(instance: .init(definitionID: id, coordinate: .init(x: 0, y: 0), rotation: .degrees0), definition: definition)
+                    GameBoardSkeletonRenderer.render(tile: tile, rect: CGRect(origin: .zero, size: size), scale: size.width / GameBoardLogic.baseTileSize,
+                        context: &drawing, colorForPalette: GameBoardSkeletonRenderer.color(for:))
+                }.aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
+            } else { Image(systemName: "square.dashed").resizable().foregroundStyle(CampStyle.muted).accessibilityHidden(true) }
         } else {
-            n = (TileSkin(rawValue: skin) ?? .raster).imageName(for: id, pixelSize: Double(zoom) * 3)
+            let name = (TileSkin(rawValue: skin) ?? .raster).imageName(for: id, pixelSize: Double(zoom) * 3)
+            Image(name).resizable().aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
         }
-        return Image(n).resizable().aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
     }
+
     private func rotate(_ p: TableAnchor, _ r: Int) -> CGPoint {
         switch r {
         case 1: return CGPoint(x: 1 - p.y, y: p.x)

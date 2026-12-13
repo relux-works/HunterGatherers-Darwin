@@ -43,7 +43,7 @@ export function settings(prefs, skins, selectedSkin, deck) {
     msg('action.settings'),
     `<label class="setting"><div><strong>${msg('settings.tilt')}</strong><small>${msg('settings.tiltBody')}</small></div><input id="pref-tilt" type="checkbox" ${prefs.tilt ? 'checked' : ''}></label>
     <label class="setting"><div><strong>${msg('settings.hints')}</strong><small>${msg('settings.hintsBody')}</small></div><input id="pref-hints" type="checkbox" ${prefs.hints ? 'checked' : ''}></label>
-    <label class="field"><strong>${msg('settings.art')}</strong><select id="pref-skin">${skins.map((s) => '<option value="' + esc(s.id) + '" ' + (s.id === selectedSkin ? 'selected' : '') + '>' + esc(s.name) + '</option>').join('')}</select><span class="field-help">${deck === 'ancient-trails' ? msg('settings.early') : msg('settings.current')}</span></label>
+    <label class="field"><strong>${msg('settings.art')}</strong><select id="pref-skin">${skins.map((s) => '<option value="' + esc(s.id) + '" ' + (s.id === selectedSkin ? 'selected' : '') + '>' + esc(s.id === 'first-light' ? msg('skin.dawn') : s.id === 'trail-map' ? msg('skin.trails') : s.name) + '</option>').join('')}</select><span class="field-help">${deck === 'ancient-trails' ? msg('settings.early') : msg('settings.current')}</span></label>
     <label class="field"><strong>${msg('settings.language')}</strong><select id="pref-language">
       <option lang="en" value="en" ${currentLanguage() === 'en' ? 'selected' : ''}>English</option>
       <option lang="ru" value="ru" ${currentLanguage() === 'ru' ? 'selected' : ''}>Русский</option>

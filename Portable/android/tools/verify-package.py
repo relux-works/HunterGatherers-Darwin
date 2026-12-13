@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import math
 import struct
 import subprocess
 from pathlib import Path
@@ -28,10 +29,45 @@ def load_alignments(image):
     ]
 
 
+def verify_first_light(archive, prefix, repo):
+    tiles = json.loads((repo / "Specs/tile_db.json").read_bytes())["tiles"]
+    directory = "assets/classic/first-light/"
+    expected = {prefix + directory + tile["id"] + ".png" for tile in tiles}
+    actual = {name for name in archive.namelist() if name.startswith(prefix + directory) and not name.endswith("/")}
+    if expected != actual:
+        raise ValueError("First Light paintings differ from the 95-tile catalog")
+    art = repo / "HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_DAWN"
+    for path in sorted(expected):
+        image = archive.read(path)
+        if (image != (art / (Path(path).stem + ".imageset") / "tile.png").read_bytes()
+                or not image.startswith(b"\x89PNG\r\n\x1a\n")
+                or struct.unpack_from(">II", image, 16) != (384, 384)):
+            raise ValueError("First Light painting differs from source: " + path)
+    map_path = prefix + "assets/data/first-light-anchors.json"
+    if map_path not in archive.namelist():
+        raise ValueError("Missing First Light display anchors")
+    coordinates = json.loads(archive.read(map_path))
+    if coordinates != json.loads((repo / "Specs/first_light_anchors.json").read_bytes()):
+        raise ValueError("First Light display anchors differ from source")
+    if type(coordinates["version"]) is not int or coordinates["version"] != 1 or set(coordinates["tiles"]) != {t["id"] for t in tiles}:
+        raise ValueError("Invalid First Light display anchor catalog")
+    sites = 0
+    for tile in tiles:
+        positions = coordinates["tiles"][tile["id"]]
+        if set(positions) != {str(feature["id"]) for feature in tile["connections"]}:
+            raise ValueError("First Light connections differ on " + tile["id"])
+        for point in positions.values():
+            if not all(type(point.get(side)) in (int, float) and math.isfinite(point[side]) and 0 <= point[side] <= 1 for side in ("x", "y")):
+                raise ValueError("Invalid First Light position on " + tile["id"])
+        sites += len(positions)
+    return len(expected), sites
+
+
 def verify(path, expected_abis):
     repo = Path(__file__).resolve().parents[3]
     catalog = json.loads((repo / "Specs/tile_db_new.json").read_text())["tiles"]
     art = repo / "HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_TUNDRA"
+    detail_art = art.with_name("TILES_TUNDRA_DETAIL")
     with ZipFile(path) as archive, path.open("rb") as stream:
         prefix = "base/" if path.suffix == ".aab" else ""
         names = archive.namelist()
@@ -67,6 +103,15 @@ def verify(path, expected_abis):
         for name in pictures:
             if archive.read(name) != (art / (Path(name).stem + ".imageset") / "tile.png").read_bytes():
                 raise ValueError("Painting differs from source: " + name)
+        details = {n for n in names if n.startswith(prefix + "assets/northern/") and not n.endswith("/")}
+        if details != {prefix + "assets/northern/" + tile["id"] + ".png" for tile in catalog}:
+            raise ValueError("Northern detail paintings differ from the current deck")
+        for name in sorted(details):
+            image = archive.read(name)
+            if (image != (detail_art / (Path(name).stem + ".imageset") / "tile.png").read_bytes()
+                    or not image.startswith(b"\x89PNG\r\n\x1a\n")
+                    or struct.unpack_from(">II", image, 16) != (432, 432)):
+                raise ValueError("Northern detail painting differs from source: " + name)
         libs = {}
         for member in archive.infolist():
             if not member.filename.startswith(prefix + "lib/") or not member.filename.endswith(".so"):
@@ -84,7 +129,8 @@ def verify(path, expected_abis):
                     raise ValueError("APK native library ZIP alignment: " + member.filename)
         if set(libs) != expected_abis or any(not REQUIRED <= items for items in libs.values()):
             raise ValueError("Incomplete rules or voice ABI set")
-    print(f"{path.name}: {len(runtime)} rules/catalog files, {len(pictures)} paintings, {', '.join(sorted(libs))}, alignment verified")
+        dawn, sites = verify_first_light(archive, prefix, repo)
+    print(f"{path.name}: {len(runtime)} rules/catalog files, {len(pictures)} northern thumbnails, {len(details)} northern detail paintings, {dawn} First Light paintings, {sites} display anchors, {', '.join(sorted(libs))}, alignment verified")
 
 
 if __name__ == "__main__":

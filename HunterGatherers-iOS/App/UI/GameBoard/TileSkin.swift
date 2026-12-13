@@ -47,4 +47,13 @@ public enum TileSkin: String, CaseIterable, Identifiable, Sendable {
         }
         return "\(assetNamespace)/\(definitionID)"
     }
+    /// Small tiles use a build-time downsample of the same painting, without loading its detailed pixels.
+    /// A missing rendition in either size falls back to the original tile from the same catalog.
+    static let northernPreviewDirectory = "NorthernPreviews"
+
+    static func northernPainting<Value>(for id: String, pixelSize: Double, load: (String) -> Value?) -> Value? {
+        let rendition = pixelSize.isFinite && pixelSize > 144 ? "TILES_TUNDRA_DETAIL" : northernPreviewDirectory
+        return load(rendition + "/" + id) ?? load(TileSkin.northern.imageName(for: id))
+    }
+
 }

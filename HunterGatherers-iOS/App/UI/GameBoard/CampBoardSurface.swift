@@ -6,6 +6,7 @@ struct CampBoardSurface: View {
     let side: CGFloat
     let cells: [CampTablePresentation.Cell]
     let selected: Coordinate?
+    var rotation: Rotation = .degrees0
 
     var body: some View {
         Canvas { context, size in
@@ -37,11 +38,17 @@ struct CampBoardSurface: View {
                 guard bounds.intersects(rect) else { continue }
                 let outline = Path(roundedRect: bounds, cornerRadius: min(5, side / 12))
                 let isSelected = selected == cell.coordinate
-                let tint = isSelected ? CampStyle.gold : Color(red: 0.72, green: 0.84, blue: 0.68)
+                let fits = cell.rotations.contains(rotation)
+                let tint = isSelected ? CampStyle.gold : (fits ? Color(red: 0.72, green: 0.84, blue: 0.68) : CampStyle.muted.opacity(0.65))
                 context.fill(outline, with: .color(tint.opacity(isSelected ? 0.20 : 0.12)))
                 context.stroke(
                     outline, with: .color(tint.opacity(isSelected ? 1 : 0.64)),
                     style: StrokeStyle(lineWidth: isSelected ? 2 : 1, dash: isSelected ? [] : [5, 4]))
+                if !fits {
+                    let radius: CGFloat = cell.rotations.isEmpty ? 1.6 : 3.2
+                    context.stroke(Path(ellipseIn: CGRect(x: point.x-radius, y: point.y-radius, width: radius*2, height: radius*2)), with: .color(tint), lineWidth: 1.4)
+                    continue
+                }
                 let r = min(9, side * 0.10)
                 var plus = Path()
                 plus.move(to: CGPoint(x: point.x - r, y: point.y))

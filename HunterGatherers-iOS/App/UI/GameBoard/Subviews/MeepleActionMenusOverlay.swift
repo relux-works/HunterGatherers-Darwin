@@ -5,6 +5,11 @@ import SwiftUI
 extension UI.GameBoard.BoardView {
     struct MeepleActionMenusOverlay: View {
         let highlights: MeepleHighlights
+        let highlightedRole: String?
+        let obstacles: [CGRect]
+        @State private var hoveredSite: Int?
+        @AccessibilityFocusState private var focusedSite: Int?
+        @Environment(\.locale) private var locale
         let tile: BoardTile
         let zoom: CGFloat
         let boardOffset: CGSize
@@ -17,16 +22,8 @@ extension UI.GameBoard.BoardView {
         var body: some View {
             let rotationIdentity =
                 "\(highlights.tileCoordinate.x),\(highlights.tileCoordinate.y),r\(tile.instance.rotation.rawValue)"
-            let highlightsByFeature = Dictionary(grouping: highlights.anchors, by: \.featureID)
-            let menuBadges = Self.primaryAnchorHighlights(from: highlights).map { highlight in
-                MenuBadge(
-                    featureID: highlight.featureID,
-                    connectionID: highlight.connectionID,
-                    anchor: highlight.anchor,
-                    rotation: tile.instance.rotation
-                )
-            }
-            guard !menuBadges.isEmpty else { return AnyView(EmptyView()) }
+            let sites = CampFollowerMarker.sites(in: highlights, role: highlightedRole)
+            guard !sites.isEmpty else { return AnyView(EmptyView()) }
 
             let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
             let center = GameBoardLogic.point(
@@ -39,22 +36,44 @@ extension UI.GameBoard.BoardView {
                 height: scaledTileSize
             )
 
+            let diameter = min(53, max(32, 24 * zoom))
+            let geometry: [CampRoleLayout.Site] = sites.map { site in
+                let point = GameBoardLogic.rotatedAnchorPoint(
+                    for: site.anchor, in: baseRect, rotation: tile.instance.rotation)
+                let connection = tile.definition.connections.first { $0.id == site.id }
+                let art =
+                    connection.map {
+                        !$0.assets.animals.isEmpty || $0.assets.fish > 0 || $0.assets.menhir
+                            || $0.assets.mushrooms > 0
+                    } ?? false
+                return CampRoleLayout.Site(id: site.id, anchor: point, protectsArtwork: art)
+            }
+            let viewport = CGRect(origin: .zero, size: boardSize)
+            guard viewport.intersects(baseRect) else { return AnyView(EmptyView()) }
+            let locations = CampRoleLayout.centers(
+                for: geometry, tile: baseRect, viewport: viewport, hit: max(44, diameter), avoiding: obstacles)
             return AnyView(
                 ZStack(alignment: .topLeading) {
-                    ForEach(menuBadges) { badge in
-                        if let actions = highlightsByFeature[badge.featureID] {
-                            let point = resolvedMenuPoint(anchor: badge.anchor, rect: baseRect)
-                            FeatureIDMenu(
-                                featureID: badge.featureID,
-                                actions: actions,
-                                rotation: tile.instance.rotation,
-                                zoom: zoom,
-                                inventory: inventory,
+                    ForEach(Array(sites.enumerated()), id: \.element.id) { index, site in
+                        if let marker = locations[site.id] {
+                            let anchor = geometry[index].anchor
+                            let connections = tile.definition.connections.filter { $0.id == site.id }
+                            featureSpotlight(
+                                anchor: anchor, marker: marker, rect: baseRect, connections: connections,
+                                active: hoveredSite == site.id || focusedSite == site.id || highlightedRole != nil)
+                            FeatureMenu(
+                                actions: site.choices, diameter: diameter, inventory: inventory,
                                 coordinate: highlights.tileCoordinate,
-                                onPlaceMeeple: onPlaceMeeple,
-                                onPlaceHut: onPlaceHut
+                                index: index, total: sites.count, onPlaceMeeple: onPlaceMeeple, onPlaceHut: onPlaceHut
                             )
-                            .position(point)
+                            .accessibilityFocused($focusedSite, equals: site.id)
+                            .onHover { inside in
+                                if inside {
+                                    hoveredSite = site.id
+                                } else if hoveredSite == site.id {
+                                    hoveredSite = nil
+                                }
+                            }.simultaneousGesture(TapGesture().onEnded { hoveredSite = site.id }).position(marker)
                         }
                     }
                 }
@@ -63,119 +82,102 @@ extension UI.GameBoard.BoardView {
             )
         }
 
-        static func primaryAnchorHighlights(from highlights: MeepleHighlights) -> [MeepleHighlights.AnchorHighlight] {
-            Dictionary(grouping: highlights.anchors, by: \.featureID)
-                .compactMap { _, featureHighlights in
-                    featureHighlights.min { lhs, rhs in
-                        isPreferredAnchor(lhs: lhs, rhs: rhs)
+        private func featureSpotlight(
+            anchor: CGPoint, marker: CGPoint, rect: CGRect, connections: [TileConnection], active: Bool
+        ) -> some View {
+            Canvas { context, _ in
+                if active {
+                    var waterways = Path()
+                    for connection in connections {
+                        for slot in connection.slots {
+                            let end = GameBoardLogic.rotate(
+                                GameBoardLogic.slotPoint(slot, in: rect), around: CGPoint(x: rect.midX, y: rect.midY),
+                                rotation: tile.instance.rotation)
+                            waterways.move(to: anchor)
+                            waterways.addLine(to: end)
+                        }
                     }
+                    context.stroke(
+                        waterways, with: .color(CampStyle.gold.opacity(0.52)),
+                        style: StrokeStyle(lineWidth: max(4, rect.width * 0.045), lineCap: .round))
+                    let radius = max(6, rect.width * 0.09)
+                    context.fill(
+                        Path(
+                            ellipseIn: CGRect(
+                                x: anchor.x - radius, y: anchor.y - radius, width: radius * 2, height: radius * 2)),
+                        with: .color(CampStyle.gold.opacity(0.32)))
                 }
-                .sorted { lhs, rhs in
-                    lhs.featureID.rawValue < rhs.featureID.rawValue
+                if marker != anchor {
+                    var leader = Path()
+                    leader.move(to: marker)
+                    leader.addLine(to: anchor)
+                    context.stroke(
+                        leader, with: .color(CampStyle.night.opacity(0.80)),
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    context.stroke(leader, with: .color(CampStyle.gold), lineWidth: 1)
                 }
+            }.allowsHitTesting(false).accessibilityHidden(true)
         }
 
-        private static func isPreferredAnchor(
-            lhs: MeepleHighlights.AnchorHighlight,
-            rhs: MeepleHighlights.AnchorHighlight
-        ) -> Bool {
-            if lhs.connectionID != rhs.connectionID {
-                return lhs.connectionID < rhs.connectionID
-            }
-            return kindPriority(lhs.kind) < kindPriority(rhs.kind)
-        }
-
-        private static func kindPriority(_ kind: MeepleHighlights.AnchorHighlight.Kind) -> Int {
-            switch kind {
-            case .meeple:
-                return 0
-            case .hut:
-                return 1
-            }
-        }
-
-        private func resolvedMenuPoint(anchor: VisualAnchor, rect: CGRect) -> CGPoint {
-            var point = GameBoardLogic.rotatedAnchorPoint(for: anchor, in: rect, rotation: tile.instance.rotation)
-
-            let hasImportantTileSymbol: Bool = {
-                if tile.definition.special != .none { return true }
-                return tile.definition.connections.contains(where: { $0.assets.menhir })
-            }()
-
-            let isNearCenter = abs(anchor.x - 0.5) < 0.14 && abs(anchor.y - 0.5) < 0.14
-            if hasImportantTileSymbol, isNearCenter {
-                let scale = max(0.5, min(4.0, zoom))
-                let offset = 18 * scale
-                // Nudge away from center so badges don't cover Menhirs / special markers.
-                point.x += offset
-                point.y -= offset
-            }
-
-            return point
-        }
-
-        private struct MenuBadge: Identifiable {
-            let featureID: FeatureID
-            let connectionID: Int
-            let anchor: VisualAnchor
-            let rotation: Rotation
-
-            var id: String {
-                "\(featureID.rawValue)-\(connectionID)-r\(rotation.rawValue)"
-            }
-        }
-
-        private struct FeatureIDMenu: View {
-            let featureID: FeatureID
+        private struct FeatureMenu: View {
             let actions: [MeepleHighlights.AnchorHighlight]
-            let rotation: Rotation
-            @Environment(\.locale) private var locale
-            let zoom: CGFloat
+            let diameter: CGFloat
             let inventory: PlayerInventory?
             let coordinate: Coordinate
+            let index: Int
+            let total: Int
             let onPlaceMeeple: (MeeplePlacementRequest) -> Void
             let onPlaceHut: (HutPlacementRequest) -> Void
+            @Environment(\.locale) private var locale
 
+            private var choices: [MeepleHighlights.AnchorHighlight] {
+                var seen = Set<String>()
+                return actions.filter { seen.insert(CampFollowerMarker.code($0)).inserted }
+            }
+            private func apply(_ choice: MeepleHighlights.AnchorHighlight) {
+                guard CampFollowerMarker.available(choice, inventory: inventory) else { return }
+                switch choice.kind {
+                case .hut:
+                    onPlaceHut(
+                        .init(featureID: choice.featureID, coordinate: coordinate, connectionID: choice.connectionID))
+                case .meeple(let pose):
+                    onPlaceMeeple(
+                        .init(
+                            featureID: choice.featureID, pose: pose, coordinate: coordinate,
+                            connectionID: choice.connectionID))
+                }
+            }
             var body: some View {
-                let preferred =
-                    actions.first {
-                        if case .meeple = $0.kind { return true }
-                        return false
-                    } ?? actions.first
-                return Menu {
-                    ForEach(Array(actions.enumerated()), id: \.offset) { _, choice in
+                let options = choices
+                let title = options.map { CampFollowerMarker.title($0, locale: locale) }.joined(separator: " / ")
+                Group {
+                    if options.count == 1, let choice = options.first {
                         Button {
-                            switch choice.kind {
-                            case .hut:
-                                onPlaceHut(
-                                    .init(
-                                        featureID: featureID, coordinate: coordinate,
-                                        connectionID: choice.connectionID))
-                            case .meeple(let pose):
-                                onPlaceMeeple(
-                                    .init(
-                                        featureID: featureID, pose: pose, coordinate: coordinate,
-                                        connectionID: choice.connectionID))
+                            apply(choice)
+                        } label: {
+                            badge(choice)
+                        }
+                        .disabled(!CampFollowerMarker.available(choice, inventory: inventory))
+                    } else if let primary = options.first {
+                        Menu {
+                            ForEach(Array(options.enumerated()), id: \.offset) { _, choice in
+                                Button(CampFollowerMarker.title(choice, locale: locale)) { apply(choice) }
+                                    .disabled(!CampFollowerMarker.available(choice, inventory: inventory))
                             }
                         } label: {
-                            Label(
-                                CampFollowerMarker.title(choice, rotation: rotation, locale: locale),
-                                systemImage: CampFollowerMarker.icon(choice))
-                        }.disabled(!CampFollowerMarker.available(choice, inventory: inventory))
+                            badge(primary)
+                        }.menuIndicator(.hidden)
                     }
-                } label: {
-                    if let preferred {
-                        let side = min(43, max(24, 21 * zoom))
-                        Image(systemName: CampFollowerMarker.icon(preferred)).font(
-                            .system(size: side * 0.48, weight: .semibold)
-                        )
-                        .foregroundStyle(CampStyle.gold).frame(width: side, height: side)
-                        .background(CampStyle.night, in: Circle()).overlay(
-                            Circle().strokeBorder(CampStyle.gold, lineWidth: 1.5)
-                        )
-                        .accessibilityLabel(CampFollowerMarker.title(preferred, rotation: rotation, locale: locale))
-                    }
-                }.buttonStyle(.plain).menuIndicator(.hidden)
+                }.buttonStyle(CampTilePressStyle()).help(title).accessibilityLabel(title)
+                    .accessibilityValue(
+                        CampStyle.text(locale, "Site \(index+1) of \(total)", "Участок \(index+1) из \(total)"))
+            }
+            private func badge(_ choice: MeepleHighlights.AnchorHighlight) -> some View {
+                CampRoleGlyph(role: CampFollowerMarker.code(choice)).foregroundStyle(CampStyle.gold)
+                    .frame(width: diameter * 0.62, height: diameter * 0.62)
+                    .frame(width: diameter, height: diameter).background(CampStyle.night, in: Circle())
+                    .overlay(Circle().strokeBorder(CampStyle.gold, lineWidth: 1.6))
+                    .frame(minWidth: 44, minHeight: 44).contentShape(Circle())
             }
         }
     }

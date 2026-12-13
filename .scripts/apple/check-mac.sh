@@ -46,12 +46,30 @@ window_test() {
     if (( status != 0 )); then return "$status"; fi
     return "$export_status"
 }
+start_table_fixture() {
+   node "$root/.scripts/apple/ui-server.mjs" "$fixture" > "$fixture/server.log" 2>&1 &
+   fixture_pid=$!
+   for ((i=0;i<80;i++)); do [[ -s "$fixture/server-url" ]] && break; kill -0 "$fixture_pid"; sleep 0.1; done
+   [[ -s "$fixture/server-url" ]]
+   endpoint=$(cat "$fixture/server-url")
+}
+
 case "$mode" in
  macos) "${base[@]}" -scheme app-macos -destination 'platform=macOS' build ;;
  macos-visual)
    fixture=$(mktemp -d "$scratch/ui.XXXXXX")
-   window_test macos-local "$fixture/MacWindows.xcresult" "${base[@]}" -scheme app-macos-visual \
-       -destination 'platform=macOS' PROJECT_BUNDLE_ID_BASE=org.tundraclans.visual
+   fixture_pid=''
+   trap 'if [[ -n $fixture_pid ]]; then kill "$fixture_pid" 2>/dev/null || true; fi' EXIT
+   start_table_fixture
+   suite_status=0
+   mac_ui=("${base[@]}" -scheme app-macos-visual -destination 'platform=macOS' PROJECT_BUNDLE_ID_BASE=org.tundraclans.visual)
+   window_test macos-local "$fixture/MacWindows.xcresult" "${mac_ui[@]}" \
+       -only-testing:app-macos-visual-tests/VisualLocalWindowTests || suite_status=$?
+   window_test macos-gesture "$fixture/MacPlacement.xcresult" "${mac_ui[@]}" \
+       -only-testing:app-macos-visual-tests/NativeTilePlacementUITests || suite_status=$?
+   window_test macos-shared "$fixture/MacShared.xcresult" "${mac_ui[@]}" \
+       -only-testing:app-macos-visual-tests/SharedTableUITests "TUNDRA_APPLE_TEST_SERVER=$endpoint" || suite_status=$?
+   exit "$suite_status"
    ;;
  ios-build) "${base[@]}" -scheme app-ios -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build ;;
  ios-test)
@@ -79,17 +97,15 @@ PYDEVICE
      xcrun simctl delete "$serial" >/dev/null
    }
    trap cleanup EXIT
-   node "$root/.scripts/apple/ui-server.mjs" "$fixture" > "$fixture/server.log" 2>&1 &
-   fixture_pid=$!
-   for ((i=0;i<80;i++)); do [[ -s "$fixture/server-url" ]] && break; kill -0 "$fixture_pid"; sleep 0.1; done
-   [[ -s "$fixture/server-url" ]]
-   endpoint=$(cat "$fixture/server-url")
+   start_table_fixture
    suite_status=0
    "${base[@]}" -scheme app-ios -testPlan TundraClans -destination "id=$serial" -resultBundlePath "$fixture/AppleTests.xcresult" test || suite_status=$?
    window_test ios-shared "$fixture/RoomUI.xcresult" "${base[@]}" -scheme app-ios-shared-table -destination "id=$serial" \
        -only-testing:app-ios-room-ui-tests/SharedTableUITests "TUNDRA_APPLE_TEST_SERVER=$endpoint" || suite_status=$?
    window_test ios-local "$fixture/LocalWindows.xcresult" "${base[@]}" -scheme app-ios-shared-table -destination "id=$serial" \
        -only-testing:app-ios-room-ui-tests/VisualLocalWindowTests TUNDRA_VISUAL_CONTEXT=disposable-simulator || suite_status=$?
+   window_test ios-gesture "$fixture/LocalPlacement.xcresult" "${base[@]}" -scheme app-ios-shared-table -destination "id=$serial" \
+       -only-testing:app-ios-room-ui-tests/NativeTilePlacementUITests TUNDRA_VISUAL_CONTEXT=disposable-simulator || suite_status=$?
    exit "$suite_status"
    ;;
 esac

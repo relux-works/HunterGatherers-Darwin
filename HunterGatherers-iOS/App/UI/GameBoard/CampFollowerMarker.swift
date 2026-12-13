@@ -1,15 +1,31 @@
+import Foundation
 import HunterGatherersCore
 import HunterGatherersGameLoop
-import SwiftUI
 
 enum CampFollowerMarker {
     typealias Choice = MeepleHighlights.AnchorHighlight
 
-    static func icon(_ choice: Choice) -> String {
+    struct Site: Identifiable {
+        let id: Int
+        let anchor: VisualAnchor
+        let choices: [Choice]
+    }
+
+    /// Connections are physical sites. Two arms can already belong to one linked feature and still offer distinct locations.
+    static func sites(in highlights: MeepleHighlights, role: String? = nil) -> [Site] {
+        let eligible = highlights.anchors.filter { role == nil || code($0) == role }
+        let byConnection = Dictionary(grouping: eligible, by: \.connectionID)
+        return byConnection.keys.sorted().compactMap { connection in
+            guard let choices = byConnection[connection], let first = choices.first else { return nil }
+            return Site(id: connection, anchor: first.anchor, choices: choices)
+        }
+    }
+
+    static func code(_ choice: Choice) -> String {
         switch choice.kind {
-        case .hut: return "tent.fill"
-        case .meeple(.lying): return "pawprint.fill"
-        case .meeple(.standing): return choice.featureType.isRiver ? "fish.fill" : "leaf.fill"
+        case .hut: return "hut"
+        case .meeple(.lying): return "hunter"
+        case .meeple(.standing): return choice.featureType.isRiver ? "fisher" : "gatherer"
         }
     }
 
@@ -21,26 +37,12 @@ enum CampFollowerMarker {
         }
     }
 
-    static func title(_ choice: Choice, rotation: Rotation, locale: Locale) -> String {
-        func t(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
+    static func title(_ choice: Choice, locale: Locale) -> String {
         let piece: Piece
         switch choice.kind {
         case .hut: piece = .hut
         case .meeple(let pose): piece = .tribeMember(pose)
         }
-        let role = CampTablePresentation.role(piece, terrain: choice.featureType, locale: locale)
-        let point = GameBoardLogic.rotatedAnchorPoint(
-            for: choice.anchor, in: CGRect(x: 0, y: 0, width: 1, height: 1), rotation: rotation)
-        let x = point.x - 0.5
-        let y = point.y - 0.5
-        let region: String
-        if max(abs(x), abs(y)) < 0.13 {
-            region = t("center", "центр")
-        } else if abs(x) > abs(y) {
-            region = x > 0 ? t("east", "восток") : t("west", "запад")
-        } else {
-            region = y > 0 ? t("south", "юг") : t("north", "север")
-        }
-        return "\(role) · \(region)"
+        return CampTablePresentation.role(piece, terrain: choice.featureType, locale: locale)
     }
 }

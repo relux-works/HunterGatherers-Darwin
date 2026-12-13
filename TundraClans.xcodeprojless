@@ -303,6 +303,11 @@
             "variable": "TUNDRA_VISUAL_PRODUCTS",
             "value": "$(BUILT_PRODUCTS_DIR)",
             "isEnabled": true
+          },
+          {
+            "variable": "TUNDRA_APPLE_TEST_SERVER",
+            "value": "$(TUNDRA_APPLE_TEST_SERVER)",
+            "isEnabled": true
           }
         ]
       },
@@ -363,7 +368,7 @@
       "SWIFT_VERSION": "6.0"
     },
     "versioningSettings": {
-      "CURRENT_PROJECT_VERSION": "260906.1",
+      "CURRENT_PROJECT_VERSION": "261213.1",
       "MARKETING_VERSION": "1.0.0"
     }
   },
@@ -899,6 +904,12 @@
         },
         {
           "path": "HunterGatherers-iOS/UITests/VisualLocalWindowTests.swift"
+        },
+        {
+          "path": "HunterGatherers-iOS/UITests/NativeTilePlacementUITests.swift"
+        },
+        {
+          "path": "HunterGatherers-iOS/UITests/SharedTableUITests.swift"
         }
       ],
       "dependencies": [

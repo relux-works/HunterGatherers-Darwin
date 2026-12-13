@@ -11,7 +11,7 @@ import { ChatLog, CHAT_LIMIT } from './room-chat.mjs';
 import { configuredMedia } from './media.mjs';
 
 const portable = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-async function setup(t, media = null) {
+async function setup(t, media = null, gameSeed) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-table-'));
   const dist = path.join(root, 'web'),
     dataDir = path.join(root, 'data');
@@ -22,7 +22,7 @@ async function setup(t, media = null) {
   );
   let app, base;
   async function start() {
-    app = createRoomServer({ dist, dataDir, media, pollMs: 250 });
+    app = createRoomServer({ dist, dataDir, media, pollMs: 250, gameSeed });
     app.listen(0, '127.0.0.1');
     await once(app, 'listening');
     base = 'http://127.0.0.1:' + app.address().port + '/api/v1/';
@@ -522,4 +522,14 @@ test('out-of-order confirmed chat is visible offline without skipping unseen mes
     ['Intervening line', 'Acknowledged here']
   );
   assert.ok(routes.includes('chat?after=0'));
+});
+
+// The server's private seed source controls the deck; an HTTP client's proposed seed never does.
+test('a configured local host deals its own reproducible deck', async t => {
+  const { api, route, host } = await setup(t, null, () => 6);
+  const started = await api(route + '/start?projection=1', host, { revision: 2, seed: 0 });
+  assert.equal(started.view.record.seed, 6);
+  const placements = started.view.projection.legalPlacements;
+  assert.deepEqual(placements.filter(p => p.x === 1 && p.y === 0).map(p => p.rotation), [1]);
+  assert.deepEqual(placements.filter(p => p.x === 0 && p.y === 1).map(p => p.rotation), [3]);
 });

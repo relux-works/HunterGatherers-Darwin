@@ -46,6 +46,19 @@ public struct TableAction: Codable, Identifiable, Equatable, Sendable {
     public let anchor: TableAnchor?
 }
 
+/// The confirmed board against which a player began a draft. Presence and chat updates do not advance it.
+public struct TableMoveContext: Codable, Hashable, Sendable {
+    public let tableID, epoch, memberID: String
+    public let gameRevision: Int
+
+    public init(_ room: TableRoom) {
+        tableID = room.tableId
+        epoch = room.epoch
+        memberID = room.memberId
+        gameRevision = room.gameRevision
+    }
+}
+
 public struct TableMove: Codable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable { case place, action }
     public let type: Kind

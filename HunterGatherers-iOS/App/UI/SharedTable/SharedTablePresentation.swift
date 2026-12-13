@@ -240,7 +240,9 @@ final class SharedTablePresentation: ObservableObject {
     }
 
     func start() { operation { try await $0.start() } }
-    func play(_ move: TableMove) { operation { try await $0.play(move) } }
+    func play(_ move: TableMove, expecting context: TableMoveContext) {
+        operation { try await $0.play(move, expecting: context) }
+    }
     private func operation(_ work: @escaping @MainActor (TableSession) async throws -> Void) {
         guard let service, !busy else { return }
         busy = true

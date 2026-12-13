@@ -37,7 +37,7 @@ final class CampTablePresentationTests: XCTestCase {
         XCTAssertEqual(CampTablePresentation.nextCell(after: cells.first?.coordinate, in: cells), cells[1])
         XCTAssertEqual(CampTablePresentation.nextCell(after: .init(x: 120, y: 120), in: cells), cells.first)
         XCTAssertNil(CampTablePresentation.nextCell(after: nil, in: []))
-        XCTAssertEqual(cells.last?.preferredRotation(.degrees90), .degrees180)
+        XCTAssertEqual(CampTablePresentation.nextLegalCell(after: nil, in: cells, rotation: .degrees180), cells.last)
         XCTAssertTrue(CampTablePresentation.cells(for: nil, on: board).isEmpty)
         let wrong = tile("river", north: .river, east: .river, south: .river, west: .river)
         XCTAssertTrue(CampTablePresentation.cells(for: wrong, on: board).isEmpty)
@@ -52,8 +52,8 @@ final class CampTablePresentationTests: XCTestCase {
         XCTAssertEqual(CampTablePresentation.landscape(land, locale: ru), "Лесная река")
         XCTAssertEqual(
             CampTablePresentation.edges(land, rotation: .degrees90, locale: en),
-            "North — meadow, East — river, South — meadow, West — forest")
-        XCTAssertTrue(CampTablePresentation.edges(land, rotation: .degrees90, locale: ru).contains("Восток — река"))
+            "Top — meadow, Right — river, Bottom — meadow, Left — forest")
+        XCTAssertTrue(CampTablePresentation.edges(land, rotation: .degrees90, locale: ru).contains("Справа — река"))
         let assets = TileAssets(fish: 2, animals: [.deer, .mammoth, .deer], mushrooms: 0, menhir: false)
         let site = TileDefinition(
             id: "secret-art-id", deck: .regular, edges: land.edges,

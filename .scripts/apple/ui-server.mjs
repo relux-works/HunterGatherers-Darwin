@@ -11,7 +11,7 @@ const tiles = JSON.parse(await fs.readFile(new URL('../../Specs/tile_db_new.json
 const data = path.join(root,'rooms'), dist = path.join(root,'web');
 await fs.mkdir(path.join(dist,'data'),{recursive:true});
 await fs.writeFile(path.join(dist,'data/tiles.json'),JSON.stringify(tiles));
-const server = createRoomServer({dist,dataDir:data,pollMs:350,media:null});
+const server = createRoomServer({dist,dataDir:data,pollMs:350,media:null,gameSeed:()=>6});
 server.listen(0,'127.0.0.1'); await once(server,'listening');
 const endpoint='http://127.0.0.1:'+server.address().port+'/';
 // ATS on iOS 17+ restricts raw IP loads; only the simulator-facing URL uses the unqualified loopback host.

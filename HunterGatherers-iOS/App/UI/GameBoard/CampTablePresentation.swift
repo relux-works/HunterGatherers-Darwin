@@ -18,9 +18,7 @@ enum CampTablePresentation {
         let coordinate: Coordinate
         let rotations: [Rotation]
         var id: Coordinate { coordinate }
-        func preferredRotation(_ current: Rotation) -> Rotation? {
-            rotations.contains(current) ? current : rotations.first
-        }
+
     }
 
     static func nextCell(after current: Coordinate?, in cells: [Cell]) -> Cell? {
@@ -29,15 +27,24 @@ enum CampTablePresentation {
         return cells[(index + 1) % cells.count]
     }
 
+    static func nextLegalCell(after current: Coordinate?, in cells: [Cell], rotation: Rotation) -> Cell? {
+        let fitting = cells.filter { $0.rotations.contains(rotation) }
+        return nextCell(after: current, in: fitting.isEmpty ? cells.filter { !$0.rotations.isEmpty } : fitting)
+    }
+
     static func cells(for definition: TileDefinition?, on board: BoardSnapshot) -> [Cell] {
+        frontier(for: definition, on: board).filter { !$0.rotations.isEmpty }
+    }
+
+    static func frontier(for definition: TileDefinition?, on board: BoardSnapshot) -> [Cell] {
         guard let definition else { return [] }
         let validator = PlacementValidator()
         let frontier = board.isEmpty ? [Coordinate(x: 0, y: 0)] : Array(board.openCoordinates)
-        return frontier.sorted { ($0.y, $0.x) < ($1.y, $1.x) }.compactMap { coordinate in
+        return frontier.sorted { ($0.y, $0.x) < ($1.y, $1.x) }.map { coordinate in
             let rotations = Rotation.allCases.filter {
                 validator.validate(definition: definition, at: coordinate, rotation: $0, on: board).isValid
             }
-            return rotations.isEmpty ? nil : Cell(coordinate: coordinate, rotations: rotations)
+            return Cell(coordinate: coordinate, rotations: rotations)
         }
     }
 
@@ -84,8 +91,8 @@ enum CampTablePresentation {
         let instance = TileInstance(definitionID: tile.id, coordinate: .init(x: 0, y: 0), rotation: rotation)
         let edges = instance.rotatedEdges(from: tile)
         let directions = [
-            CampLanguage.text(locale, "North", "Север"), CampLanguage.text(locale, "East", "Восток"),
-            CampLanguage.text(locale, "South", "Юг"), CampLanguage.text(locale, "West", "Запад"),
+            CampLanguage.text(locale, "Top", "Сверху"), CampLanguage.text(locale, "Right", "Справа"),
+            CampLanguage.text(locale, "Bottom", "Снизу"), CampLanguage.text(locale, "Left", "Слева"),
         ]
         return zip(Direction.cardinals, directions).compactMap { direction, label -> String? in
             guard let terrain = edges[direction] else { return nil }

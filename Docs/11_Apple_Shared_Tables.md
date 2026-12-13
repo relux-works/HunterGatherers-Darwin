@@ -6,7 +6,29 @@ The SwiftUI app runs on iOS 17+ and macOS 14+. **Local game** uses the original 
 
 Pick **Tundra Clans** for the 97-tile northern game with winter camps. **HG Classic** offers New Horizons (97) and Ancient Trails (95). Local setup lets each clan choose a name, color and emblem. **Camp** returns to the opening screen. **Continue saved game** restores the table and move history, including saves made before clan names and emblems were recorded. Starting another local game asks before replacing an existing one.
 
-On the board, choose a marked square, rotate the tile and confirm its placement. Choose an available follower or pass to finish the turn. **Chronicle** records placements and scoring. **Table settings** holds artwork, board cues, camera and turn feedback. Supported devices also offer haptics and turn alerts. Camp **Settings** selects the language. On Mac, use **File → New local game** (⌘N), **Table → Next legal square** (⌥⌘→), **Rotate tile** (⌥⌘R), **Confirm placement** (⌘Return), or **Game history** (⌘Y). These commands follow the active game window and turn. **Help** opens the field guide in its own window.
+### Place a tile
+
+1. Drag the illustrated tile from your hand to an empty square sharing an edge with the landscape. Tapping or clicking the square also stages it. The two arrows by the hand or by the draft turn it 90° left or right. Dropping preserves the position and angle you chose.
+2. If the edges differ, turn the draft in place or drag it to another neighbor. Some squares cannot take that tile in any orientation. The cross returns it to your hand. When every shared edge matches, press the checkmark beside the tile. On a shared table, the server confirms the move.
+3. Choose an available role at the relevant part of the tile. The round symbols represent the gatherer’s basket, the fisher’s rod, the hunter’s tracks and a hut. Several arms of a lake or separate meadows can offer the same role. Inspect the marked site before choosing. Local turns can finish with the site choice itself. On a mixed table, confirm the selected role. **Pass** ends this step with your pieces still in reserve.
+
+**Chronicle** records placements and scoring. **Table settings** controls artwork, recent-move highlights, automatic camera focus and turn feedback. Supported devices also offer haptics and turn alerts. Camp **Settings** selects the language. At the bottom of the **Field guide**, the version and build identify the installed Apple app.
+
+### Mac controls
+
+The active local board uses the native window toolbar. **Camp** preserves the current local game, **Chronicle** opens its history, and **Settings** opens table preferences. The **Clans** sidebar shows each player's score and available pieces. Reopen it from the toolbar or the **View** menu. On iPhone, the clans button opens the corresponding sheet.
+
+| Shortcut | Local table action |
+| --- | --- |
+| ⌘N at camp | Open local setup |
+| ⌥⌘→ | Select the next available placement without turning the tile |
+| ⌥⌘R / ⇧⌥⌘R | Rotate right / left |
+| ⌘Return | Confirm a matching draft, or pass during the role step |
+| ⌘Y / ⌥⌘S | Open Chronicle / show or hide the clans sidebar |
+| ⌘+ or ⌘= / ⌘− / ⌘0 | Zoom in / zoom out / reset the map view |
+| Arrow keys with the map focused | Pan the map |
+
+**Help** opens the Field guide in its own window. The Mac Dock icon uses the project's northern mark. Its checked-in sources are `Portable/icons/mark.svg` and the Mac size slots in `HunterGatherers-iOS/App/Assets/Assets.xcassets/AppIcon.appiconset`. The iPhone icon uses the original illustration in the same catalog. To regenerate the Mac PNGs with Node and Playwright installed, run `node .scripts/apple/render-mac-icon.mjs` from the repository root. Packaging checks the generated icon declaration and compiled `AppIcon.icns` in the Mac app bundle.
 
 For developer diagnostics, build Debug and enable the Xcode scheme environment variable `TUNDRA_DEVELOPER_TOOLS=1` before launch. The developer controls and per-match diagnostic capture are opt-in. The ordinary Chronicle and original tile artwork are available in normal play.
 
@@ -69,7 +91,7 @@ Voice requires the shared server's LiveKit configuration. Joining is an explicit
 
 ## Game-window captures
 
-The manual **Native Apple game** workflow also launches the real desktop game in a separate sandbox on a fresh macOS runner. Its local UI tests start a two-player game, finish one hot-seat turn and open Settings and Chronicle on both macOS and iOS. The iOS shared-table test captures setup, board and a confirmed chat message in its disposable simulator.
+The manual **Native Apple game** workflow also launches the real desktop game in a separate sandbox on a fresh macOS runner. Its local UI tests start a two-player game, finish one hot-seat turn and open Settings and Chronicle on both macOS and iOS. The separate gesture runs drag real drafts, rotate, cancel, reposition and confirm them. Shared-table runs exercise the native board against the loopback server and a protocol-compatible peer.
 
 The Mac check also relaunches the same QA app in Russian, restores the recorded turn and opens its settings. The workflow uploads named PNGs from `.temp/apple/ui.*/windows/` in **native-apple-game-windows**. Completed captures remain available if a later step fails.
 
@@ -77,7 +99,8 @@ The Mac check also relaunches the same QA app in Russian, restores the recorded 
 | --- | --- | --- |
 | macOS local game | `MacWindows.xcresult` | `macos-home.png`, `macos-local-setup.png`, `macos-first-turn.png`, `macos-settings.png`, `macos-chronicle.png`, `macos-ru-home.png`, `macos-ru-restored.png`, `macos-ru-settings.png` |
 | iOS local game | `LocalWindows.xcresult` | `ios-home.png`, `ios-local-setup.png`, `ios-first-turn.png`, `ios-settings.png`, `ios-chronicle.png` |
-| iOS shared table | `RoomUI.xcresult` | `ios-shared-setup.png`, `ios-shared-board.png`, `ios-shared-chat.png` |
+| macOS / iOS local tile gestures | `MacPlacement.xcresult` / `LocalPlacement.xcresult` | The staged draft and follower step on each platform |
+| macOS / iOS shared table | `MacShared.xcresult` / `RoomUI.xcresult` | Shared setup, board, staged draft, follower step and confirmed chat |
 
 On a Mac, run `.scripts/apple/check-mac.sh ios-test` to produce the simulator results and PNGs. The original iOS test plan writes `AppleTests.xcresult`. The workflow also uploads this bundle and `RoomUI.xcresult` in **native-apple-xcresults**. Its desktop command, `.scripts/apple/check-mac.sh macos-visual`, requires a fresh GitHub-hosted macOS runner and a dedicated app sandbox. For an ordinary desktop launch, build and run **app-macos** on My Mac as described above. Physical microphone routes, FaceTime invitations, App Groups on a signed device, notarization and store submission require their own checks.
 

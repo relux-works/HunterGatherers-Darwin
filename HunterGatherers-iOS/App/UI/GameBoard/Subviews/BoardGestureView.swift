@@ -5,6 +5,14 @@ import UIKit
 import AppKit
 #endif
 
+/// The native camera gesture recognizer forwards drags that started on the staged tile.
+/// Canceled drags never reach the board's explicit placement command.
+enum CampPreviewDragEvent {
+    case moved(CGPoint)
+    case ended(CGPoint)
+    case cancelled
+}
+
 // MARK: - Shared anchor-preserving zoom math (platform-neutral)
 
 /// Pure zoom math shared by the iOS and macOS gesture backends so both platforms keep the point
@@ -51,6 +59,8 @@ struct BoardGestureView: UIViewRepresentable {
     @Binding var offset: CGSize
     @Binding var doubleTapDragZoomDirection: UI.GameBoard.DoubleTapDragZoomDirection
     var onTap: (CGPoint) -> Void = { _ in }
+    var beginPreviewDrag: (CGPoint) -> Bool = { _ in false }
+    var previewDrag: (CampPreviewDragEvent) -> Void = { _ in }
 
     // Zoom limits matching the original GameBoardView logic
     private let minZoom: CGFloat = 0.25
@@ -97,6 +107,7 @@ struct BoardGestureView: UIViewRepresentable {
     class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: BoardGestureView
         private var zoomDragState: ZoomDragState?
+        private var movingPreview = false
 
         init(_ parent: BoardGestureView) {
             self.parent = parent
@@ -120,6 +131,10 @@ struct BoardGestureView: UIViewRepresentable {
         }
 
         @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+            if gesture.state == .began && movingPreview {
+                movingPreview = false
+                parent.previewDrag(.cancelled)
+            }
             guard let view = gesture.view else { return }
 
             switch gesture.state {
@@ -184,24 +199,31 @@ struct BoardGestureView: UIViewRepresentable {
 
         @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
             guard let view = gesture.view else { return }
-
+            let point = gesture.location(in: view)
+            let delta = gesture.translation(in: view)
             switch gesture.state {
+            case .began:
+                let start = CGPoint(x: point.x - delta.x, y: point.y - delta.y)
+                movingPreview = gesture.numberOfTouches == 1 && parent.beginPreviewDrag(start)
+                if movingPreview { parent.previewDrag(.moved(point)) }
             case .changed, .ended:
-                guard zoomDragState == nil else {
+                if movingPreview && gesture.numberOfTouches > 1 {
+                    parent.previewDrag(.cancelled)
+                    movingPreview = false
                     gesture.setTranslation(.zero, in: view)
                     return
                 }
-
-                let translation = gesture.translation(in: view)
-
-                parent.offset = CGSize(
-                    width: parent.offset.width + translation.x,
-                    height: parent.offset.height + translation.y
-                )
-
+                if movingPreview {
+                    parent.previewDrag(gesture.state == .ended ? .ended(point) : .moved(point))
+                    if gesture.state == .ended { movingPreview = false }
+                } else if zoomDragState == nil {
+                    parent.offset = CGSize(width: parent.offset.width + delta.x, height: parent.offset.height + delta.y)
+                }
                 gesture.setTranslation(.zero, in: view)
-            default:
-                break
+            case .cancelled, .failed:
+                if movingPreview { parent.previewDrag(.cancelled) }
+                movingPreview = false
+            default: break
             }
         }
 
@@ -432,6 +454,8 @@ struct BoardGestureView: NSViewRepresentable {
     // analog (trackpad magnify + scroll-to-zoom cover the same need), so the direction is unused.
     @Binding var doubleTapDragZoomDirection: UI.GameBoard.DoubleTapDragZoomDirection
     var onTap: (CGPoint) -> Void = { _ in }
+    var beginPreviewDrag: (CGPoint) -> Bool = { _ in false }
+    var previewDrag: (CampPreviewDragEvent) -> Void = { _ in }
 
     fileprivate let minZoom: CGFloat = 0.25
     fileprivate let maxZoom: CGFloat = 4.0
@@ -495,6 +519,7 @@ struct BoardGestureView: NSViewRepresentable {
         private var lastDragLocation: CGPoint?
         private var pressLocation: CGPoint?
         private var didPan = false
+        private var movingPreview = false
 
         override var isFlipped: Bool { true }
         override var acceptsFirstResponder: Bool { true }
@@ -533,6 +558,7 @@ struct BoardGestureView: NSViewRepresentable {
             lastDragLocation = location(of: event)
             pressLocation = lastDragLocation
             didPan = false
+            movingPreview = lastDragLocation.map { coordinator?.parent.beginPreviewDrag($0) == true } ?? false
         }
 
         override func mouseDragged(with event: NSEvent) {
@@ -540,17 +566,41 @@ struct BoardGestureView: NSViewRepresentable {
             let point = location(of: event)
             if let pressLocation, hypot(point.x - pressLocation.x, point.y - pressLocation.y) > 4 { didPan = true }
             guard didPan else { return }
-            coordinator.applyPan(dx: point.x - last.x, dy: point.y - last.y)
+            if movingPreview { coordinator.parent.previewDrag(.moved(point)) }
+            else { coordinator.applyPan(dx: point.x - last.x, dy: point.y - last.y) }
             lastDragLocation = point
+        }
+
+        private func finishPointerGesture() {
+            lastDragLocation = nil
+            pressLocation = nil
+            movingPreview = false
+        }
+
+        override func cancelOperation(_ sender: Any?) {
+            if movingPreview { coordinator?.parent.previewDrag(.cancelled) }
+            finishPointerGesture()
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil && movingPreview {
+                coordinator?.parent.previewDrag(.cancelled)
+                finishPointerGesture()
+            }
+            super.viewWillMove(toWindow: newWindow)
         }
 
         override func mouseUp(with event: NSEvent) {
             let point = location(of: event)
-            if !didPan, let pressLocation, hypot(point.x - pressLocation.x, point.y - pressLocation.y) <= 4 {
-                coordinator?.parent.onTap(point)
+            if movingPreview && didPan {
+                coordinator?.parent.previewDrag(.ended(point))
+            } else {
+                if movingPreview { coordinator?.parent.previewDrag(.cancelled) }
+                if !didPan, let pressLocation, hypot(point.x - pressLocation.x, point.y - pressLocation.y) <= 4 {
+                    coordinator?.parent.onTap(point)
+                }
             }
-            lastDragLocation = nil
-            pressLocation = nil
+            finishPointerGesture()
         }
     }
 }

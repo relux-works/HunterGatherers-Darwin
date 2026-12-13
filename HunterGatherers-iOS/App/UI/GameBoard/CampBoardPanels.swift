@@ -60,7 +60,7 @@ extension UI.GameBoard {
                                 .font(.body.weight(.semibold)).accessibilityHidden(true)
                             Picker(t("Highlight recent moves", "Подсветка последних ходов"), selection: $state.lastMoveHighlightMode) {
                                 Text(t("Off", "Выключена")).tag(LastMoveHighlightMode.off)
-                                Text(t("One at a time", "По очереди")).tag(LastMoveHighlightMode.single)
+                                Text(t("Latest move", "Последний ход")).tag(LastMoveHighlightMode.single)
                                 Text(t("All clans", "Все кланы")).tag(LastMoveHighlightMode.all)
                             }
                             .labelsHidden().pickerStyle(.menu)

@@ -11,26 +11,47 @@ struct SharedNativeBoard: View {
     let definitions: [String: TileDefinition]
     @Binding var focus: TablePoint?
     let onPin: (TablePoint) -> Void
-    @State private var selected: TablePlacement?
+    @State private var draft = TablePlacementDraft()
+    @State private var dragSource = UUID()
+    @State private var hovered: TablePoint?
+    @AppStorage("autoZoomEnabled") private var autoRoleZoom = true
+    @State private var selectedRole: String?
+    @State private var activeOnScreen = true
+    @State private var framedTurn: TableMoveContext?
+    @State private var initialFraming = false
+    @State private var preferredSide: CampPlacementAnchor.Side?
+    @State private var cameraReturn = SharedCameraRecall()
+    @State private var placementReference: PlacementReference?
+
+    private struct PlacementReference {
+        let point: TablePoint
+        let tile: CGRect
+        let controls: CampPlacementAnchor.Placement
+    }
+
+    @State private var scrollRequest: MapScrollRequest?
+    @State private var hoveredRole: String?
+    @AccessibilityFocusState private var focusedSpot: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var fixedExtent: SharedMapExtent?
+    @State private var stageSize: CGSize = .zero
     @State private var action: String?
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var zoom: CGFloat = 72
+    @State private var zoom: CGFloat = 86
     @State private var inspected: TableTile?
     private let colors: [Color] = [CampStyle.gold, .pink, .mint, .cyan, .purple]
     private func words(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
-    private var canAct: Bool {
-        model.connected && !model.busy && room.seat == game.current && game.phase != .finished
-    }
+    private var ownsTurn: Bool { model.connected && room.seat == game.current && game.phase != .finished }
+    private var canAct: Bool { ownsTurn && !model.busy }
     private var places: [TablePoint] {
         var seen = Set<TablePoint>()
         return game.legalPlacements.compactMap { seen.insert($0.point).inserted ? $0.point : nil }
     }
-    private var extent: (x: Int, y: Int, width: Int, height: Int) {
-        let coords = game.board.map(\.point) + places
-        let minX = coords.map(\.x).min() ?? 0
-        let minY = coords.map(\.y).min() ?? 0
-        return (minX, minY, (coords.map(\.x).max() ?? 0) - minX + 1, (coords.map(\.y).max() ?? 0) - minY + 1)
+    private var turn: TableMoveContext { TableMoveContext(room) }
+    private var frontier: [TablePoint] { TablePlacementDraft.frontier(game.board) }
+    private var extent: SharedMapExtent {
+        fixedExtent ?? SharedMapExtent(points: game.board.map(\.point) + frontier)
     }
 
     var body: some View {
@@ -49,15 +70,49 @@ struct SharedNativeBoard: View {
                 }
             }
         }
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: {
+            stageSize = $0
+        }
         .onChange(of: room.gameRevision) { _, _ in
-            selected = nil
+            clearDraft()
             action = nil
+            selectedRole = nil
+            if scrollRequest?.context != turn { scrollRequest = nil }
+            dragSource = UUID()
+            if game.phase != .action { fixedExtent = nil }
+        }
+        .onChange(of: autoRoleZoom) { _, enabled in
+            if !enabled { cancelAutomaticCamera() }
+        }
+        .onChange(of: room.tableId) { _, _ in
+            cancelAutomaticCamera()
+            initialFraming = false
+            framedTurn = nil
+            preferredSide = nil
         }
         .onChange(of: room.epoch) { _, _ in
-            selected = nil
+            cancelAutomaticCamera()
+            framedTurn = nil
+            preferredSide = nil
+            clearDraft()
             action = nil
+            selectedRole = nil
+            if scrollRequest?.context != turn { scrollRequest = nil }
+            dragSource = UUID()
+            if game.phase != .action { fixedExtent = nil }
             inspected = nil
+            fixedExtent = nil
             focus = nil
+        }
+        .onChange(of: model.connected) { _, available in
+            if !available {
+                clearDraft()
+                action = nil
+                dragSource = UUID()
+                fixedExtent = nil
+            }
         }
         .sheet(item: Binding(get: { inspected.map(TileSelection.init) }, set: { inspected = $0?.tile })) { item in
             VStack(spacing: 16) {
@@ -72,7 +127,7 @@ struct SharedNativeBoard: View {
                     Label {
                         Text(verbatim: game.players[p.player].name) + Text(" · ") + Text(role(p.role))
                     } icon: {
-                        Image(systemName: symbol(p.role))
+                        roleGlyph(p.role).frame(width: 20, height: 20)
                     }
                 }
                 Button("Pin this square in chat") {
@@ -93,6 +148,7 @@ struct SharedNativeBoard: View {
     private var board: some View {
         ScrollViewReader { reader in
             let e = extent
+            let fittingCells = Set(game.legalPlacements.map(\.point))
             VStack(alignment: .leading, spacing: 0) {
                 GeometryReader { geo in
                     ScrollView([.horizontal, .vertical]) {
@@ -102,18 +158,13 @@ struct SharedNativeBoard: View {
                                     inspected = tile
                                 } label: {
                                     ZStack(alignment: .topLeading) {
-                                        image(tile.id).rotationEffect(.degrees(Double(tile.rotation) * 90))
-                                        if let o = tile.occupant {
-                                            let anchor = rotate(o.anchor, tile.rotation)
-                                            Image(systemName: symbol(o.role)).font(
-                                                .system(size: zoom * 0.17, weight: .bold)
-                                            )
-                                            .foregroundStyle(CampStyle.night).padding(3).background(
-                                                colors.indices.contains(o.player) ? colors[o.player] : .gray,
-                                                in: Circle()
-                                            )
-                                            .position(x: zoom * anchor.x, y: zoom * anchor.y)
+                                        SharedTileArrival(
+                                            recent: tile.point == game.board.last?.point,
+                                            reduceMotion: reduceMotion
+                                        ) {
+                                            image(tile.id).rotationEffect(.degrees(Double(tile.rotation) * 90))
                                         }
+                                        if let occupant = tile.occupant { occupantMarker(occupant, on: tile) }
                                         if tile.winterCamp == true {
                                             Image(systemName: "tent.2.fill").font(.caption2).foregroundStyle(
                                                 .yellow
@@ -125,47 +176,9 @@ struct SharedNativeBoard: View {
                                     .id(tile.point).offset(
                                         x: CGFloat(tile.x - e.x) * zoom, y: CGFloat(tile.y - e.y) * zoom)
                             }
-                            ForEach(Array(game.legalActions.enumerated()), id: \.element.id) { index, a in
-                                if canAct, a.role != "pass", let x = a.x, let y = a.y, let anchor = a.anchor,
-                                    let tile = game.board.first(where: { $0.x == x && $0.y == y })
-                                {
-                                    let position = rotate(anchor, tile.rotation)
-                                    let offset = a.role == "hut" ? zoom * 0.11 : 0
-                                    Button {
-                                        action = a.id
-                                    } label: {
-                                        Text(verbatim: String(index + 1)).font(.caption2.weight(.bold))
-                                            .foregroundStyle(action == a.id ? CampStyle.night : CampStyle.paper)
-                                            .padding(3).background(
-                                                action == a.id ? CampStyle.gold : CampStyle.raised, in: Circle())
-                                    }.buttonStyle(.plain)
-                                        .position(
-                                            x: (CGFloat(x - e.x) + position.x) * zoom + offset,
-                                            y: (CGFloat(y - e.y) + position.y) * zoom
-                                        )
-                                        .accessibilityLabel(Text(role(a.role)) + Text(verbatim: " (\(x), \(-y))"))
-                                }
-                            }
-                            ForEach(canAct ? places : [], id: \.self) { p in
-                                Button {
-                                    select(p)
-                                } label: {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 5).strokeBorder(
-                                            selected?.point == p ? CampStyle.gold : CampStyle.muted, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                                        if let hand = game.hand, selected?.point == p {
-                                            image(hand).rotationEffect(
-                                                .degrees(Double(selected?.rotation ?? 0) * 90)
-                                            ).opacity(0.82)
-                                        } else {
-                                            Image(systemName: "plus").foregroundStyle(CampStyle.muted)
-                                        }
-                                    }.frame(width: zoom - 2, height: zoom - 2)
-                                }.buttonStyle(.plain).disabled(!canAct)
-                                    .accessibilityLabel(
-                                        Text("Choose square") + Text(verbatim: " (\(p.x), \(-p.y))")
-                                    )
-                                    .id(p).offset(x: CGFloat(p.x - e.x) * zoom, y: CGFloat(p.y - e.y) * zoom)
+                            ForEach(ownsTurn && game.phase == .place ? frontier : [], id: \.self) { p in
+                                openCell(p, couldFit: fittingCells.contains(p)).disabled(!canAct).id(p).offset(
+                                    x: CGFloat(p.x - e.x) * zoom, y: CGFloat(p.y - e.y) * zoom)
                             }
                         }.frame(
                             width: CGFloat(e.width) * zoom, height: CGFloat(e.height) * zoom,
@@ -180,13 +193,23 @@ struct SharedNativeBoard: View {
                             tileGrid(origin: origin)
                         }
                     }
+                    .overlayPreferenceValue(TileLatticeBounds.self) { bounds in
+                        GeometryReader { geo in
+                            if let bounds {
+                                mapOverlays(
+                                    in: CGRect(origin: .zero, size: geo.size), lattice: geo[bounds], reader: reader)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("shared.canvas")
                 }
                 HStack(spacing: 0) {
-                    cameraButton("Zoom out", symbol: "minus") { zoom = max(44, zoom - 12) }
+                    cameraButton("Zoom out", symbol: "minus") { manualZoom(max(44, zoom / 1.25)) }
                         .disabled(zoom <= 44)
-                    cameraButton("Zoom in", symbol: "plus") { zoom = min(136, zoom + 12) }
-                        .disabled(zoom >= 136)
+                    cameraButton("Zoom in", symbol: "plus") { manualZoom(min(285, zoom * 1.25)) }
+                        .disabled(zoom >= 285)
                     cameraButton("Last tile", symbol: "scope") {
+                        cancelAutomaticCamera()
                         reader.scrollTo(game.board.last?.point ?? .init(x: 0, y: 0), anchor: .center)
                     }
                 }
@@ -195,11 +218,167 @@ struct SharedNativeBoard: View {
                 .padding(.horizontal, 8).padding(.vertical, 3)
             }
             .background(CampStyle.raised)
-                .onChange(of: selected) { _, p in if let p { reader.scrollTo(p.point, anchor: .center) } }
-                .onAppear {
-                    reader.scrollTo(focus ?? game.board.last?.point ?? .init(x: 0, y: 0), anchor: .center)
+            .onChange(of: focus) { _, p in
+                if let p {
+                    reader.scrollTo(p, anchor: .center)
                     focus = nil
                 }
+            }
+            .onAppear {
+                reader.scrollTo(focus ?? game.board.last?.point ?? .init(x: 0, y: 0), anchor: .center)
+                focus = nil
+            }
+        }
+    }
+
+    private func cancelAutomaticCamera() {
+        cameraReturn.cancel()
+        placementReference = nil
+        scrollRequest = nil
+    }
+
+    private func manualZoom(_ value: CGFloat) {
+        cancelAutomaticCamera()
+        zoom = value
+    }
+
+    private struct MapScrollRequest {
+        let context: TableMoveContext
+        let point: TablePoint
+        let side: CGFloat
+        let anchor: UnitPoint
+    }
+
+    private struct MapUpdate: Equatable {
+        let viewport: CGRect
+        let lattice: CGRect
+        let turn: TableMoveContext
+        let target: TablePoint?
+        let canAct: Bool
+    }
+
+    private var activePoint: TablePoint? { game.phase == .action ? game.board.last?.point : draft.point }
+
+    private func tileRect(_ p: TablePoint, lattice: CGRect) -> CGRect {
+        let e = extent
+        return CGRect(
+            x: lattice.minX + CGFloat(p.x - e.x) * zoom, y: lattice.minY + CGFloat(p.y - e.y) * zoom, width: zoom,
+            height: zoom)
+    }
+
+    private func controlsPlacement(for point: TablePoint, viewport: CGRect, lattice: CGRect)
+        -> CampPlacementAnchor.Placement
+    {
+        let occupied = game.board.filter { $0.point != point }.map { tileRect($0.point, lattice: lattice) }
+        return CampPlacementAnchor.placement(
+            tile: tileRect(point, lattice: lattice), in: viewport, controlSize: CampPlacementTools.size,
+            avoiding: occupied, preferred: game.phase == .action ? preferredSide : nil)
+    }
+
+    private func mapOverlays(in viewport: CGRect, lattice: CGRect, reader: ScrollViewProxy) -> some View {
+        let update = MapUpdate(viewport: viewport, lattice: lattice, turn: turn, target: activePoint, canAct: canAct)
+        return ZStack(alignment: .topLeading) {
+            if canAct, game.phase == .action { roleLayer(viewport: viewport, lattice: lattice) }
+            nearbyTools(in: viewport, lattice: lattice)
+        }
+        .frame(width: viewport.width, height: viewport.height, alignment: .topLeading).clipped()
+        .onChange(of: update, initial: true) { _, snapshot in updateCamera(snapshot, reader: reader) }
+    }
+
+    private func updateCamera(_ view: MapUpdate, reader: ScrollViewProxy) {
+        guard view.viewport.width > 0, view.viewport.height > 0 else { return }
+        let shown =
+            view.target.map { view.viewport.insetBy(dx: 2, dy: 2).contains(tileRect($0, lattice: view.lattice)) }
+            ?? true
+        if shown != activeOnScreen { activeOnScreen = shown }
+        if let request = scrollRequest, request.context == turn,
+            abs(view.lattice.width - CGFloat(extent.width) * request.side) < 1
+        {
+            reader.scrollTo(request.point, anchor: request.anchor)
+            scrollRequest = nil
+        }
+        if !initialFraming {
+            initialFraming = true
+            let initial = min(130, max(74, min(view.viewport.width, view.viewport.height) / 3.2))
+            if abs(zoom - initial) > 0.1 {
+                zoom = initial
+                return
+            }
+        }
+        if let previousScale = cameraReturn.restoreIfNeeded(context: turn, phase: game.phase, enabled: autoRoleZoom) {
+            placementReference = nil
+            // Preserve the landscape the player is looking at, including any manual map pan during the role step.
+            if abs(zoom - previousScale) > 0.1,
+                let visible = game.board.min(by: {
+                    centerDistance($0.point, in: view) < centerDistance($1.point, in: view)
+                })
+            {
+                let rect = tileRect(visible.point, lattice: view.lattice)
+                let anchor = scrollAnchor(
+                    center: CGPoint(x: rect.midX, y: rect.midY), tileSide: zoom, viewport: view.viewport)
+                scrollRequest = MapScrollRequest(
+                    context: turn, point: visible.point, side: previousScale, anchor: anchor)
+                zoom = previousScale
+            }
+            return
+        }
+        guard game.phase == .action, view.canAct, framedTurn != turn, let point = game.board.last?.point else {
+            return
+        }
+        framedTurn = turn
+        guard autoRoleZoom else { return }
+        let anchors = roleSpots.filter { $0.point == point }.map(\.actual)
+        let desired = CampRoleLayout.comfortableSide(anchors: anchors, viewport: view.viewport.size)
+        let displayed = tileRect(point, lattice: view.lattice)
+        let reference = placementReference
+        placementReference = nil
+        if zoom + 2 >= desired, view.viewport.insetBy(dx: 4, dy: 4).contains(displayed) { return }
+        let old = reference?.point == point ? reference?.tile ?? displayed : displayed
+        let controls =
+            reference?.point == point
+            ? reference?.controls ?? controlsPlacement(for: point, viewport: view.viewport, lattice: view.lattice)
+            : controlsPlacement(for: point, viewport: view.viewport, lattice: view.lattice)
+        let neighbors = game.board.filter { $0.point != point }.map {
+            CGSize(width: CGFloat($0.x - point.x), height: CGFloat($0.y - point.y))
+        }
+        let layout = CampPlacementAnchor.roleFrame(
+            from: old, holding: controls, desired: desired, viewport: view.viewport,
+            controlSize: CampPlacementTools.size, relativeNeighbors: neighbors)
+        preferredSide = layout.tools.side
+        let side = layout.tile.width
+        let anchor = scrollAnchor(
+            center: CGPoint(x: layout.tile.midX, y: layout.tile.midY), tileSide: side, viewport: view.viewport)
+        if abs(zoom - side) <= 0.1 {
+            reader.scrollTo(point, anchor: anchor)
+        } else {
+            cameraReturn.remember(zoom, context: turn)
+            scrollRequest = MapScrollRequest(context: turn, point: point, side: side, anchor: anchor)
+            zoom = side
+        }
+    }
+
+    private func centerDistance(_ point: TablePoint, in view: MapUpdate) -> CGFloat {
+        let rect = tileRect(point, lattice: view.lattice)
+        return hypot(rect.midX - view.viewport.midX, rect.midY - view.viewport.midY)
+    }
+
+    // Align the tile and viewport at matching normalized positions, accounting for the tile's own extent.
+    private func scrollAnchor(center: CGPoint, tileSide: CGFloat, viewport: CGRect) -> UnitPoint {
+        func unit(_ value: CGFloat, _ length: CGFloat) -> CGFloat {
+            min(1, max(0, (value - tileSide / 2) / max(1, length - tileSide)))
+        }
+        return UnitPoint(
+            x: unit(center.x - viewport.minX, viewport.width), y: unit(center.y - viewport.minY, viewport.height))
+    }
+
+    @ViewBuilder private var locateActive: some View {
+        if !activeOnScreen, let p = activePoint {
+            Button {
+                focus = p
+            } label: {
+                Label(words("Show active tile", "Показать активный тайл"), systemImage: "scope")
+            }
+            .buttonStyle(CampButtonStyle()).accessibilityIdentifier("shared.locate-active")
         }
     }
 
@@ -228,7 +407,8 @@ struct SharedNativeBoard: View {
         .accessibilityHidden(true).allowsHitTesting(false)
     }
 
-    private func cameraButton(_ label: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+    private func cameraButton(_ label: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View
+    {
         Button(action: action) {
             Image(systemName: symbol).font(.body.weight(.medium)).frame(width: 44, height: 44)
                 .contentShape(Rectangle())
@@ -259,14 +439,20 @@ struct SharedNativeBoard: View {
                         .accessibilityIdentifier("shared.turn.name")
                     if game.phase == .place, let hand = game.hand {
                         HStack(spacing: 12) {
-                            image(hand).rotationEffect(.degrees(Double(selected?.rotation ?? 0) * 90))
-                                .frame(width: 56, height: 56)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: words("Land tile", "Тайл местности")).font(.headline)
-                                Text(verbatim: words("Tiles left: ", "Осталось тайлов: ") + String(game.remaining))
-                                    .font(.footnote).foregroundStyle(CampStyle.muted)
+                            #if os(macOS)
+                                let side = CampHandSize.side(in: stageSize, desktop: true)
+                            #else
+                                let side = CampHandSize.side(in: stageSize, desktop: stageSize.width >= 720)
+                            #endif
+                            draggableTile(hand, size: side, id: "shared.hand")
+                            if canAct {
+                                CampTileRotationControls(
+                                    left: { rotateDraft(-1) }, right: { rotateDraft(1) },
+                                    idPrefix: "shared.rotate", axis: .vertical)
                             }
                         }
+                        Text(verbatim: words("Tiles left: ", "Осталось тайлов: ") + String(game.remaining))
+                            .font(.footnote).foregroundStyle(CampStyle.muted)
                         if canAct { placementControls }
                     }
                     if game.phase == .action, canAct { roleControls }
@@ -277,8 +463,11 @@ struct SharedNativeBoard: View {
                     .accessibilityAddTraits(.isHeader)
                 ForEach(game.players.indices, id: \.self) { i in
                     HStack {
-                        Image(systemName: i == game.current && game.phase != .finished ? "chevron.right.circle.fill" : "circle.fill")
-                            .font(.footnote).foregroundStyle(colors[i % colors.count]).accessibilityHidden(true)
+                        Image(
+                            systemName: i == game.current && game.phase != .finished
+                                ? "chevron.right.circle.fill" : "circle.fill"
+                        )
+                        .font(.footnote).foregroundStyle(colors[i % colors.count]).accessibilityHidden(true)
                         Text(verbatim: game.players[i].name)
                         if game.players[i].camp != nil {
                             Image(systemName: "tent.2.fill").accessibilityLabel("Winter camp")
@@ -302,77 +491,75 @@ struct SharedNativeBoard: View {
     }
 
     private var placementControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Choose a highlighted square, then confirm.").font(.subheadline).foregroundStyle(CampStyle.muted)
-            ViewThatFits(in: .horizontal) {
-                HStack { nextSquare; rotateTile }
-                VStack(alignment: .leading) { nextSquare; rotateTile }
+        VStack(alignment: .leading, spacing: 8) {
+            if let point = draft.point {
+                let fits = draft.legal(in: game, at: turn) != nil
+                let canRotate = game.legalPlacements.contains { $0.point == point }
+                Label {
+                    Text(
+                        verbatim: fits
+                            ? words("Fits here", "Подходит")
+                            : canRotate
+                                ? words(
+                                    "Rotate the tile: another angle fits here.",
+                                    "Поверните тайл: другой угол подходит.")
+                                : words(
+                                    "No rotation fits here. Move the tile to a different space.",
+                                    "Ни один поворот не подходит. Переместите тайл на другую клетку."))
+                } icon: {
+                    Image(systemName: fits ? "checkmark.circle" : "exclamationmark.triangle")
+                }
+                .font(.subheadline).accessibilityIdentifier("shared.fit")
+            } else {
+                Text(
+                    verbatim: words(
+                        "Drag the tile or choose an adjacent square.", "Перетащите тайл или выберите соседнюю клетку."
+                    )
+                )
+                .font(.subheadline).foregroundStyle(CampStyle.muted)
             }
+            locateActive
             Button {
-                if let selected { model.play(.init(placement: selected)) }
-            } label: { Label("Place tile", systemImage: "square.on.square").frame(maxWidth: .infinity) }
-            .accessibilityIdentifier("shared.place").buttonStyle(CampButtonStyle(primary: true))
-            .disabled(selected == nil)
+                nextPoint()
+            } label: {
+                Label("Next square", systemImage: "scope")
+            }
+            .buttonStyle(CampButtonStyle()).accessibilityIdentifier("shared.next")
+            .keyboardShortcut("n", modifiers: [.command, .shift])
         }
-    }
-
-    private var nextSquare: some View {
-        Button {
-            guard !places.isEmpty else { return }
-            let i = selected.flatMap { places.firstIndex(of: $0.point) } ?? -1
-            select(places[(i + 1) % places.count])
-        } label: { Label("Next square", systemImage: "scope") }
-        .accessibilityIdentifier("shared.next").buttonStyle(CampButtonStyle())
-        .keyboardShortcut("n", modifiers: [.command, .shift])
-    }
-    private var rotateTile: some View {
-        Button {
-            guard let s = selected else { return }
-            let options = game.legalPlacements.filter { $0.point == s.point }
-            if let i = options.firstIndex(of: s) { selected = options[(i + 1) % options.count] }
-        } label: { Label("Rotate", systemImage: "arrow.clockwise") }
-        .buttonStyle(CampButtonStyle()).disabled(selected == nil)
-        .keyboardShortcut("r", modifiers: [.command, .shift])
     }
 
     @ViewBuilder private var roleControls: some View {
         Text("Choose a role or pass.").font(.subheadline).foregroundStyle(CampStyle.muted)
-        ForEach(Array(game.legalActions.enumerated()), id: \.element.id) { index, a in
-            Button {
-                action = a.id
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: symbol(a.role))
-                    Text(role(a.role))
-                    if a.anchor != nil { Text(verbatim: "· \(index + 1)").font(.caption) }
-                    if a.role == "recall", let x = a.x, let y = a.y {
-                        Text(verbatim: "(\(x), \(-y))").font(.caption)
-                    }
-                    Spacer()
-                    if action == a.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(CampStyle.gold) }
-                }
-                .padding(.horizontal, 12).frame(minHeight: 44)
-                .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(action == a.id ? CampStyle.gold : CampStyle.line) }
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(action == a.id ? [.isSelected] : [])
-            .accessibilityIdentifier("shared.action." + a.id)
+        CampRoleLegend(roles: game.legalActions.map(\.role), selected: selectedRole) { role in
+            selectedRole = selectedRole == role ? nil : role
+            action = nil
+            if !activeOnScreen { focus = game.board.last?.point }
         }
-        Button {
-            if let action { model.play(.init(action: action)) }
-        } label: { Text("Confirm action").frame(maxWidth: .infinity) }
-        .buttonStyle(CampButtonStyle(primary: true)).disabled(action == nil)
-        .accessibilityIdentifier("shared.confirm")
+        locateActive
+        if game.legalActions.contains(where: { $0.role == "recall" }) {
+            Button(words("Find a clan member to recall", "Выбрать жителя для возврата")) {
+                selectedRole = "recall"
+                action = nil
+                if let first = game.legalActions.first(where: { $0.role == "recall" }), let x = first.x,
+                    let y = first.y
+                {
+                    focus = .init(x: x, y: y)
+                }
+            }.buttonStyle(CampButtonStyle())
+        }
     }
 
     private func clues(for tile: TableTile) -> String? {
-        guard let definition = definitions[tile.id], let rotation = Rotation(rawValue: tile.rotation) else { return nil }
+        guard let definition = definitions[tile.id], let rotation = Rotation(rawValue: tile.rotation) else {
+            return nil
+        }
         return CampTablePresentation.tileClues(definition, rotation: rotation, locale: locale)
     }
 
     private func tileLabel(_ tile: TableTile) -> String {
-        let terrain = definitions[tile.id].map { CampTablePresentation.landscape($0, locale: locale) }
+        let terrain =
+            definitions[tile.id].map { CampTablePresentation.landscape($0, locale: locale) }
             ?? words("Map square", "Клетка поля")
         var parts = [terrain + " (\(tile.x), \(-tile.y))"]
         if let clues = clues(for: tile) { parts.append(clues) }
@@ -390,10 +577,456 @@ struct SharedNativeBoard: View {
         return parts.joined(separator: ". ")
     }
 
-    private func select(_ p: TablePoint) {
-        let possible = game.legalPlacements.filter { $0.point == p }
-        selected = possible.first(where: { $0.rotation == selected?.rotation }) ?? possible.first
+    private func live(_ tag: TableMoveContext) -> Bool {
+        guard canAct, let latest = model.table, let actual = latest.projection else { return false }
+        return tag == TableMoveContext(latest) && latest.seat == actual.current && actual.phase == game.phase
     }
+
+    private func stage(_ point: TablePoint, angle: Int, for tag: TableMoveContext) {
+        guard live(tag), game.phase == .place else { return }
+        draft.stage(point, angle: angle, at: tag, frontier: frontier)
+    }
+
+    private func rotateDraft(_ delta: Int) {
+        guard live(turn), game.phase == .place else { return }
+        draft.rotate(delta, at: turn)
+    }
+
+    private func commitTile(_ tag: TableMoveContext, reference: PlacementReference) {
+        guard live(tag), let move = draft.legal(in: game, at: tag) else { return }
+        fixedExtent = extent
+        preferredSide = reference.controls.side
+        placementReference = reference
+        model.play(.init(placement: move), expecting: tag)
+    }
+
+    private func commitRole(_ id: String, at tag: TableMoveContext) {
+        guard live(tag), game.phase == .action, game.legalActions.contains(where: { $0.id == id }) else { return }
+        model.play(.init(action: id), expecting: tag)
+    }
+
+    private func clearDraft() {
+        draft = TablePlacementDraft()
+        hovered = nil
+        hoveredRole = nil
+        selectedRole = nil
+    }
+
+    private func nextPoint() {
+        guard live(turn), !places.isEmpty else { return }
+        // Prefer a free square that already fits the player's chosen angle. Never rotate on their behalf.
+        let matching = Set(game.legalPlacements.filter { $0.rotation == draft.rotation }.map(\.point))
+        let choices = matching.isEmpty ? places : places.filter { matching.contains($0) }
+        let i = draft.point.flatMap { choices.firstIndex(of: $0) } ?? -1
+        let p = choices[(i + 1) % choices.count]
+        stage(p, angle: draft.rotation, for: turn)
+        focus = p
+    }
+
+    @ViewBuilder private func draggableTile(_ hand: String, size: CGFloat, id: String) -> some View {
+        let artwork = ZStack { image(hand).rotationEffect(.degrees(Double(draft.rotation) * 90)) }.frame(
+            width: size, height: size)
+        if canAct, game.phase == .place {
+            artwork.contentShape(Rectangle())
+                .draggable(SharedHandDrag(source: dragSource, context: turn, rotation: draft.rotation)) {
+                    image(hand).rotationEffect(.degrees(Double(draft.rotation) * 90)).frame(width: zoom, height: zoom)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: words("Land tile", "Тайл местности")))
+                .accessibilityValue(
+                    Text(verbatim: words("Rotation ", "Поворот ") + String(draft.rotation * 90) + "°")
+                )
+                .accessibilityIdentifier(id)
+        } else {
+            artwork
+        }
+    }
+
+    private func openCell(_ p: TablePoint, couldFit: Bool) -> some View {
+        let staged = draft.point == p && draft.context == turn
+        let fits = staged && draft.legal(in: game, at: turn) != nil
+        return ZStack {
+            if staged, let hand = game.hand {
+                draggableTile(hand, size: zoom - 2, id: "shared.preview")
+                RoundedRectangle(cornerRadius: 4).strokeBorder(
+                    fits ? CampStyle.gold : CampStyle.paper,
+                    style: StrokeStyle(lineWidth: 3, dash: fits ? [] : [5, 3])
+                ).allowsHitTesting(false)
+                Image(systemName: fits ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(CampStyle.night, fits ? CampStyle.gold : CampStyle.paper)
+                    .padding(3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            } else {
+                Button {
+                    stage(p, angle: draft.rotation, for: turn)
+                } label: {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 4).strokeBorder(
+                            hovered == p ? CampStyle.gold : CampStyle.muted.opacity(couldFit ? 0.9 : 0.5),
+                            style: StrokeStyle(lineWidth: hovered == p ? 3 : 1.5, dash: [5, 4]))
+                        Image(systemName: "plus").foregroundStyle(CampStyle.muted)
+                    }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("Choose square") + Text(verbatim: " (\(p.x), \(-p.y))"))
+                .accessibilityIdentifier("shared.cell.\(p.x).\(p.y)")
+            }
+        }
+        .frame(width: zoom - 1, height: zoom - 1)
+        .dropDestination(for: SharedHandDrag.self) { items, _ in
+            guard items.count == 1, let item = items.first, item.source == dragSource,
+                item.context == turn, live(item.context), game.phase == .place, frontier.contains(p)
+            else { return false }
+            stage(p, angle: item.rotation, for: item.context)
+            return true
+        } isTargeted: { over in
+            if over { hovered = p } else if hovered == p { hovered = nil }
+        }
+    }
+
+    private func nearbyTools(in viewport: CGRect, lattice: CGRect) -> some View {
+        let tag = turn
+        let toolSize = CampPlacementTools.size
+        return Group {
+            if ownsTurn,
+                let point = game.phase == .place
+                    ? draft.point : (game.phase == .action ? game.board.last?.point : nil),
+                !viewport.intersection(tileRect(point, lattice: lattice)).isEmpty
+            {
+                let position = controlsPlacement(for: point, viewport: viewport, lattice: lattice)
+                Group {
+                    if game.phase == .place, draft.context == tag {
+                        CampPlacementTools(
+                            canConfirm: draft.legal(in: game, at: tag) != nil,
+                            rotateLeft: { rotateDraft(-1) }, rotateRight: { rotateDraft(1) },
+                            confirm: {
+                                commitTile(
+                                    tag,
+                                    reference: .init(
+                                        point: point, tile: tileRect(point, lattice: lattice), controls: position))
+                            },
+                            cancel: {
+                                draft.returnToHand()
+                                hovered = nil
+                                fixedExtent = nil
+                            },
+                            idPrefix: "shared.preview", confirmID: "shared.place")
+                    } else if game.phase == .action {
+                        HStack(spacing: 0) {
+                            Menu {
+                                ForEach(
+                                    Array(Set(game.legalActions.map(\.role)).subtracting(["pass"])).sorted(),
+                                    id: \.self
+                                ) { roleName in
+                                    Button {
+                                        pickRoleGroup(roleName)
+                                    } label: {
+                                        Text(role(roleName))
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "person.crop.circle.badge.plus").frame(width: 44, height: 44)
+                            }
+                            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(CampTilePressStyle())
+                            .accessibilityLabel(words("Choose a role", "Выбрать роль")).accessibilityIdentifier(
+                                "shared.nearby.role")
+                            if let action, action != "pass" {
+                                CampTileTool(
+                                    icon: "checkmark", label: words("Confirm action", "Подтвердить действие"),
+                                    id: "shared.confirm", primary: true
+                                ) { commitRole(action, at: tag) }
+                                CampTileTool(
+                                    icon: "xmark", label: words("Clear role choice", "Снять выбор роли"),
+                                    id: "shared.clear-role"
+                                ) {
+                                    self.action = nil
+                                    selectedRole = nil
+                                }
+                            } else if game.legalActions.contains(where: { $0.id == "pass" }) {
+                                CampTileTool(
+                                    icon: "forward.end", label: words("Pass", "Пропустить"), id: "shared.nearby.pass",
+                                    primary: true
+                                ) { commitRole("pass", at: tag) }
+                            }
+                        }
+                        .background(CampStyle.night, in: RoundedRectangle(cornerRadius: 11))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 11).strokeBorder(CampStyle.line).allowsHitTesting(false)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .frame(width: toolSize.width, height: toolSize.height)
+                .disabled(!canAct)
+                .position(position.center)
+            }
+        }
+    }
+
+    private struct RoleSpot: Identifiable {
+        let point: TablePoint
+        let connection: Int?
+        let actual: CGPoint
+        var choices: [TableAction]
+        var id: String { choices[0].id }
+    }
+
+    private var roleSpots: [RoleSpot] {
+        let tiles = Dictionary(uniqueKeysWithValues: game.board.map { ($0.point, $0) })
+        var result: [RoleSpot] = []
+        for choice in game.legalActions where choice.role != "pass" {
+            guard let x = choice.x, let y = choice.y, let anchor = choice.anchor else { continue }
+            let p = TablePoint(x: x, y: y)
+            guard let tile = tiles[p] else { continue }
+            let target = rotate(anchor, tile.rotation)
+            if let i = result.firstIndex(where: {
+                $0.point == p && $0.connection == choice.connection && $0.actual == target
+            }) {
+                result[i].choices.append(choice)
+            } else {
+                result.append(RoleSpot(point: p, connection: choice.connection, actual: target, choices: [choice]))
+            }
+        }
+        return result
+    }
+
+    private func protectsArtwork(_ tile: TableTile, connection: Int?) -> Bool {
+        guard let definition = definitions[tile.id],
+            let region = definition.connections.first(where: { $0.id == connection })
+        else { return false }
+        return !region.assets.animals.isEmpty || region.assets.menhir || region.assets.fish > 0
+            || region.assets.mushrooms > 0
+    }
+
+    private func occupantMarker(_ occupant: TableOccupant, on tile: TableTile) -> some View {
+        let local = rotate(occupant.anchor, tile.rotation)
+        let actual = CGPoint(x: local.x * zoom, y: local.y * zoom)
+        let side = min(39, max(19, zoom * 0.21))
+        let center = CampFeatureMarker.center(
+            for: actual, in: CGRect(x: 0, y: 0, width: zoom, height: zoom), diameter: side,
+            containsArtwork: protectsArtwork(tile, connection: occupant.connection))
+        return ZStack(alignment: .topLeading) {
+            if center != actual {
+                Path { path in
+                    path.move(to: actual)
+                    path.addLine(to: center)
+                }.stroke(CampStyle.gold, lineWidth: 1.6)
+            }
+            roleGlyph(occupant.role).foregroundStyle(CampStyle.night).frame(width: side * 0.68, height: side * 0.68)
+                .frame(width: side, height: side).background(
+                    colors.indices.contains(occupant.player) ? colors[occupant.player] : CampStyle.muted, in: Circle()
+                )
+                .overlay(Circle().strokeBorder(CampStyle.night, lineWidth: 1)).position(center)
+        }.frame(width: zoom, height: zoom, alignment: .topLeading).accessibilityHidden(true)
+    }
+
+    private struct PlacedRoleSpot: Identifiable {
+        let spot: RoleSpot
+        let anchor: CGPoint
+        let center: CGPoint
+        let tile: CGRect
+        var id: String { spot.id }
+    }
+
+    private func arrangedSpots(viewport: CGRect, lattice: CGRect) -> [PlacedRoleSpot] {
+        guard let point = activePoint else { return [] }
+        let placement = controlsPlacement(for: point, viewport: viewport, lattice: lattice)
+        let size = CampPlacementTools.size
+        let side = max(44, roleSize)
+        var obstacles = [
+            CGRect(
+                x: placement.center.x - size.width / 2, y: placement.center.y - size.height / 2, width: size.width,
+                height: size.height)
+        ]
+        let visible = roleSpots.compactMap { spot -> RoleSpot? in
+            guard let selectedRole else { return spot }
+            var filtered = spot
+            filtered.choices.removeAll { $0.role != selectedRole }
+            return filtered.choices.isEmpty ? nil : filtered
+        }
+        var result: [PlacedRoleSpot] = []
+        for tile in game.board {
+            let rect = tileRect(tile.point, lattice: lattice)
+            guard viewport.intersects(rect) else { continue }
+            let spots = visible.filter { $0.point == tile.point }
+            guard !spots.isEmpty else { continue }
+            let sites = spots.enumerated().map { i, spot in
+                CampRoleLayout.Site(
+                    id: i, anchor: CGPoint(x: rect.minX + spot.actual.x * zoom, y: rect.minY + spot.actual.y * zoom),
+                    protectsArtwork: protectsArtwork(tile, connection: spot.connection))
+            }
+            let positions = CampRoleLayout.centers(
+                for: sites, tile: rect, viewport: viewport, hit: side, avoiding: obstacles)
+            for i in spots.indices {
+                guard let center = positions[i] else { continue }
+                result.append(PlacedRoleSpot(spot: spots[i], anchor: sites[i].anchor, center: center, tile: rect))
+                obstacles.append(CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side))
+            }
+        }
+        return result
+    }
+
+    private func roleLayer(viewport: CGRect, lattice: CGRect) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(arrangedSpots(viewport: viewport, lattice: lattice)) { item in
+                roleMarker(item.spot, actual: item.anchor, center: item.center, itemRect: item.tile)
+            }
+        }.frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
+    }
+
+    private var roleSize: CGFloat { min(53, max(32, zoom * 0.24)) }
+
+    @ViewBuilder private func roleGlyph(_ name: String) -> some View {
+        if ["hunter", "gatherer", "fisher", "hut"].contains(name) {
+            CampRoleGlyph(role: name)
+        } else {
+            Image(systemName: symbol(name)).resizable().scaledToFit()
+        }
+    }
+
+    private func roleMarker(_ spot: RoleSpot, actual: CGPoint, center: CGPoint, itemRect: CGRect) -> some View {
+        let active =
+            spot.choices.contains { $0.id == action } || hoveredRole == spot.id || focusedSpot == spot.id
+            || selectedRole != nil
+        let title = spot.choices.map(actionName).joined(separator: " / ")
+        return ZStack(alignment: .topLeading) {
+            if active {
+                featureLight(spot, at: actual, in: itemRect)
+                    .accessibilityHidden(true).allowsHitTesting(false)
+            }
+            if center != actual {
+                Path { p in
+                    p.move(to: actual)
+                    p.addLine(to: center)
+                }.stroke(CampStyle.gold, lineWidth: active ? 2 : 1)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            Group {
+                if spot.choices.count == 1, let choice = spot.choices.first {
+                    Button {
+                        pickRole(choice)
+                    } label: {
+                        roleBadge(spot, active: active)
+                    }
+                    .buttonStyle(CampTilePressStyle())
+                } else {
+                    Menu {
+                        ForEach(spot.choices) { choice in
+                            Button {
+                                pickRole(choice)
+                            } label: {
+                                Label {
+                                    Text(role(choice.role))
+                                } icon: {
+                                    roleGlyph(choice.role)
+                                }
+                            }
+                        }
+                    } label: {
+                        roleBadge(spot, active: active)
+                    }
+                    .menuStyle(.button).menuIndicator(.hidden).buttonStyle(CampTilePressStyle())
+                }
+            }
+            .help(Text(verbatim: title)).accessibilityLabel(Text(verbatim: title))
+            .accessibilityValue(Text(verbatim: accessibleSite(spot)))
+            .accessibilityFocused($focusedSpot, equals: spot.id)
+            .accessibilityAddTraits(spot.choices.contains(where: { $0.id == action }) ? [.isSelected] : [])
+            .accessibilityIdentifier("shared.spot." + spot.id)
+            .onHover { over in
+                if over { hoveredRole = spot.id } else if hoveredRole == spot.id { hoveredRole = nil }
+            }
+            .simultaneousGesture(TapGesture().onEnded { hoveredRole = spot.id })
+            .position(center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func roleBadge(_ spot: RoleSpot, active: Bool) -> some View {
+        let roles = spot.choices.map(\.role).reduce(into: [String]()) { result, role in
+            if !result.contains(role) { result.append(role) }
+        }
+        return HStack(spacing: 0) {
+            ForEach(roles, id: \.self) { role in roleGlyph(role).padding(roles.count > 1 ? 1 : 0) }
+        }
+        .padding(roles.count > 1 ? 4 : 7)
+        .frame(width: roleSize, height: roleSize)
+        .foregroundStyle(active ? CampStyle.night : CampStyle.paper)
+        .background(active ? CampStyle.gold : CampStyle.surface, in: Circle())
+        .overlay { Circle().strokeBorder(active ? CampStyle.paper : CampStyle.gold, lineWidth: active ? 2.5 : 1.5) }
+        .frame(minWidth: 44, minHeight: 44).contentShape(Circle())
+    }
+
+    private func pickRoleGroup(_ name: String) {
+        let options = game.legalActions.filter { $0.role == name }
+        if options.count == 1, let first = options.first {
+            pickRole(first)
+        } else {
+            selectedRole = name
+            action = nil
+            focus =
+                name == "recall"
+                ? options.first.flatMap { option in
+                    guard let x = option.x, let y = option.y else { return nil }
+                    return TablePoint(x: x, y: y)
+                } : (!activeOnScreen ? activePoint : nil)
+        }
+    }
+
+    private func accessibleSite(_ spot: RoleSpot) -> String {
+        let points = roleSpots
+        guard
+            let i = points.firstIndex(where: {
+                $0.point == spot.point && $0.connection == spot.connection && $0.actual == spot.actual
+            })
+        else { return "" }
+        return words("Site \(i+1) of \(points.count)", "Участок \(i+1) из \(points.count)")
+    }
+
+    private func featureLight(_ spot: RoleSpot, at anchor: CGPoint, in rect: CGRect) -> some View {
+        let tile = game.board.first { $0.point == spot.point }
+        let connection = tile.flatMap { definitions[$0.id] }?.connections.first { $0.id == spot.connection }
+        let rotation = tile.flatMap { Rotation(rawValue: $0.rotation) } ?? .degrees0
+        return Canvas { context, _ in
+            context.clip(to: Path(rect))
+            var features = Path()
+            for slot in connection?.slots ?? [] {
+                features.move(to: anchor)
+                features.addLine(
+                    to: GameBoardLogic.rotate(
+                        GameBoardLogic.slotPoint(slot, in: rect), around: CGPoint(x: rect.midX, y: rect.midY),
+                        rotation: rotation))
+            }
+            context.stroke(
+                features, with: .color(CampStyle.gold.opacity(0.52)),
+                style: StrokeStyle(lineWidth: max(4, zoom * 0.045), lineCap: .round))
+            let r = max(6, zoom * 0.09)
+            context.fill(
+                Path(ellipseIn: CGRect(x: anchor.x - r, y: anchor.y - r, width: 2 * r, height: 2 * r)),
+                with: .color(CampStyle.gold.opacity(0.32)))
+        }
+    }
+
+    private func pickRole(_ choice: TableAction) {
+        guard live(turn), game.phase == .action, game.legalActions.contains(where: { $0.id == choice.id }) else {
+            return
+        }
+        action = choice.id
+    }
+
+    private func actionName(_ choice: TableAction) -> String {
+        let name: String
+        switch choice.role {
+        case "gatherer": name = words("Gatherer", "Собиратель")
+        case "hunter": name = words("Hunter", "Охотник")
+        case "fisher": name = words("Fisher", "Рыбак")
+        case "hut": name = words("Hut", "Хижина")
+        case "recall": name = words("Recall a clan member", "Вернуть соплеменника")
+        default: name = words("Pass", "Пропустить")
+        }
+        return name
+    }
+
     private func image(_ id: String) -> some View {
         let n: String
         if skin == "tundra" || (skin == "automatic" && room.mode == .tundra) {
@@ -430,5 +1063,49 @@ struct SharedNativeBoard: View {
         case "pass": return "forward.end"
         default: return "leaf.fill"
         }
+    }
+}
+
+/// A camera scale belongs to one seat and server epoch. Manual controls cancel the automatic return.
+struct SharedCameraRecall {
+    private var context: TableMoveContext?
+    private var scale: CGFloat?
+
+    mutating func remember(_ value: CGFloat, context: TableMoveContext) {
+        self.context = context
+        scale = value
+    }
+
+    mutating func cancel() {
+        context = nil
+        scale = nil
+    }
+
+    mutating func restoreIfNeeded(context current: TableMoveContext, phase: TableProjection.Phase, enabled: Bool)
+        -> CGFloat?
+    {
+        guard let context else { return nil }
+        guard enabled, current.tableID == context.tableID, current.epoch == context.epoch,
+            current.memberID == context.memberID
+        else {
+            cancel()
+            return nil
+        }
+        guard phase != .action else { return nil }
+        let result = scale
+        cancel()
+        return result
+    }
+}
+
+private struct SharedTileArrival<Content: View>: View {
+    let recent: Bool
+    let reduceMotion: Bool
+    @ViewBuilder let content: () -> Content
+    @State private var settled = false
+    var body: some View {
+        content()
+            .opacity(recent && !settled && !reduceMotion ? 0.86 : 1)
+            .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.17)) { settled = true } }
     }
 }

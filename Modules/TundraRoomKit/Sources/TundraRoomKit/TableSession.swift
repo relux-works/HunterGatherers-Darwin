@@ -264,7 +264,7 @@ public actor TableSession {
     }
 
     public func start() async throws { try await command("start", move: nil) }
-    public func play(_ move: TableMove) async throws {
+    public func play(_ move: TableMove, expecting expected: TableMoveContext? = nil) async throws {
         guard let p = seat?.last?.projection, seat?.last?.seat == p.current,
             move.type == .action
                 ? p.legalActions.contains(where: { $0.id == move.id })
@@ -272,13 +272,14 @@ public actor TableSession {
                     $0.x == move.x && $0.y == move.y && $0.rotation == move.rotation
                 })
         else { throw TableRoomError.invalidMove }
-        try await command("move", move: move)
+        try await command("move", move: move, expecting: expected)
     }
 
-    private func command(_ op: String, move: TableMove?) async throws {
+    private func command(_ op: String, move: TableMove?, expecting expected: TableMoveContext? = nil) async throws {
         let observed = connectionGeneration
         let current = try requireSeat()
         guard let last = current.last, connected else { throw TableRoomError.offline }
+        if let expected, expected != TableMoveContext(last) { throw TableRoomError.invalidMove }
         guard !sending else { throw TableRoomError.busy }
         sending = true
         defer { sending = false }

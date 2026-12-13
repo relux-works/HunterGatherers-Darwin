@@ -137,6 +137,8 @@ extension UI.GameBoard {
 	        @State private var boardOffset: CGSize = .zero
         @State private var zoom: CGFloat = GameBoardCameraHUDLogic.defaultZoom
         @State private var boardSize: CGSize = .zero
+        @State private var playArea: CGSize = .zero
+        @Environment(\.scenePhase) private var interactionScene
         @State private var boardFrame: CGRect = .zero
         @State private var placementCells: [CampTablePresentation.Cell] = []
         @Environment(\.locale) private var locale
@@ -150,23 +152,46 @@ extension UI.GameBoard {
 #endif
         @Environment(\.dynamicTypeSize) private var textSize
         @ScaledMetric(relativeTo: .title3) private var turnTitleSize: CGFloat = 23
-        @State private var dragCoordinate: Coordinate?
-        @State private var placementIsValid: Bool = false
+        @State private var draft = CampTileDraft()
+        @GestureState private var handDragLocation: CGPoint?
+        @State private var previewDragLocation: CGPoint?
+        @State private var boardDragIdentity: DraftIdentity?
+        @State private var handDragIdentity: DraftIdentity?
+
+        private struct DraftIdentity: Equatable {
+            let tile: String
+            let player: Int
+            let boardCount: Int
+        }
+
+        private var draftIdentity: DraftIdentity? {
+            guard canChoose, let tile = state.currentTile else { return nil }
+            return DraftIdentity(tile: tile.id, player: state.activePlayerIndex, boardCount: state.boardSnapshot.tilesMap.count)
+        }
+        private var dragCoordinate: Coordinate? { draft.coordinate }
+        private var placementIsValid: Bool { draft.canConfirm(tile: state.currentTile, on: state.boardSnapshot, enabled: canChoose) }
         @State private var isDebugMenuVisible: Bool = false
         @State private var isLogVisible: Bool = false
         @State private var shareSheetItem: ShareableURL?
         @State private var exportAlert: ExportAlert?
         @State private var singleModeCycleStart: Date = .now
-        @State private var didAcknowledgeDuringDrag: Bool = false
+        @State private var roleControlSide: CampPlacementAnchor.Side?
+        @State private var roleReference: RoleReference?
+        private struct RoleReference {
+            let coordinate: Coordinate
+            let tile: CGRect
+            let tools: CampPlacementAnchor.Placement
+            let globalOrigin: CGPoint
+        }
+        @State private var highlightedRole: String?
+        @State private var openingCameraApplied = false
         @State private var moveSummaryText: String?
         @State private var moveSummaryDismissTask: Task<Void, Never>?
         @State private var huntingTrapSummary: HuntingTrapSummary?
         @State private var huntingTrapDismissTask: Task<Void, Never>?
-        @State private var stagedDraftQuarterTurns: Int = 0
         @State private var stagedCommittedQuarterTurns: Int = 0
         @State private var stagedCommittedCoordinate: Coordinate?
         @State private var temporaryIllegalCommittedRotation: Rotation?
-        @GestureState private var isDraggingTile: Bool = false
         /// Active camera animation driven by `CADisplayLink` (`DisplayLinkView`).
         @State private var cameraAnimation: CameraAnimation?
         /// Camera to restore once the turn advances back to the “observe the board” phases.
@@ -183,11 +208,6 @@ extension UI.GameBoard {
         @State private var isCameraReturnQueued: Bool = false
         /// Local overlay used to keep the dropped tile visible until the authoritative state commits it.
         @State private var placementOverlay: PendingTilePlacementOverlay?
-        /// The tile ID that should be hidden in the in-hand preview while a placement is committing.
-        ///
-        /// Prevents the brief “tile appears both on the board and in-hand preview” flash immediately after drop.
-        @State private var suppressedPreviewTileID: String?
-
         private let minZoom: CGFloat = 0.25
         private let maxZoom: CGFloat = 4.0
         private let minZoomForMeepleMenus: CGFloat = 0.5
@@ -195,7 +215,6 @@ extension UI.GameBoard {
 
         private let tileSize: CGFloat = GameBoardLogic.baseTileSize
         private let validator = PlacementValidator()
-        private let singleModeCycleInterval: TimeInterval = 1.2
         private let cameraAnimationDuration: TimeInterval = 0.35
         
         private var highlightCycleSignature: HighlightCycleSignature {
@@ -243,7 +262,9 @@ extension UI.GameBoard {
 
         var body: some View {
 #if os(macOS)
-            boardWithPanels.focusedSceneValue(\.campBoardCommands, sceneCommands)
+            boardWithPanels
+                .focusedSceneValue(\.campBoardCommands, sceneCommands)
+                .toolbar { windowToolbar }
 #else
             boardWithPanels
 #endif
@@ -261,12 +282,20 @@ extension UI.GameBoard {
                 .onChange(of: state.phase) { _, _ in refreshCells() }
                 .onChange(of: state.topologyRevision) { _, _ in refreshCells() }
                 .onChange(of: state.tiles.count) { _, _ in refreshCells() }
+                .onChange(of: isInputEnabled) { _, enabled in if !enabled { resetDrag() } }
+                .onChange(of: state.isHotseatRestoreInProgress) { _, restoring in if restoring { resetDrag() } }
+                .onChange(of: interactionScene) { _, phase in if phase != .active { cancelPointerDraft() } }
         }
 
         private var boardLayout: some View {
             VStack(spacing: 0) {
+#if !os(macOS)
                 tableToolbar
-                GeometryReader { area in tableAndTray(in: area.size) }
+#endif
+                GeometryReader { area in
+                    tableAndTray(in: area.size)
+                        .onChange(of: area.size, initial: true) { _, value in playArea = value }
+                }
             }
             .background(CampStyle.night)
         }
@@ -316,10 +345,14 @@ extension UI.GameBoard {
             }
             if canChoose {
                 commands.rotate = { rotateClockwise() }
+                commands.rotateLeft = { rotateDraftLeft() }
                 if !placementCells.isEmpty { commands.nextCell = { selectNextCell() } }
                 if placementIsValid { commands.confirm = { placeFromTray() } }
             } else {
-                if canEditPlaced { commands.rotate = { rotateCommittedClockwise() } }
+                if canEditPlaced {
+                    commands.rotate = { rotateCommittedClockwise() }
+                    commands.rotateLeft = { rotateCommittedCounterClockwise() }
+                }
                 if canFinish { commands.confirm = { confirmMeepleAction() } }
             }
             return commands
@@ -329,14 +362,14 @@ extension UI.GameBoard {
 	        private func boardContent(proxy: GeometryProxy) -> AnyView {
 		            let stack = BoardLayerStack(
 		                boardCanvas: AnyView(ZStack {
-                        CampBoardSurface(offset: boardOffset, side: tileSize * zoom, cells: canChoose ? placementCells : [], selected: dragCoordinate)
+                        CampBoardSurface(offset: boardOffset, side: tileSize * zoom, cells: canChoose ? placementCells : [], selected: dragCoordinate, rotation: draftRotation)
                         interactiveMap
                     }),
 		                lastMovesHighlightsOverlay: AnyView(lastMovesHighlightsOverlay),
 		                gestureLayer: AnyView(gestureLayer),
 		                displayLinkLayer: AnyView(displayLinkLayer),
 		                optimisticPlacementOverlayView: AnyView(optimisticPlacementOverlayView),
-		                dragGhostOverlayView: AnyView(dragGhostOverlayView),
+		                dragGhostOverlayView: AnyView(draftAndRoleTools),
                         temporaryIllegalRotationOverlayView: AnyView(temporaryIllegalRotationOverlayView(boardSize: proxy.size)),
 		                shamanSelectionMenusOverlay: AnyView(shamanSelectionMenusOverlay(boardSize: proxy.size)),
 		                meepleActionMenusOverlay: AnyView(meepleActionMenusOverlay(boardSize: proxy.size)),
@@ -352,6 +385,10 @@ extension UI.GameBoard {
 
 			            view = AnyView(view.onAppear {
 			                boardSize = proxy.size
+                        if !openingCameraApplied && proxy.size.width > 0 && proxy.size.height > 0 {
+                            zoom = GameBoardCameraHUDLogic.openingZoom(viewport: proxy.size, tileSize: tileSize)
+                            openingCameraApplied = true
+                        }
 			                boardFrame = proxy.frame(in: .global)
 			                setStagedDraftRotation(state.draftRotation, resetContinuity: true)
 			                if let rotation = activeCommittedRotation {
@@ -379,16 +416,14 @@ extension UI.GameBoard {
 			                resetDrag()
 			                setStagedDraftRotation(state.draftRotation, resetContinuity: true)
 			                        temporaryIllegalCommittedRotation = nil
-			                updateSuppressedPreviewState()
 			                if state.phase == .placement, state.currentTile != nil {
 			                    placementOverlay = nil
-			                    suppressedPreviewTileID = nil
 			                }
 			            })
 
 				            view = AnyView(view.onChange(of: state.draftRotation) { _, newRotation in
 				                setStagedDraftRotation(newRotation, resetContinuity: false)
-				                updatePlacementValidityForStagedCoordinateIfNeeded()
+				                clearBlockedDraft()
 				            })
 
 				            view = AnyView(view.onChange(of: activeCommittedRotation) { _, newRotation in
@@ -412,7 +447,7 @@ extension UI.GameBoard {
 		                    maybeFollowOpponentMove(for: newValue.latestMoveGroupID)
 	                }
 	                if newValue.viewerPlayerColor != oldValue.viewerPlayerColor {
-	                    didAcknowledgeDuringDrag = false
+                        resetDrag()
 	                }
 	            })
 
@@ -493,10 +528,11 @@ extension UI.GameBoard {
 
 	            view = AnyView(view.onChange(of: state.tiles.count) { _, _ in
 	                clearPlacementOverlayIfCommitted()
-                updatePlacementValidityForStagedCoordinateIfNeeded()
+                clearBlockedDraft()
 	            })
 
 		            view = AnyView(view.onChange(of: state.phase) { _, newPhase in
+                        highlightedRole = nil
 	                    if newPhase == .meepleAction {
 	                        let coordinate = state.meepleHighlights.tileCoordinate
 	                        if let rotation = state.boardSnapshot.tile(at: coordinate)?.instance.rotation {
@@ -663,18 +699,27 @@ extension UI.GameBoard {
             .coordinateSpace(name: "boardSpace")
             .accessibilityElement(children: .contain)
             .accessibilityLabel(t("Playing field", "Игровое поле"))
+            .accessibilityIdentifier("board.canvas")
             .accessibilityChildren {
                 let bounds = GameBoardLogic.visibleCoordinateBounds(canvasSize: boardSize, boardOffset: boardOffset, tileSize: tileSize, zoom: zoom, paddingTiles: 0)
-                ForEach(Array(state.tiles).filter { bounds.contains($0.coordinate) }, id: \.coordinate) { item in
-                    Text(CampTablePresentation.landscape(item.tile.definition, locale: locale))
-                        .accessibilityValue(spokenTile(item.tile))
-                }
-                if canChoose {
-                    ForEach(placementCells.filter { bounds.contains($0.coordinate) }) { cell in
-                        Button(t("Select (\(cell.coordinate.x), \(cell.coordinate.y))", "Выбрать клетку (\(cell.coordinate.x), \(cell.coordinate.y))")) { selectCell(cell, reveal: true) }
-                        .accessibilityHint(t("Selects this space for the tile in hand.", "Выбирает клетку для тайла в руке."))
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(state.tiles).filter { bounds.contains($0.coordinate) }, id: \.coordinate) { item in
+                        let rect = tileRect(item.coordinate)
+                        Text(CampTablePresentation.landscape(item.tile.definition, locale: locale))
+                            .accessibilityValue(spokenTile(item.tile))
+                            .accessibilityIdentifier("board.tile.\(item.coordinate.x).\(item.coordinate.y)")
+                            .frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY)
                     }
-                }
+                    if canChoose {
+                        ForEach(placementCells.filter { bounds.contains($0.coordinate) }) { cell in
+                            let rect = tileRect(cell.coordinate)
+                            Button(t("Select (\(cell.coordinate.x), \(cell.coordinate.y))", "Выбрать клетку (\(cell.coordinate.x), \(cell.coordinate.y))")) { selectCell(cell, reveal: true) }
+                                .accessibilityValue(cell.rotations.contains(draftRotation) ? t("Edges match", "Края совпадают") : cell.rotations.isEmpty ? t("No rotation fits", "Ни один поворот не подходит") : t("A different rotation fits", "Подходит другой поворот"))
+                                .accessibilityIdentifier("board.cell.\(cell.coordinate.x).\(cell.coordinate.y)")
+                                .frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY)
+                        }
+                    }
+                }.frame(width: boardSize.width, height: boardSize.height, alignment: .topLeading)
             }
         }
 
@@ -683,7 +728,9 @@ extension UI.GameBoard {
                 zoom: $zoom,
                 offset: $boardOffset,
                 doubleTapDragZoomDirection: $state.doubleTapDragZoomDirection,
-                onTap: selectPoint
+                onTap: selectPoint,
+                beginPreviewDrag: beginPreviewDrag,
+                previewDrag: receivePreviewDrag
             )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!isCameraAnimating)
@@ -710,16 +757,92 @@ extension UI.GameBoard {
             }
         }
 
-	        @ViewBuilder
-	        private var dragGhostOverlayView: some View {
-	            if let coordinate = dragCoordinate,
-	               let tile = state.currentTile,
-	               let size = optionalBoardSize {
-	                ghostOverlay(tile: tile,
-	                             coordinate: coordinate,
-	                             canvasSize: size)
-	            }
-	        }
+        private var viewportRect: CGRect { CGRect(origin: .zero, size: boardSize) }
+
+        private func tileRect(_ coordinate: Coordinate) -> CGRect {
+            let side = tileSize * zoom
+            let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
+            let center = GameBoardLogic.point(for: coordinate, origin: origin, tileSize: tileSize, zoom: zoom)
+            return CGRect(x: center.x-side/2, y: center.y-side/2, width: side, height: side)
+        }
+
+        private var cameraDock: CGRect? {
+            let active = state.phase == .meepleAction ? state.meepleHighlights.tileCoordinate : draft.coordinate
+            let protected: [CGRect] = active.map { coordinate in
+                [tileRect(coordinate), CampPlacementAnchor.bounds(center: toolCenter(for: coordinate), size: CampPlacementTools.size)]
+            } ?? []
+            return CampPlacementAnchor.cameraDock(in: viewportRect, avoiding: protected)
+        }
+
+        private func toolPlacement(for coordinate: Coordinate) -> CampPlacementAnchor.Placement {
+            let occupied = state.boardSnapshot.tilesMap.keys.filter { $0 != coordinate }.map(tileRect)
+            return CampPlacementAnchor.placement(tile: tileRect(coordinate), in: viewportRect, controlSize: CampPlacementTools.size,
+                                                 avoiding: occupied, preferred: state.phase == .meepleAction ? roleControlSide : nil)
+        }
+
+        private func toolCenter(for coordinate: Coordinate) -> CGPoint { toolPlacement(for: coordinate).center }
+
+        private func roleObstacles(at coordinate: Coordinate) -> [CGRect] {
+            let tools = toolCenter(for: coordinate), size = CampPlacementTools.size
+            let strip = CampPlacementAnchor.bounds(center: tools, size: size)
+            return cameraDock.map { [$0, strip] } ?? [strip]
+        }
+
+        @ViewBuilder private var draftAndRoleTools: some View {
+            if canChoose, let tile = state.currentTile {
+                let pointer = handDragLocation.flatMap(convertToBoardSpace) ?? previewDragLocation
+                if let pointer, viewportRect.contains(pointer) {
+                    let candidate = boardCoordinate(pointer)
+                    let valid = candidate.map { validator.validate(definition: tile, at: $0, rotation: draftRotation, on: state.boardSnapshot).isValid } ?? false
+                    draftVisual(tile, center: pointer, valid: valid, coordinate: nil)
+                } else if let coordinate = draft.coordinate {
+                    let rect = tileRect(coordinate)
+                    draftVisual(tile, center: CGPoint(x: rect.midX, y: rect.midY), valid: placementIsValid, coordinate: coordinate)
+                    if pointer == nil, rect.intersects(viewportRect) {
+                        CampPlacementTools(canConfirm: placementIsValid, rotateLeft: rotateDraftLeft, rotateRight: rotateClockwise,
+                                           confirm: placeFromTray, cancel: resetDrag, idPrefix: "board.preview", confirmID: "board.place")
+                            .position(toolCenter(for: coordinate))
+                    }
+                }
+            } else if state.phase == .meepleAction, isInputEnabled, state.meepleOptions != nil {
+                let coordinate = state.meepleHighlights.tileCoordinate
+                let rect = tileRect(coordinate)
+                if rect.intersects(viewportRect) {
+                    HStack(spacing: 0) {
+                        CampTileTool(icon: "arrow.uturn.backward", label: t("Undo placement", "Снять тайл"), id: "board.undo", action: onUndo)
+                            .disabled(!canEditPlaced)
+                        CampTileTool(icon: "forward.end", label: t("Pass", "Пропустить"), id: "board.pass", primary: true, action: confirmMeepleAction)
+                            .disabled(!canFinish)
+                        if !state.meepleHighlights.anchors.isEmpty { followerChoices.frame(width: 44, height: 44) }
+                        else { Image(systemName: "person.crop.circle.badge.xmark").foregroundStyle(CampStyle.muted).frame(width: 44, height: 44).accessibilityLabel(t("No available roles", "Нет доступных ролей")) }
+                        Menu {
+                            Button(t("Rotate clockwise", "Повернуть вправо"), action: rotateCommittedClockwise)
+                            Button(t("Rotate counterclockwise", "Повернуть влево"), action: rotateCommittedCounterClockwise)
+                        } label: { Image(systemName: "rotate.3d").frame(width: 40, height: 40) }
+                        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(CampTilePressStyle()).disabled(!canEditPlaced)
+                        .frame(width: 44, height: 44).help(t("Rotate placed tile", "Повернуть выложенный тайл")).accessibilityLabel(t("Rotate placed tile", "Повернуть выложенный тайл"))
+                    }.frame(width: CampPlacementTools.size.width, height: CampPlacementTools.size.height)
+                    .background(CampStyle.night, in: RoundedRectangle(cornerRadius: 11))
+                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(CampStyle.line).allowsHitTesting(false))
+                    .position(toolCenter(for: coordinate))
+                }
+            }
+        }
+
+        private func draftVisual(_ tile: TileDefinition, center: CGPoint, valid: Bool, coordinate: Coordinate?) -> some View {
+            let side = tileSize * zoom
+            let tint = valid ? CampStyle.gold : Color(red: 0.97, green: 0.48, blue: 0.39)
+            return previewTile(for: tile, side: side, rotation: draftRotation, angle: draftRotationRenderAngle)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(tint, style: StrokeStyle(lineWidth: 2.5, dash: valid ? [] : [5,3])))
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: valid ? "checkmark.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(tint, CampStyle.night).padding(3)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(t("Tile preview", "Предпросмотр тайла"))
+                .accessibilityValue((coordinate.map { "(\($0.x), \($0.y)) · " } ?? "") + "\(draftRotation.angle)° · " + (valid ? t("Edges match", "Края совпадают") : t("Edges do not match", "Края не совпадают")))
+                .accessibilityIdentifier("board.preview")
+                .allowsHitTesting(false).position(center)
+        }
 
         @ViewBuilder
 	        private func temporaryIllegalRotationOverlayView(boardSize: CGSize) -> some View {
@@ -756,6 +879,8 @@ extension UI.GameBoard {
 	               let tile = state.boardSnapshot.tile(at: state.meepleHighlights.tileCoordinate) {
 	                MeepleActionMenusOverlay(
 	                    highlights: state.meepleHighlights,
+                        highlightedRole: highlightedRole,
+                        obstacles: roleObstacles(at: state.meepleHighlights.tileCoordinate),
 	                    tile: tile,
 		                    zoom: zoom,
 	                    boardOffset: boardOffset,
@@ -799,34 +924,15 @@ extension UI.GameBoard {
 	        }
 
 	        private func confirmStagedPlacement() {
-	            guard isInputEnabled else { return }
-            guard state.phase == .placement else { return }
-	            guard let coordinate = dragCoordinate else { return }
-	            guard let tile = state.currentTile else { return }
-            if !state.boardSnapshot.isEmpty,
-               state.boardSnapshot.neighbors(of: coordinate).isEmpty {
-                placementIsValid = false
-                return
-            }
-            let validation = validator.validate(
-                definition: tile,
-                at: coordinate,
-                rotation: draftRotation,
-                on: state.boardSnapshot
-            )
-            guard validation.isValid else {
-                placementIsValid = false
-                return
-            }
-            placementIsValid = true
-
+            guard canChoose, placementIsValid, let coordinate = draft.coordinate, let tile = state.currentTile else { return }
+            let tools = toolPlacement(for: coordinate)
+            roleControlSide = tools.side
+            roleReference = RoleReference(coordinate: coordinate, tile: tileRect(coordinate), tools: tools, globalOrigin: boardFrame.origin)
 	            acknowledgeLastMoves()
 
 	            // Commit-safe UI:
 	            // - Keep the tile visible on the board until it is committed into `state.tiles`.
-	            // - Suppress the in-hand preview for this tile ID to avoid a brief “tile in two places” flash.
 	            placementOverlay = PendingTilePlacementOverlay(tile: tile, coordinate: coordinate, rotation: draftRotation)
-	            suppressedPreviewTileID = tile.id
 	            resetDrag()
 
 	            onPlaceTile(.init(coordinate: coordinate, rotation: draftRotation))
@@ -924,11 +1030,14 @@ extension UI.GameBoard {
         }
 
         private var canChoose: Bool {
-            state.phase == .placement && isInputEnabled && state.currentTile != nil && resolvedPlacementOverlay == nil
+            state.phase == .placement && isInputEnabled && !state.isHotseatRestoreInProgress
+                && !isDebugMenuVisible && !isLogVisible && interactionScene == .active
+                && state.currentTile != nil && resolvedPlacementOverlay == nil
         }
 
         private var canEditPlaced: Bool {
-            state.phase == .meepleAction && isInputEnabled && !isCommittedRotationAwaitingAuthoritativeSync && state.pendingMeepleActionCommand == nil
+            state.phase == .meepleAction && isInputEnabled && !state.isHotseatRestoreInProgress
+                && !isDebugMenuVisible && !isLogVisible && interactionScene == .active && !isCommittedRotationAwaitingAuthoritativeSync && state.pendingMeepleActionCommand == nil
         }
 
         private var canFinish: Bool {
@@ -936,7 +1045,7 @@ extension UI.GameBoard {
         }
 
         private func refreshCells() {
-            placementCells = state.phase == .placement ? CampTablePresentation.cells(for: state.currentTile, on: state.boardSnapshot) : []
+            placementCells = state.phase == .placement ? CampTablePresentation.frontier(for: state.currentTile, on: state.boardSnapshot) : []
         }
 
         private func spokenTile(_ tile: BoardTile) -> String {
@@ -957,11 +1066,8 @@ extension UI.GameBoard {
         }
 
         private func selectCell(_ cell: CampTablePresentation.Cell, reveal: Bool) {
-            guard canChoose, let rotation = cell.preferredRotation(draftRotation) else { return }
+            guard draft.stage(cell.coordinate, on: state.boardSnapshot, enabled: canChoose) else { return }
             acknowledgeLastMoves()
-            setStagedDraftRotation(rotation, resetContinuity: true)
-            dragCoordinate = cell.coordinate
-            placementIsValid = true
             if reveal {
                 let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
                 let center = GameBoardLogic.point(for: cell.coordinate, origin: origin, tileSize: tileSize, zoom: zoom)
@@ -973,7 +1079,7 @@ extension UI.GameBoard {
         }
 
         private func selectNextCell() {
-            guard let cell = CampTablePresentation.nextCell(after: dragCoordinate, in: placementCells) else { return }
+            guard let cell = CampTablePresentation.nextLegalCell(after: dragCoordinate, in: placementCells, rotation: draftRotation) else { return }
             selectCell(cell, reveal: true)
         }
 
@@ -984,10 +1090,33 @@ extension UI.GameBoard {
 
         private func placeFromTray() {
             guard canChoose, placementIsValid else { return }
-            if state.autoZoomEnabled, zoomReturnState == nil { zoomReturnState = ZoomReturnState(zoom: zoom, offset: boardOffset) }
             confirmStagedPlacement()
         }
 
+#if os(macOS)
+        private func windowTool(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+            Button(action: action) {
+                Label(title, systemImage: icon).labelStyle(.titleAndIcon)
+            }.help(title).accessibilityLabel(title).accessibilityIdentifier(id)
+        }
+
+        @ToolbarContentBuilder private var windowToolbar: some ToolbarContent {
+            ToolbarItem(placement: .navigation) {
+                if !isMultiplayerMatchActive {
+                    windowTool(t("Camp", "Лагерь"), icon: "chevron.backward", id: "board.camp", action: onReturnToCamp)
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if !clansSidebarVisible {
+                    windowTool(t("Clans", "Кланы"), icon: "sidebar.left", id: "board.players", action: onOpenPlayers)
+                }
+                windowTool(t("Chronicle", "Хроника"), icon: "book", id: "board.history") { isLogVisible = true }
+                windowTool(t("Settings", "Настройки"), icon: "slider.horizontal.3", id: "board.settings") { isDebugMenuVisible = true }
+            }
+        }
+#endif
+
+#if !os(macOS)
         private var tableToolbar: some View {
             HStack(spacing: 6) {
                 if !isMultiplayerMatchActive {
@@ -996,11 +1125,7 @@ extension UI.GameBoard {
                 Text("Tundra Clans").font(CampStyle.heading(22)).foregroundStyle(CampStyle.paper)
                     .lineLimit(1).minimumScaleFactor(0.65).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                #if os(macOS)
-                if !clansSidebarVisible { playersButton }
-                #else
                 playersButton
-                #endif
                 toolbarButton(t("Chronicle", "Хроника"), icon: "book", id: "board.history") { isLogVisible = true }
                 toolbarButton(t("Settings", "Настройки"), icon: "slider.horizontal.3", id: "board.settings") { isDebugMenuVisible = true }
             }
@@ -1018,14 +1143,25 @@ extension UI.GameBoard {
             }.buttonStyle(.plain).accessibilityLabel(label).accessibilityIdentifier(id)
         }
 
+#endif
+
         private func tool(_ label: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
             Button(action: action) {
                 Image(systemName: icon).font(.system(size: 16, weight: .medium)).frame(width: 44, height: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(CampStyle.gold).help(label).accessibilityLabel(label).accessibilityIdentifier(id)
         }
 
-        private var cameraTools: some View {
-            cameraBar.padding(9).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        @ViewBuilder private var cameraTools: some View {
+            if let rect = cameraDock { cameraBar.position(x: rect.midX, y: rect.midY) }
+        }
+
+        private var cameraMenu: some View {
+            Menu {
+                Button(t("Zoom in", "Приблизить"), action: zoomInViaHUD).disabled(!cameraAvailable || zoom >= maxZoom)
+                Button(t("Zoom out", "Отдалить"), action: zoomOutViaHUD).disabled(!cameraAvailable || zoom <= minZoom)
+                Button(t("Center map", "К центру карты"), action: resetCameraViaHUD).disabled(!cameraAvailable || !cameraNeedsReset)
+            } label: { Label(t("Map", "Карта"), systemImage:"map") }
+            .menuStyle(.button).buttonStyle(CampTableButton()).accessibilityIdentifier("board.camera")
         }
 
         @ViewBuilder private var cameraBar: some View {
@@ -1058,6 +1194,7 @@ extension UI.GameBoard {
             return layout {
                 turnSummary
                 turnActions.fixedSize(horizontal: horizontal, vertical: false)
+                if cameraDock == nil && boardSize.width > 0 { cameraMenu }
             }.padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading).background(CampStyle.surface)
             .overlay(alignment: .top) { Rectangle().fill(CampStyle.line).frame(height: 1) }
@@ -1067,12 +1204,25 @@ extension UI.GameBoard {
             let active = state.players.indices.contains(state.activePlayerIndex) ? state.players[state.activePlayerIndex] : nil
             return HStack(alignment: .center, spacing: 12) {
                     if let tile = state.currentTile, state.phase == .placement {
-                        previewTile(for: tile)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(CampTablePresentation.landscape(tile, locale: locale))
-                            .accessibilityValue(CampTablePresentation.tileClues(tile, rotation: draftRotation, locale: locale))
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(CampStyle.paper.opacity(0.36), lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 4)).gesture(tileDragGesture)
+                        HStack(spacing: 5) {
+                            previewTile(for: tile, side: previewSize, rotation: draftRotation, angle: draftRotationRenderAngle)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel(CampTablePresentation.landscape(tile, locale: locale))
+                                .accessibilityValue("\(draftRotation.angle)°. " + CampTablePresentation.tileClues(tile, rotation: draftRotation, locale: locale))
+                                .accessibilityHint(t("Drag onto a neighboring square, or use Next cell.", "Перетащите на соседнюю клетку или нажмите «Другая клетка»."))
+                                .accessibilityIdentifier("board.hand")
+                                .opacity(handDragLocation == nil ? 1 : 0.55)
+                                .contentShape(Rectangle()).gesture(tileDragGesture)
+                            CampTileRotationControls(left: rotateDraftLeft, right: rotateClockwise, idPrefix: "board.rotate", axis: .vertical)
+                                .disabled(!canChoose)
+                        }
+                    } else if state.phase == .meepleAction && isInputEnabled {
+                        let roles = state.meepleHighlights.anchors.filter { CampFollowerMarker.available($0, inventory: state.meepleOptions?.inventory) }.map(CampFollowerMarker.code)
+                        if !roles.isEmpty {
+                            CampRoleLegend(roles: roles, selected: highlightedRole) { role in
+                                highlightedRole = highlightedRole == role ? nil : role
+                            }.frame(width: min(212, max(168, previewSize + 48)), alignment: .leading)
+                        }
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         if let active {
@@ -1100,6 +1250,8 @@ extension UI.GameBoard {
                                 .font(.callout.weight(.semibold)).foregroundStyle(CampStyle.gold)
                         }
                         Text(turnHint).font(.body).foregroundStyle(CampStyle.muted)
+                            .accessibilityValue(draft.coordinate.map { "(\($0.x), \($0.y)), \(draftRotation.angle)°" } ?? "")
+                            .accessibilityIdentifier("board.draftStatus")
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
@@ -1108,44 +1260,40 @@ extension UI.GameBoard {
 
         @ViewBuilder private var turnActions: some View {
             if state.phase == .placement && isInputEnabled {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { placementControls }
-                        VStack(alignment: .leading, spacing: 6) { placementControls }
-                    }
-                } else if state.phase == .meepleAction && isInputEnabled {
-                    HStack(spacing: 8) {
-                        Menu {
-                            Button(t("Rotate clockwise", "Повернуть вправо"), action: rotateCommittedClockwise)
-                            Button(t("Rotate counterclockwise", "Повернуть влево"), action: rotateCommittedCounterClockwise)
-                            Button(t("Undo placement", "Снять тайл"), action: onUndo)
-                        } label: { Label(t("Tile", "Тайл"), systemImage: "rotate.3d") }
-                        .menuStyle(.button).buttonStyle(CampTableButton())
-                        .disabled(!canEditPlaced)
-                        if !state.meepleHighlights.anchors.isEmpty { followerChoices }
-                        Button(t("Pass", "Пропустить"), action: confirmMeepleAction)
-                            .buttonStyle(CampTableButton(primary: true)).disabled(!canFinish).accessibilityIdentifier("board.pass")
+                HStack(spacing: 7) {
+                    Button(t("Next cell", "Другая клетка"), action: selectNextCell)
+                        .buttonStyle(CampTableButton()).disabled(!canChoose || placementCells.isEmpty).accessibilityIdentifier("board.nextCell")
+                    if let coordinate = draft.coordinate, !viewportRect.contains(tileRect(coordinate)) {
+                        Button(t("Show preview", "Показать тайл")) {
+                            animateCamera(to: zoom, offset: offsetCenteringTile(at: coordinate, zoom: zoom))
+                        }.buttonStyle(CampTableButton()).accessibilityIdentifier("board.showPreview")
                     }
                 }
-        }
-
-        @ViewBuilder private var placementControls: some View {
-            Button(action: rotateClockwise) { Label(t("Rotate", "Повернуть"), systemImage: "rotate.right") }
-                .buttonStyle(CampTableButton()).disabled(!canChoose).accessibilityIdentifier("board.rotate")
-            Button(t("Next cell", "Другая клетка"), action: selectNextCell)
-                .buttonStyle(CampTableButton()).disabled(!canChoose || placementCells.isEmpty).accessibilityIdentifier("board.nextCell")
-            Button(t("Place tile", "Положить тайл"), action: placeFromTray)
-                .buttonStyle(CampTableButton(primary: true)).disabled(!canChoose || !placementIsValid).accessibilityIdentifier("board.place")
+            } else if state.phase == .meepleAction && isInputEnabled {
+                let coordinate = state.meepleHighlights.tileCoordinate
+                if !viewportRect.contains(tileRect(coordinate)) {
+                    Button(t("Show active tile", "Показать активный тайл")) { animateCamera(to: zoom, offset: offsetCenteringTile(at: coordinate, zoom: zoom)) }
+                        .buttonStyle(CampTableButton())
+                }
+            }
         }
 
         private var turnHint: String {
             if !isInputEnabled && isMultiplayerMatchActive { return t("Another clan is playing.", "Ход другого клана.") }
             switch state.phase {
             case .placement:
-                if let p = dragCoordinate {
-                    return placementIsValid ? t("Selected space (\(p.x), \(p.y)). Place your tile.", "Выбрана клетка (\(p.x), \(p.y)). Положите тайл.") : t("Rotate the tile until the edges match.", "Поверните тайл, чтобы края совпали.")
+                if let coordinate = draft.coordinate {
+                    let allowed = placementCells.first { $0.coordinate == coordinate }?.rotations ?? []
+                    switch CampTileDraft.fit(of: draftRotation, among: allowed) {
+                    case .matches: return t("The edges match. Place the tile.", "Края совпали. Можно положить тайл.")
+                    case .needsRotation: return t("Rotate the tile: another angle fits here.", "Поверните тайл: другой угол подходит.")
+                    case .cannotFit: return t("No rotation fits here. Move the tile to a different space.", "Ни один поворот не подходит. Переместите тайл на другую клетку.")
+                    }
                 }
-                return t("Choose a + space. Rivers, forest and meadow must meet.", "Выберите клетку с плюсом. Реки, лес и луг должны совпасть.")
-            case .meepleAction: return isMeepleRotationTemporarilyIllegal ? t("Rotate the tile until the edges match.", "Поверните тайл, чтобы края совпали.") : t("Choose a role on your tile, or pass.", "Выберите роль на тайле или пропустите этот шаг.")
+                return t("Drag to a neighboring space, or tap one.", "Перетащите тайл на соседнюю клетку или коснитесь её.")
+            case .meepleAction:
+                if highlightedRole != nil { return t("Choose one of the highlighted sites on the tile.", "Выберите один из подсвеченных участков на тайле.") }
+                return isMeepleRotationTemporarilyIllegal ? t("Rotate the tile until the edges match.", "Поверните тайл, чтобы края совпали.") : t("Choose a role on your tile, or pass.", "Выберите роль на тайле или пропустите этот шаг.")
             case .finalScoring: return t("The match is finished. Open the clan scores.", "Партия завершена. Итоговые очки — в списке кланов.")
             case .immediateAction: return t("Resolving the tile’s special action.", "Разыгрывается особое действие тайла.")
             case .scoring, .endTurn: return t("Counting this turn’s points…", "Подсчёт очков за ход…")
@@ -1155,20 +1303,36 @@ extension UI.GameBoard {
         }
 
         private var followerChoices: some View {
-            Menu {
-                ForEach(Array(state.meepleHighlights.anchors.enumerated()), id: \.offset) { _, choice in
-                    Button {
-                        let coordinate = state.meepleHighlights.tileCoordinate
-                        switch choice.kind {
-                        case let .meeple(pose): onPlaceMeeple(.init(featureID: choice.featureID, pose: pose, coordinate: coordinate, connectionID: choice.connectionID))
-                        case .hut: onPlaceHut(.init(featureID: choice.featureID, coordinate: coordinate, connectionID: choice.connectionID))
-                        }
-                    } label: {
-                        Label(CampFollowerMarker.title(choice, rotation: activeCommittedRotation ?? .degrees0, locale: locale), systemImage: CampFollowerMarker.icon(choice))
-                    }.disabled(!CampFollowerMarker.available(choice, inventory: state.meepleOptions?.inventory))
+            let groups = Dictionary(grouping: state.meepleHighlights.anchors, by: CampFollowerMarker.code)
+            return Menu {
+                if highlightedRole != nil {
+                    Button(t("Show all roles", "Показать все роли")) { highlightedRole = nil }
                 }
-            } label: { Label(t("Choose a role", "Выбрать роль"), systemImage: "person.crop.circle.badge.plus") }
-            .menuStyle(.button).buttonStyle(CampTableButton()).disabled(!canFinish || state.isShamanSelectionActive)
+                ForEach(["gatherer", "fisher", "hunter", "hut"], id: \.self) { role in
+                    if let options = groups[role], let first = options.first {
+                        Button(CampFollowerMarker.title(first, locale: locale)) {
+                            let distinct = Set(options.map(\.connectionID))
+                            if distinct.count == 1 { performRole(first) }
+                            else {
+                                highlightedRole = role
+                                let point = state.meepleHighlights.tileCoordinate
+                                if zoom < minZoomForMeepleMenus || !viewportRect.contains(tileRect(point)) { focusMeepleAction(on: point) }
+                            }
+                        }.disabled(!CampFollowerMarker.available(first, inventory: state.meepleOptions?.inventory))
+                    }
+                }
+            } label: { Image(systemName: "person.crop.circle.badge.plus").frame(width: 38, height: 40) }
+            .accessibilityLabel(t("Choose a role", "Выбрать роль")).help(t("Choose a role", "Выбрать роль"))
+            .menuStyle(.button).menuIndicator(.hidden).buttonStyle(CampTilePressStyle()).disabled(!canFinish || state.isShamanSelectionActive)
+        }
+
+        private func performRole(_ choice: MeepleHighlights.AnchorHighlight) {
+            guard canFinish, CampFollowerMarker.available(choice, inventory: state.meepleOptions?.inventory) else { return }
+            let coordinate = state.meepleHighlights.tileCoordinate
+            switch choice.kind {
+            case let .meeple(pose): onPlaceMeeple(.init(featureID: choice.featureID, pose: pose, coordinate: coordinate, connectionID: choice.connectionID))
+            case .hut: onPlaceHut(.init(featureID: choice.featureID, coordinate: coordinate, connectionID: choice.connectionID))
+            }
         }
 
         @ViewBuilder private func panel(history: Bool) -> some View {
@@ -1211,7 +1375,7 @@ extension UI.GameBoard {
         }
 
         private var cameraNeedsReset: Bool {
-            let target = GameBoardCameraHUDLogic.resetTarget()
+            let target = GameBoardCameraHUDLogic.resetTarget(viewport: boardSize, tileSize: tileSize)
             return abs(zoom - target.zoom) > 0.0001 || boardOffset != target.offset
         }
 
@@ -1264,7 +1428,7 @@ extension UI.GameBoard {
             cancelOpponentFollow()
             zoomReturnState = nil
             isCameraReturnQueued = false
-            let target = GameBoardCameraHUDLogic.resetTarget()
+            let target = GameBoardCameraHUDLogic.resetTarget(viewport: boardSize, tileSize: tileSize)
             animateCamera(to: target.zoom, offset: target.offset)
         }
 
@@ -1334,9 +1498,28 @@ extension UI.GameBoard {
         /// Zooms to the active tile for follower placement while preserving tile-centered framing.
         private func focusMeepleAction(on coordinate: Coordinate) {
             guard boardSize.width > 0, boardSize.height > 0 else { return }
-            let available = min(boardSize.width, boardSize.height) * 0.62
-            let target = min(maxZoom, max(minZoomForMeepleMenus, available / tileSize))
-            animateCamera(to: target, offset: offsetCenteringTile(at: coordinate, zoom: target))
+            let rect = tileRect(coordinate)
+            let sites = CampFollowerMarker.sites(in: state.meepleHighlights)
+            let recorded = state.boardSnapshot.tile(at: coordinate).map { CampRoleLayout.catalogSites($0.definition) } ?? []
+            let anchors = sites.isEmpty ? recorded.map(\.anchor) : sites.map { CGPoint(x:$0.anchor.x,y:$0.anchor.y) }
+            let desired = CampRoleLayout.comfortableSide(anchors: anchors, viewport: boardSize)
+            let reference = roleReference
+            roleReference = nil
+            if rect.width + 2 >= desired, viewportRect.insetBy(dx: 4, dy: 4).contains(rect) { return }
+            var before = rect, prior = toolPlacement(for: coordinate)
+            if let reference, reference.coordinate == coordinate {
+                let dx=reference.globalOrigin.x-boardFrame.minX, dy=reference.globalOrigin.y-boardFrame.minY
+                before=reference.tile.offsetBy(dx:dx,dy:dy)
+                prior = .init(center:.init(x:reference.tools.center.x+dx,y:reference.tools.center.y+dy),side:reference.tools.side)
+            }
+            let neighbors = state.boardSnapshot.tilesMap.keys.filter { $0 != coordinate }.map { CGSize(width: CGFloat($0.x-coordinate.x),height:CGFloat(coordinate.y-$0.y)) }
+            let layout = CampPlacementAnchor.roleFrame(from: before, holding: prior, desired: desired, viewport: viewportRect, controlSize: CampPlacementTools.size, relativeNeighbors: neighbors)
+            roleControlSide = layout.tools.side
+            if zoomReturnState == nil { zoomReturnState = ZoomReturnState(zoom: zoom, offset: boardOffset) }
+            let newSide=layout.tile.width, target=newSide/tileSize
+            let offset=CGSize(width:layout.tile.midX-boardSize.width/2-CGFloat(coordinate.x)*newSide,
+                              height:layout.tile.midY-boardSize.height/2+CGFloat(coordinate.y)*newSide)
+            animateCamera(to: target, offset: offset)
         }
 
         private var isCameraAnimating: Bool {
@@ -1467,16 +1650,11 @@ extension UI.GameBoard {
         }
 
         private var draftRotation: Rotation {
-            Rotation(rawValue: normalizedDraftQuarterTurns) ?? .degrees0
+            draft.rotation
         }
 
         private var draftRotationRenderAngle: Angle {
-            .degrees(Double(stagedDraftQuarterTurns) * 90)
-        }
-
-        private var normalizedDraftQuarterTurns: Int {
-            let normalized = stagedDraftQuarterTurns % 4
-            return normalized >= 0 ? normalized : normalized + 4
+            .degrees(Double(draft.quarterTurns) * 90)
         }
 
         private func setStagedDraftRotation(_ rotation: Rotation, resetContinuity: Bool) {
@@ -1484,12 +1662,12 @@ extension UI.GameBoard {
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
-                    stagedDraftQuarterTurns = rotation.rawValue
+                    draft.quarterTurns = rotation.rawValue
                 }
                 return
             }
 
-            stagedDraftQuarterTurns = liftedQuarterTurns(for: rotation, near: stagedDraftQuarterTurns)
+            draft.quarterTurns = liftedQuarterTurns(for: rotation, near: draft.quarterTurns)
         }
 
         private var stagedCommittedRotation: Rotation {
@@ -1575,145 +1753,49 @@ extension UI.GameBoard {
             return result
         }
 
-        private func lastMoveHighlightPlayerOrder() -> [PlayerColor] {
-            let colors = state.players.map(\.id)
-            guard !colors.isEmpty else { return [] }
-
-            let activeIndex = state.players.indices.contains(state.activePlayerIndex) ? state.activePlayerIndex : 0
-            let startIndex = (activeIndex - 1 + colors.count) % colors.count
-            return Array(colors[startIndex...]) + Array(colors[..<startIndex])
-        }
-
-        @ViewBuilder
-        private var lastMovesHighlightsOverlay: some View {
-            let groupsByPlayer = visibleMoveHighlightGroupsByPlayer(for: viewerPlayerColor)
-            let overlayOpacity: Double = (state.lastMoveHighlightMode == .off || groupsByPlayer.isEmpty) ? 0.0 : 1.0
-
-            TimelineView(.periodic(from: .now, by: 1 / 20)) { timeline in
-                Canvas { context, size in
-                    guard state.lastMoveHighlightMode != .off else { return }
-                    guard !groupsByPlayer.isEmpty else { return }
-
-                    let zoomValue = zoom
-                    let cycleStart = singleModeCycleStart
-                    let origin = GameBoardLogic.boardOrigin(size: size, offset: boardOffset)
-                    let scaledTileSize = tileSize * zoomValue
-                    let scale = max(0.5, scaledTileSize / tileSize)
-
-                    let orderedPlayers = lastMoveHighlightPlayerOrder()
-                    let fallbackOrder = groupsByPlayer.keys.sorted(by: { $0.rawValue < $1.rawValue })
-                    let fullOrder = orderedPlayers.isEmpty ? fallbackOrder : orderedPlayers
-
-                    var playersToDraw: [PlayerColor] = []
-                    var alphaByPlayer: [PlayerColor: Double] = [:]
-
-                    switch state.lastMoveHighlightMode {
-                    case .all:
-                        playersToDraw = fullOrder.filter { groupsByPlayer[$0] != nil }
-                        for player in playersToDraw {
-                            alphaByPlayer[player] = 1.0
-                        }
-                    case .single:
-                        let eligible = fullOrder.filter { groupsByPlayer[$0] != nil }
-                        guard !eligible.isEmpty else { return }
-
-                        let elapsed = timeline.date.timeIntervalSince(cycleStart)
-                        let t = elapsed / singleModeCycleInterval
-                        let step = Int(t)
-                        let idx = step % eligible.count
-                        let progress = t - Double(step)
-
-                        let fadeFraction = 0.18
-                        let fadeIn = min(1.0, progress / fadeFraction)
-                        let fadeOut = min(1.0, (1.0 - progress) / fadeFraction)
-                        let alpha = min(fadeIn, fadeOut)
-
-                        let player = eligible[idx]
-                        playersToDraw = [player]
-                        alphaByPlayer[player] = alpha
-                    case .off:
-                        return
-                    }
-
-                    guard !playersToDraw.isEmpty else { return }
-
-                    func drawHighlight(_ highlight: LastMoveTileHighlight, color: Color, alpha: Double) {
-                        guard alpha > 0.001 else { return }
-
-                        let center = GameBoardLogic.point(for: highlight.coordinate, origin: origin, tileSize: tileSize, zoom: zoomValue)
-                        let rect = CGRect(
-                            x: center.x - scaledTileSize / 2,
-                            y: center.y - scaledTileSize / 2,
-                            width: scaledTileSize,
-                            height: scaledTileSize
-                        )
-                        let path = Path(rect)
-
-                        let lineWidth = 3 * scale
-                        let style = StrokeStyle(lineWidth: lineWidth, lineCap: .square, lineJoin: .miter)
-                        context.stroke(path, with: .color(color.opacity(0.95 * alpha)), style: style)
-                    }
-
-                    for player in playersToDraw {
-                        guard let highlights = groupsByPlayer[player] else { continue }
-                        let color = player.tint
-                        let alpha = alphaByPlayer[player] ?? 1.0
-
-                        for highlight in highlights {
-                            drawHighlight(highlight, color: color, alpha: alpha)
+        @ViewBuilder private var lastMovesHighlightsOverlay: some View {
+            let groups = visibleMoveHighlightGroupsByPlayer(for: viewerPlayerColor)
+            if state.lastMoveHighlightMode != .off && !groups.isEmpty {
+                let highlights = groups.values.flatMap { $0 }
+                let mostRecent = highlights.map(\.moveGroupID).max()
+                let visible = state.lastMoveHighlightMode == .all ? highlights : highlights.filter { $0.moveGroupID == mostRecent }
+                let dates = reduceMotion ? [singleModeCycleStart, singleModeCycleStart.addingTimeInterval(1.81)] : (0...32).map { singleModeCycleStart.addingTimeInterval(Double($0) * 0.06) }
+                TimelineView(.explicit(dates)) { tick in
+                    Canvas { context, _ in
+                        let alpha = CampMoveHighlight.opacity(elapsed: tick.date.timeIntervalSince(singleModeCycleStart), reduceMotion: reduceMotion)
+                        guard alpha > 0 else { return }
+                        for item in visible {
+                            let rect = tileRect(item.coordinate).insetBy(dx: 2, dy: 2)
+                            let outline = Path(roundedRect: rect, cornerRadius: 3)
+                            context.stroke(outline, with: .color(item.player.tint.opacity(alpha)), lineWidth: 3)
                         }
                     }
-                }
+                }.accessibilityHidden(true).allowsHitTesting(false)
             }
-            .opacity(overlayOpacity)
-            .animation(.easeInOut(duration: 0.25), value: overlayOpacity)
-            .allowsHitTesting(false)
         }
-        
-	        private var tileDragGesture: some Gesture {
-	            DragGesture(coordinateSpace: .global)
-	                .updating($isDraggingTile) { _, state, _ in
-	                    guard isInputEnabled else { return }
-	                    state = true
-	                }
-	                .onChanged { value in
-	                    guard isInputEnabled else { return }
-	                    if !didAcknowledgeDuringDrag {
-	                        acknowledgeLastMoves()
-	                        didAcknowledgeDuringDrag = true
-	                    }
-	                    guard state.currentTile != nil,
-	                          boardSize != .zero,
-	                          let point = convertToBoardSpace(value.location)
-	                    else { return }
-	                    updateGhost(for: point)
-	                }
-	                .onEnded { value in
-	                    defer { didAcknowledgeDuringDrag = false }
-	                    guard isInputEnabled else { return }
-	                    guard state.currentTile != nil else { return }
-	                    guard let point = convertToBoardSpace(value.location) else {
-	                        resetDrag()
-	                        return
-	                    }
-	                    updateGhost(for: point)
-	                    guard dragCoordinate != nil else { return }
-                    guard placementIsValid else {
-                        resetDrag()
-                        return
-                    }
 
-	                    if state.autoZoomEnabled, zoomReturnState == nil {
-	                        // Restore this camera once the move completes and the game advances.
-	                        zoomReturnState = ZoomReturnState(zoom: zoom, offset: boardOffset)
-	                    }
-                    // Commit tile placement immediately; follower selection + confirm remains in one phase.
-                    confirmStagedPlacement()
-	                }
-	        }
-        
+        private var tileDragGesture: some Gesture {
+            DragGesture(minimumDistance: 5, coordinateSpace: .global)
+                .updating($handDragLocation) { value, location, _ in
+                    if canChoose { location = value.location }
+                }
+                .onChanged { _ in
+                    if handDragIdentity == nil { handDragIdentity = draftIdentity }
+                }
+                .onEnded { value in
+                    defer { handDragIdentity = nil }
+                    guard let identity = handDragIdentity, identity == draftIdentity,
+                          let point = convertToBoardSpace(value.location) else { return }
+                    if draft.stage(boardCoordinate(point), on: state.boardSnapshot, enabled: canChoose) { acknowledgeLastMoves() }
+                }
+        }
+
         private var previewSize: CGFloat {
-            55
+#if os(macOS)
+            CampHandSize.side(in: playArea, desktop: true)
+#else
+            CampHandSize.side(in: playArea, desktop: false)
+#endif
         }
         
         private func localizedPlacementMessage(_ message: String) -> String {
@@ -1745,12 +1827,12 @@ extension UI.GameBoard {
             .allowsHitTesting(false)
         }
 
-        private func previewTile(for definition: TileDefinition) -> some View {
+        private func previewTile(for definition: TileDefinition, side: CGFloat, rotation: Rotation, angle: Angle) -> some View {
             GeometryReader { geo in
                 Canvas { context, _ in
                     let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
                     let boardTile = BoardTile(
-                        instance: TileInstance(definitionID: definition.id, coordinate: .init(x: 0, y: 0), rotation: draftRotation),
+                        instance: TileInstance(definitionID: definition.id, coordinate: .init(x: 0, y: 0), rotation: rotation),
                         definition: definition
                     )
 	                    context.drawLayer { layer in
@@ -1760,12 +1842,14 @@ extension UI.GameBoard {
 	                            at: center,
 	                            in: &mutableLayer,
 	                            tileSize: min(geo.size.width, geo.size.height),
-	                            renderRotationAngle: draftRotationRenderAngle
+	                            renderRotationAngle: angle
 	                        )
 	                    }
 	                }
 	            }
-            .frame(width: previewSize, height: previewSize)
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(CampStyle.paper.opacity(0.35)).allowsHitTesting(false))
         }
 
         private var topBanners: some View {
@@ -1875,54 +1959,6 @@ extension UI.GameBoard {
             }
         }
         
-	        private func ghostOverlay(tile: TileDefinition, coordinate: Coordinate, canvasSize: CGSize) -> some View {
-	            Canvas(rendersAsynchronously: false) { context, size in
-	                let origin = GameBoardLogic.boardOrigin(size: size, offset: boardOffset)
-	                let center = GameBoardLogic.point(for: coordinate, origin: origin, tileSize: tileSize, zoom: zoom)
-	                let ghostSize = tileSize * zoom
-	                let scale = max(0.5, ghostSize / tileSize)
-	                let ghostTile = BoardTile(
-                    instance: TileInstance(definitionID: tile.id, coordinate: coordinate, rotation: draftRotation),
-                    definition: tile
-                )
-	                context.drawLayer { layer in
-	                    var drawingContext = layer
-	                    draw(
-	                        tile: ghostTile,
-	                        at: center,
-	                        in: &drawingContext,
-	                        tileSize: ghostSize,
-	                        renderRotationAngle: draftRotationRenderAngle
-	                    )
-	                    
-	                    let rect = CGRect(
-	                        x: center.x - (ghostSize / 2),
-	                        y: center.y - (ghostSize / 2),
-                        width: ghostSize,
-                        height: ghostSize
-                    )
-                    let overlayColor: Color = placementIsValid ? .clear : .red.opacity(0.24)
-                    drawingContext.fill(Path(rect), with: .color(overlayColor))
-                    let borderColor: Color = placementIsValid ? CampStyle.gold : .red
-	                    drawingContext.stroke(Path(rect), with: .color(borderColor), lineWidth: 3 * scale)
-	                }
-	            }
-	            .transaction { transaction in
-	                transaction.animation = nil
-	                transaction.disablesAnimations = true
-	            }
-	            .frame(width: canvasSize.width, height: canvasSize.height)
-	            .allowsHitTesting(false)
-	        }
-
-        private func updateSuppressedPreviewState() {
-            guard let suppressedPreviewTileID else { return }
-            guard state.currentTile?.id == suppressedPreviewTileID else {
-                self.suppressedPreviewTileID = nil
-                return
-            }
-        }
-
         private func clearPlacementOverlayIfCommitted() {
             guard let placementOverlay else { return }
             guard state.tiles.contains(where: { $0.coordinate == placementOverlay.coordinate }) else { return }
@@ -2026,52 +2062,48 @@ extension UI.GameBoard {
             drawMeepleOccupants(for: tile, in: rect, scale: scale, topology: topology, context: &context)
 	        }
 	        
-	        private func updatePlacementValidityForStagedCoordinateIfNeeded() {
-	            guard state.phase == .placement else { return }
-	            guard let definition = state.currentTile else { return }
-	            guard let coordinate = dragCoordinate else { return }
-
-	            let validation = validator.validate(
-	                definition: definition,
-	                at: coordinate,
-	                rotation: draftRotation,
-	                on: state.boardSnapshot
-	            )
-	            placementIsValid = validation.isValid
-	        }
-
-	        private func updateGhost(for location: CGPoint) {
-	            guard let definition = state.currentTile,
-	                  let coordinate = GameBoardLogic.coordinate(
-	                    for: location,
-                    boardSize: boardSize,
-                    boardOffset: boardOffset,
-                    tileSize: tileSize,
-                    zoom: zoom
-                  ) else {
-                resetDrag()
-                return
-            }
-            dragCoordinate = coordinate
-            
-            let validation = validator.validate(
-                definition: definition,
-                at: coordinate,
-                rotation: draftRotation,
-                on: state.boardSnapshot
-            )
-            placementIsValid = validation.isValid
+	        private func clearBlockedDraft() {
+            if let point = draft.coordinate, !CampTileDraft.canStage(point, on: state.boardSnapshot) { resetDrag() }
         }
-        
+
         private func resetDrag() {
-            dragCoordinate = nil
-            placementIsValid = false
+            draft.clearPosition()
+            cancelPointerDraft()
         }
-        
+
+        private func cancelPointerDraft() {
+            boardDragIdentity = nil
+            handDragIdentity = nil
+            previewDragLocation = nil
+        }
+
+        private func boardCoordinate(_ point: CGPoint) -> Coordinate? {
+            guard CGRect(origin: .zero, size: boardSize).contains(point) else { return nil }
+            return GameBoardLogic.coordinate(for: point, boardSize: boardSize, boardOffset: boardOffset, tileSize: tileSize, zoom: zoom)
+        }
+
         private func convertToBoardSpace(_ globalPoint: CGPoint) -> CGPoint? {
             GameBoardLogic.boardSpacePoint(globalPoint: globalPoint, boardFrame: boardFrame)
         }
-        
+
+        private func beginPreviewDrag(at point: CGPoint) -> Bool {
+            guard let identity = draftIdentity, let coordinate = draft.coordinate, boardCoordinate(point) == coordinate else { return false }
+            boardDragIdentity = identity
+            return true
+        }
+
+        private func receivePreviewDrag(_ event: CampPreviewDragEvent) {
+            guard let identity = boardDragIdentity, identity == draftIdentity else { previewDragLocation = nil; boardDragIdentity = nil; return }
+            switch event {
+            case let .moved(point): previewDragLocation = point
+            case let .ended(point):
+                draft.stage(boardCoordinate(point), on: state.boardSnapshot, enabled: canChoose)
+                previewDragLocation = nil
+                boardDragIdentity = nil
+            case .cancelled: previewDragLocation = nil; boardDragIdentity = nil
+            }
+        }
+
         private func drawVisualAnchors(for tile: BoardTile, in rect: CGRect, scale: CGFloat, context: inout GraphicsContext) {
             guard let anchors = tile.definition.visualAnchors?.features else { return }
             for anchor in anchors {
@@ -2110,7 +2142,15 @@ extension UI.GameBoard {
                         anchorLookup: anchorLookup
                     )
                     let point = GameBoardLogic.rotatedAnchorPoint(for: anchor, in: rect, rotation: tile.instance.rotation)
-                    draw(occupants: [occupant], terrain: terrain, at: point, scale: scale, in: &context)
+                    let connectionID = occupant.placement?.connectionID ?? fallbackConnectionID
+                    let connection = tile.definition.connections.first { $0.id == connectionID }
+                    let protectedArtwork = connection.map { !$0.assets.animals.isEmpty || $0.assets.menhir || $0.assets.fish > 0 } ?? false
+                    let token = CampFeatureMarker.center(for: point, in: rect, diameter: max(14, 17 * scale), containsArtwork: protectedArtwork)
+                    if token != point {
+                        var leader = Path(); leader.move(to: point); leader.addLine(to: token)
+                        context.stroke(leader, with: .color(CampStyle.night.opacity(0.82)), lineWidth: max(1.5, 1.1 * scale))
+                    }
+                    draw(occupants: [occupant], terrain: terrain, at: token, scale: scale, in: &context)
                 }
 
                 if !selection.occupantsWithoutPlacement.isEmpty {
@@ -2221,41 +2261,30 @@ extension UI.GameBoard {
             )
             context.stroke(path, with: .color(occupant.player.tint.opacity(0.95)), lineWidth: max(1.25, 1.5 * scale))
 
-            let systemImage = occupantMarkerSystemImage(for: occupant.piece, terrain: terrain)
-            let iconSize = max(6, size * 0.55)
-
-            let icon = Text(Image(systemName: systemImage))
-                .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(CampStyle.paper)
-            let iconShadow = Text(Image(systemName: systemImage))
-                .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(Color.black.opacity(colorScheme == .dark ? 0.30 : 0.25))
-
-            context.draw(iconShadow, at: CGPoint(x: rect.midX, y: rect.midY + max(0.5, 0.8 * scale)))
-            context.draw(icon, at: CGPoint(x: rect.midX, y: rect.midY))
-        }
-
-        private func occupantMarkerSystemImage(for piece: Piece, terrain: FeatureType?) -> String {
-            switch piece {
-            case .hut:
-                return "tent.fill"
-            case .tribeMember(.lying):
-                return "pawprint.fill"
-            case .tribeMember(.standing):
-                return terrain?.isRiver == true ? "fish.fill" : "leaf.fill"
+            let role: String
+            switch occupant.piece {
+            case .hut: role = "hut"
+            case .tribeMember(.lying): role = "hunter"
+            case .tribeMember(.standing): role = terrain?.isRiver == true ? "fisher" : "gatherer"
             }
+            let glyph = rect.insetBy(dx: size * 0.16, dy: size * 0.16)
+            context.stroke(CampRoleGlyph.path(role: role, in: glyph), with: .color(CampStyle.paper), style: StrokeStyle(lineWidth: max(1, glyph.width * 0.075), lineCap: .round, lineJoin: .round))
         }
-        
+
         private func rotateClockwise() {
             acknowledgeLastMoves()
-            stagedDraftQuarterTurns += 1
-            updatePlacementValidityForStagedCoordinateIfNeeded()
+            guard canChoose else { return }
+            draft.quarterTurns += 1
+        }
+
+        private func rotateDraftLeft() {
+            guard canChoose else { return }
+            acknowledgeLastMoves()
+            draft.quarterTurns -= 1
         }
 
         private func confirmMeepleAction() {
-            guard !isMeepleRotationTemporarilyIllegal else { return }
-            guard !isCommittedRotationAwaitingAuthoritativeSync else { return }
-            guard state.pendingMeepleActionCommand == nil else { return }
+            guard canFinish else { return }
             onPassMeepleAction()
         }
 
@@ -2276,9 +2305,8 @@ extension UI.GameBoard {
         }
 
 	        private func rotateCommitted(_ transform: (Rotation) -> Rotation) {
-	            guard state.phase == .meepleAction else { return }
-            guard !isCommittedRotationAwaitingAuthoritativeSync else { return }
-	            let coordinate = state.meepleHighlights.tileCoordinate
+            guard canEditPlaced else { return }
+            let coordinate = state.meepleHighlights.tileCoordinate
 	            guard let committedRotation = state.boardSnapshot.tile(at: coordinate)?.instance.rotation else { return }
 
 	            acknowledgeLastMoves()

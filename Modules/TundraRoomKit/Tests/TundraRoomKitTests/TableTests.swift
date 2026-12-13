@@ -79,8 +79,51 @@ import Testing
         let started = try #require(await swift.state.room)
         #expect(started.mode == .tundra && started.projection?.players.map(\.name) == ["Swift", "Browser"])
         let place = try #require(started.projection?.legalPlacements.first)
-        try await swift.play(.init(placement: place))
-        try await swift.play(.init(action: "pass"))
+        let initialGame = try #require(started.projection)
+        let frontier = TablePlacementDraft.frontier(initialGame.board)
+        let currentTurn = TableMoveContext(started)
+        var draft = TablePlacementDraft()
+        draft.stage(place.point, angle: place.rotation, at: currentTurn, frontier: frontier)
+        #expect(draft.legal(in: initialGame, at: currentTurn) == place)
+        let occupied = try #require(initialGame.board.first).point
+        draft.stage(occupied, angle: 0, at: currentTurn, frontier: frontier)
+        #expect(draft.point == place.point && draft.rotation == place.rotation)
+        draft.rotate(-1, at: currentTurn)
+        #expect(draft.rotation == (place.rotation + 3) % 4)
+        draft.rotate(1, at: currentTurn)
+        #expect(draft.rotation == place.rotation)
+        #expect(draft.legal(in: initialGame, at: TableMoveContext(lobby)) == nil)
+        for cell in frontier {
+            for angle in 0..<4 {
+                draft.stage(cell, angle: angle, at: currentTurn, frontier: frontier)
+                #expect(draft.point == cell && draft.rotation == angle)
+                let matching = initialGame.legalPlacements.first { $0.point == cell && $0.rotation == angle }
+                #expect(draft.legal(in: initialGame, at: currentTurn) == matching)
+            }
+        }
+        let lastAngle = draft.rotation
+        draft.returnToHand()
+        #expect(draft.point == nil && draft.rotation == lastAngle)
+        #expect(await swift.state.room?.record?.moves.isEmpty == true)
+        // A legitimate move staged on the wrong board must not advance the current record.
+        await #expect(throws: TableRoomError.invalidMove) {
+            try await swift.play(.init(placement: place), expecting: TableMoveContext(lobby))
+        }
+        let first = TableMoveContext(started)
+        var staleEpoch = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any])
+        staleEpoch["epoch"] = "previous-incarnation"
+        let oldTurn = try JSONDecoder().decode(TableMoveContext.self, from: JSONSerialization.data(withJSONObject: staleEpoch))
+        await #expect(throws: TableRoomError.invalidMove) {
+            try await swift.play(.init(placement: place), expecting: oldTurn)
+        }
+        #expect(await swift.state.room?.record?.moves.isEmpty == true)
+        try await swift.play(.init(placement: place), expecting: first)
+        let placed = try #require(await swift.state.room)
+        await #expect(throws: TableRoomError.invalidMove) {
+            try await swift.play(.init(action: "pass"), expecting: first)
+        }
+        #expect(await swift.state.room?.record?.moves.count == 1)
+        try await swift.play(.init(action: "pass"), expecting: TableMoveContext(placed))
         let before = try #require(await swift.state.room)
         #expect(before.record?.moves.count == 2 && before.projection?.legalPlacements.isEmpty == true)
         await swift.markOffline()

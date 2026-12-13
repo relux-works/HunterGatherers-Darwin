@@ -43,6 +43,8 @@ The [outstanding release decisions](UNRESOLVED_QUESTIONS.md) cover licensing, pu
 
 In the native camp, **Local game** starts a pass-and-play table for two to five people. **Continue saved game** resumes the original board, rules and clans. **Shared table** connects friends on Apple, web and Android. The **Field guide** explains the rules. **More ways to play** opens the original Apple-only SharePlay and relay options. [Canonical source repository](https://github.com/relux-works/HunterGatherers-Darwin)
 
+Drag the tile in hand onto a free edge of the landscape, or click or tap a neighboring square. The two arrows rotate it by 90° in either direction. A draft can be picked up again even when its edges do not match. Confirm beside the tile when it fits, then choose a role or pass. On Mac the window toolbar returns to camp or opens the Chronicle and table settings. The Field guide shows the installed Apple app version and build.
+
 Install Xcode 26+ with the iOS Simulator runtime, Node 22+, Python 3 and Git. From the repository root:
 
 ```sh

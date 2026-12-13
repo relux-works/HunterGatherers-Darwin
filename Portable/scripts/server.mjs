@@ -106,6 +106,7 @@ export function createRoomServer({
   allowedOrigins = [],
   maxRooms = 512,
   pollMs = 12_000,
+  gameSeed = () => randomInt(1, 2 ** 31),
   media = configuredMedia()
 }) {
   dist = path.resolve(dist);
@@ -505,7 +506,7 @@ export function createRoomServer({
       game = createGame({
         mode: r.mode,
         players: r.players.map((p) => p.name),
-        seed: randomInt(1, 2 ** 31),
+        seed: gameSeed(),
         tiles
       });
     } else {

@@ -31,6 +31,7 @@ struct HunterGatherers: App {
         }
         .defaultSize(width: CampWindowFit.defaultSize.width, height: CampWindowFit.defaultSize.height)
         .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: true))
         .commands { CampMacCommands() }
         Settings {
             let module = HunterGatherers.Registry.optionalResolve(UI.GameBoard.Module.self)

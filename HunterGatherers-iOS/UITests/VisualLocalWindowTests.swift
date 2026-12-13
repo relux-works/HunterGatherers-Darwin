@@ -73,20 +73,25 @@ final class VisualLocalWindowTests: XCTestCase {
         _ = visibleText("board.turn", containing: [firstClan, "Place a land tile"])
         try attachWindow(app, after: "board.turn", named: platform + "-first-turn")
         let place = app.buttons["board.place"].firstMatch
-        XCTAssertTrue(place.waitForExistence(timeout: 20))
-        XCTAssertFalse(place.isEnabled, "An untouched map must have no chosen placement")
+        let preview = app.descendants(matching: .any)["board.preview"].firstMatch
+        XCTAssertFalse(preview.exists)
+        XCTAssertFalse(place.exists && place.isEnabled, "An untouched map must have no chosen placement")
         #if os(macOS)
         choose("board.settings")
         _ = visibleText("board.settings.title", containing: ["Table settings"])
         app.typeKey(.rightArrow, modifierFlags: [.option, .command])
         choose("board.settings.close")
-        XCTAssertFalse(place.isEnabled, "The board command must not select a cell behind Settings")
+        XCTAssertFalse(preview.exists, "The board command must not select a cell behind Settings")
+        XCTAssertFalse(place.exists && place.isEnabled)
         app.typeKey(.rightArrow, modifierFlags: [.option, .command])
-        expectation(for: NSPredicate(format: "isEnabled == true AND isHittable == true"), evaluatedWith: place)
-        waitForExpectations(timeout: 20)
         #else
         choose("board.nextCell")
         #endif
+        XCTAssertTrue(preview.waitForExistence(timeout: 20))
+        XCTAssertTrue(place.waitForExistence(timeout: 20))
+        for _ in 0..<4 where !place.isEnabled { choose("board.preview.right") }
+        XCTAssertTrue(place.isEnabled && place.isHittable)
+        XCTAssertLessThan(hypot(place.frame.midX - preview.frame.midX, place.frame.midY - preview.frame.midY), 190)
         choose("board.place")
         _ = visibleText("board.turn", containing: [firstClan, "Choose a role or pass"])
         choose("board.pass")

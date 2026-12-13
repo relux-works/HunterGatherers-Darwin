@@ -35,6 +35,12 @@ struct CampGuide: View {
                           "Ходы локальной партии сохраняются на этом устройстве. На поле выберите «Лагерь», а при возвращении — «Продолжить сохранённую партию». Перед заменой сохранения игра запросит подтверждение."))
                 Text(verbatim: t("Game by Ivan Oparin and Alesia Cherniavskaia", "Авторы игры — Ivan Oparin и Alesia Cherniavskaia"))
                     .font(.footnote).foregroundStyle(CampStyle.muted)
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                   let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+                    Text(verbatim: t("Version \(version) · Build \(build)", "Версия \(version) · Сборка \(build)"))
+                        .font(.footnote).foregroundStyle(CampStyle.muted)
+                        .accessibilityIdentifier("camp.guide.version")
+                }
             }
             .padding(22).frame(maxWidth: 690, alignment: .leading).frame(maxWidth: .infinity)
         }
@@ -80,6 +86,7 @@ struct CampSettings: View {
 struct CampBoardCommands {
     var nextCell: (() -> Void)? = nil
     var rotate: (() -> Void)? = nil
+    var rotateLeft: (() -> Void)? = nil
     var confirm: (() -> Void)? = nil
     var zoomIn: (() -> Void)?
     var zoomOut: (() -> Void)?
@@ -121,8 +128,10 @@ struct CampMacCommands: Commands {
         CommandMenu(t("Table", "Стол")) {
             Button(t("Next legal square", "Следующая доступная клетка")) { board?.nextCell?() }
                 .keyboardShortcut(.rightArrow, modifiers: [.option, .command]).disabled(board?.nextCell == nil)
-            Button(t("Rotate tile", "Повернуть тайл")) { board?.rotate?() }
+            Button(t("Rotate tile right", "Повернуть тайл вправо")) { board?.rotate?() }
                 .keyboardShortcut("r", modifiers: [.option, .command]).disabled(board?.rotate == nil)
+            Button(t("Rotate tile left", "Повернуть тайл влево")) { board?.rotateLeft?() }
+                .keyboardShortcut("r", modifiers: [.shift, .option, .command]).disabled(board?.rotateLeft == nil)
             Button(t("Confirm placement", "Подтвердить размещение")) { board?.confirm?() }
                 .keyboardShortcut(.return, modifiers: .command).disabled(board?.confirm == nil)
             Divider()
@@ -142,10 +151,10 @@ struct CampMacCommands: Commands {
             Button(t("Reset map view", "Вернуть исходный вид карты")) { board?.resetCamera?() }
                 .keyboardShortcut("0", modifiers: .command).disabled(board?.resetCamera == nil)
             Menu(t("Pan map", "Переместиться по карте")) {
-                Button(t("North", "На север")) { board?.pan?(.up) }
-                Button(t("East", "На восток")) { board?.pan?(.right) }
-                Button(t("South", "На юг")) { board?.pan?(.down) }
-                Button(t("West", "На запад")) { board?.pan?(.left) }
+                Button(t("Up", "Вверх")) { board?.pan?(.up) }
+                Button(t("Right", "Вправо")) { board?.pan?(.right) }
+                Button(t("Down", "Вниз")) { board?.pan?(.down) }
+                Button(t("Left", "Влево")) { board?.pan?(.left) }
             }.disabled(board?.pan == nil)
         }
         CommandGroup(replacing: .help) {

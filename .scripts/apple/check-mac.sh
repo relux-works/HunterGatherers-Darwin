@@ -11,7 +11,12 @@ mkdir -p "$root/.temp/apple"
 # A vendor's released Package.swift still uses a git@github.com URL for public Swift Collections.
 # Resolve that URL via HTTPS for this command tree, without changing user git configuration.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf GIT_CONFIG_VALUE_0=git@github.com:
-xcgen TundraClans.xcodeprojless
+generation_log="$root/.temp/apple/generate.log"
+xcgen TundraClans.xcodeprojless 2>&1 | tee "$generation_log"
+if grep -Eq '^(No "[^"]+" settings found|Error parsing "[^"]+" settings)$' "$generation_log"; then
+    echo "XcodeGen could not load its build-setting presets. Reinstall the generators with .scripts/apple/install-tools.sh and use that installation on PATH." >&2
+    exit 1
+fi
 swift test --package-path Modules/TundraRoomKit --scratch-path "$root/.temp/apple/roomkit-build"
 swift test --package-path Modules/HunterGatherersCore --scratch-path "$root/.temp/apple/core-build"
 if [[ $mode == preflight ]]; then exit 0; fi

@@ -17,6 +17,11 @@ install_tool() {
     swift build --package-path "$repo" --scratch-path "$repo/.build" -c release -j 3 --product "$product"
     local bin
     bin=$(swift build --package-path "$repo" --scratch-path "$repo/.build" -c release --show-bin-path)
+    if [[ $product == xcodegen ]]; then
+        # XcodeGen loads these YAML presets at run time, including the Debug architecture settings.
+        mkdir -p "$dest/SettingPresets"
+        cp -R "$repo/SettingPresets/." "$dest/SettingPresets/"
+    fi
     install -m 755 "$bin/$product" "$dest/$product"
 }
 install_tool xcodegen https://github.com/yonaskolb/XcodeGen.git 21ac9944b0ab546a07422dbed86f33dd2ebd76f8

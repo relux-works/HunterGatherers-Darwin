@@ -16,6 +16,8 @@ open TundraClans.xcodeproj
 
 Select **app-ios**, choose an iOS simulator and press Run. The **app-macos** scheme opens the desktop app. The canonical manifest uses the in-repository Swift packages plus public remote dependencies, including the original OrderedIDSet 1.5.0 and compatible Swift Collections 1.1.4. No private vendor checkout is needed to generate a clean project. Existing `.packages-*` worktrees and the owner's prior edits stay on disk. Keep local-only library experiments in their own checkout and apply an Xcode package override there when explicitly needed. The setup script builds upstream XcodeGen 2.44.1 and xcgen 0.2.0 into project scratch. It never uses `xcgen fetch`. The build wrapper resolves the public SSH dependency declared by an older vendor package over HTTPS for that invocation.
 
+Keep the installed `SettingPresets/` directory beside `xcodegen` when moving the tools. It supplies platform settings and the Debug and Release defaults used by Xcode.
+
 The app links LiveKit Swift 2.21.0. Its WebRTC and FFI binary frameworks download on first package resolution. A network connection is required to resolve dependencies and access online tables; an already installed local game runs offline. Full SharePlay on a physical signed device requires the project owner’s team and the Group Activities entitlement. The shared-room host, gameplay, chat and approved audio token service run independently of an Apple ID or FaceTime.
 
 ## Verify the app

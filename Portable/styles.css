@@ -1078,6 +1078,10 @@ tundra-diagnostics {
     display: flex;
     flex-direction: column;
   }
+  .no-flex-gap .game-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
   .board-wrap {
     height: clamp(280px, 49vh, 570px);
     height: clamp(280px, 49dvh, 570px);
@@ -1637,3 +1641,11 @@ tundra-diagnostics {
 .no-flex-gap .board-tools > :not([hidden]) + :not([hidden]),
 .no-flex-gap .hand-rig > * + *,
 .no-flex-gap .save-row > * + * { margin-left: 8px; }
+
+.no-flex-gap .save-title > strong { margin: 3px 7px 3px 0; }
+.no-flex-gap .save-row button > .icon { margin-left: 6px; }
+.no-flex-gap .eyebrow .ornament { margin-right: 13px; }
+.no-flex-gap .section-title h2 { margin: 0 13px; }
+.no-flex-gap .game-heading .game-return,
+.no-flex-gap .turn-label .player-color,
+.no-flex-gap .score-row .player-color { margin-right: 9px; }

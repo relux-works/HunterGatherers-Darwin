@@ -104,6 +104,7 @@ let tiles,
   board,
   active = null,
   modal = null,
+  startupInvite = '',
   preview = null,
   action = null,
   rotation = 0;
@@ -182,6 +183,7 @@ function setMode(mode) {
     .forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.pack === prefs.mode)));
 }
 function dismiss() {
+  startupInvite = '';
   localConfirmation = null;
   modal = null;
   closePanel();
@@ -329,23 +331,23 @@ function home() {
   }
 }
 function showSetup() {
-  if (loadError) {
-    modal = 'load';
+  const waiting = modal === 'setup-loading' && $('#panel').open;
+  if (loadError || !tiles) {
+    if (waiting && !loadError) return;
+    modal = loadError ? 'setup-error' : 'setup-loading';
+    const retry = loadError
+      ? '<div class="step-actions">' + control('retry-tiles', msg('action.retry'), 'primary') + '</div>'
+      : '';
     panel(
-      msg('data.title'),
-      esc(msg(loadError)) +
-        '<div class="step-actions">' +
-        control('reload', msg('action.retry'), 'primary') +
-        '</div>'
+      msg(loadError ? 'data.title' : 'setup.new'),
+      '<p role="status">' + esc(msg(loadError || 'data.loading')) + '</p>' + retry,
+      loadError ? '[data-do="retry-tiles"]' : '[data-do="close"]'
     );
-    return;
-  }
-  if (!tiles) {
-    toast(msg('data.loading'));
     return;
   }
   modal = 'setup';
   setup(form, prefs.mode, !!local || !!saveError, !!room);
+  if (waiting) $('#panel-title').focus();
 }
 function syncForm() {
   const f = $('#setup-form');
@@ -1136,11 +1138,13 @@ document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-do]');
   if (!el) return;
   e.preventDefault();
+  if (el.dataset.do !== 'setup' && el.dataset.do !== 'retry-tiles') startupInvite = '';
   switch (el.dataset.do) {
     case 'home':
       home();
       break;
     case 'setup':
+      if (tiles) startupInvite = '';
       showSetup();
       break;
     case 'guide':
@@ -1311,8 +1315,12 @@ document.addEventListener('click', async (e) => {
         tell(networkMessage(err));
       }
       break;
-    case 'reload':
-      location.reload();
+    case 'retry-tiles':
+      if (modal === 'setup-error') {
+        loadError = '';
+        showSetup();
+        void bootstrap();
+      }
       break;
   }
 });
@@ -1363,6 +1371,7 @@ document.addEventListener('submit', async (e) => {
   } else startLocal();
 });
 $('#panel').addEventListener('cancel', () => {
+  startupInvite = '';
   localConfirmation = null;
   modal = null;
 });
@@ -1435,9 +1444,8 @@ async function loadFirstLightAnchors() {
   if (board && displayAnchors()) updateHUD();
 }
 async function bootstrap() {
-  void loadFirstLightAnchors();
   try {
-    await Promise.all(
+    const editions = await Promise.all(
       [
         ['new-horizons', 'tiles'],
         ['ancient-trails', 'tile_db']
@@ -1445,35 +1453,42 @@ async function bootstrap() {
         const response = await fetch('./data/' + name + '.json');
         if (!response.ok) throw Error('tiles');
         const doc = await response.json();
-        if (id === 'new-horizons') loadNorthernPreview(doc.tiles, artReady);
-        catalogs.set(id, { doc, definitions: new Map(doc.tiles.map((t) => [t.id, t])) });
+        return [id, { doc, definitions: new Map(doc.tiles.map((t) => [t.id, t])) }];
       })
     );
+    for (const [id, edition] of editions) catalogs.set(id, edition);
     tiles = catalogs.get('new-horizons').doc;
+    loadNorthernPreview(tiles.tiles, artReady);
     definitions = catalogs.get('new-horizons').definitions;
     const current = durableSave();
     adoptLocal(current === undefined ? saved : current);
     refreshSaved();
     client = makeClient(form.endpoint);
-    try {
-      await client.resume();
-    } catch {
-      toast(msg('error.roomRestore'));
-    }
-    const code = new URLSearchParams(location.search).get('room');
-    if (code && /^[A-Z2-9]{6}$/i.test(code)) {
-      if (room?.code === code.toUpperCase()) openOnline();
+    const restoring = client;
+    const resuming = restoring.resume().catch(() => {
+      if (client === restoring) toast(msg('error.roomRestore'));
+    });
+    if (!startupInvite && modal === 'setup-loading' && $('#panel').open) showSetup();
+    await resuming;
+    if (startupInvite) {
+      const code = startupInvite;
+      startupInvite = '';
+      if (room?.code === code) openOnline();
       else {
         form.tab = 'online';
         form.roomTab = 'join';
-        form.code = code.toUpperCase();
+        form.code = code;
         showSetup();
       }
     }
   } catch {
     loadError = 'error.firstRun';
-    toast(msg(loadError));
+    if (modal === 'setup-loading' && $('#panel').open) showSetup();
+    else toast(msg(loadError));
   }
 }
+const code = new URLSearchParams(location.search).get('room') || '';
+startupInvite = /^[A-Z2-9]{6}$/i.test(code) ? code.toUpperCase() : '';
+void loadFirstLightAnchors();
 document.documentElement.setAttribute('data-runtime', 'ready');
 bootstrap();

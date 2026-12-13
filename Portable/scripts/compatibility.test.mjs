@@ -266,3 +266,175 @@ test('camp controls retain visible separation at phone widths with and without n
     await context.close();
   }
 });
+
+// Hold a real catalog response, as on a cold WebView. The first camp action must
+// survive the load; a canceled action or invitation must never replace a newer dialog.
+test('an early Start opens setup once, respects cancellation and keeps the original save', async (t) => {
+  const { browser, base } = await fixture(t);
+  const original = await fs.readFile(
+    new URL('../android/app/src/test/resources/archive-0.1.0.json', import.meta.url),
+    'utf8'
+  );
+  for (const [locale, intent] of [
+    ['en', 'play'],
+    ['en', 'retry'],
+    ['ru', 'retry'],
+    ['en', 'invite'],
+    ['ru', 'cancel-invite'],
+    ['ru', 'back']
+  ]) {
+    const context = await browser.newContext({ locale, serviceWorkers: 'block' });
+    await context.addInitScript((save) => localStorage.setItem('tundra.local.v1', save), original);
+    const page = await context.newPage();
+    page.setDefaultTimeout(7500);
+    const held = Promise.withResolvers(),
+      release = Promise.withResolvers();
+    let attempts = 0,
+      appRequests = 0;
+    page.on('request', (req) => {
+      if (new URL(req.url()).pathname.endsWith('/app.js')) appRequests++;
+    });
+    await page.route('**/data/tile_db.json', async (route) => {
+      if (++attempts === 1) {
+        held.resolve();
+        await release.promise;
+        if (intent === 'retry') {
+          await route.fulfill({ status: 503, body: '' });
+          return;
+        }
+      }
+      await route.continue();
+    });
+    try {
+      await page.goto(base + (intent.includes('invite') ? '?room=APR2TY' : ''));
+      await held.promise;
+      const start = page.locator('#home-screen [data-do=setup]');
+      await start.click();
+      const panel = page.locator('#panel[open]');
+      const status = panel.getByRole('status');
+      await status.waitFor();
+      assert.match(
+        await status.textContent(),
+        locale === 'ru' ? /Загружаем/ : /Loading the tile set/
+      );
+      assert.equal(
+        await panel.locator('[data-do=close]').evaluate((b) => b === document.activeElement),
+        true
+      );
+      assert.equal(await page.locator('#setup-form').count(), 0);
+      if (intent === 'cancel-invite' || intent === 'back') {
+        if (intent === 'back') assert.equal(await page.evaluate(() => window.tundraBack()), true);
+        else await panel.locator('[data-do=close]').press('Escape');
+        await panel.waitFor({ state: 'hidden' });
+        if (intent === 'cancel-invite') await page.locator('.hero-actions [data-do=guide]').click();
+      }
+      release.resolve();
+      if (intent === 'retry') {
+        await panel.locator('[data-do=retry-tiles]').waitFor();
+        assert.match(
+          await status.textContent(),
+          locale === 'ru' ? /Не удалось загрузить набор тайлов/ : /tile set could not be loaded/
+        );
+        await panel.locator('[data-do=retry-tiles]').click();
+      }
+      await page.locator('#saved-area [data-do=resume]').waitFor();
+      assert.equal(await page.evaluate(() => localStorage.getItem('tundra.local.v1')), original);
+      if (intent === 'cancel-invite' || intent === 'back') {
+        assert.equal(await page.locator('#setup-form').count(), 0);
+        if (intent === 'back') assert.equal(await panel.count(), 0);
+        else assert.equal(await panel.locator('#panel-title').textContent(), 'Полевой справочник');
+        continue;
+      }
+      const form = panel.locator('#setup-form');
+      await form.waitFor();
+      assert.equal(
+        await panel.locator('#panel-title').evaluate((el) => el === document.activeElement),
+        true
+      );
+      if (intent === 'invite') {
+        assert.equal(await form.locator('[name=code]').inputValue(), 'APR2TY');
+        assert.equal(await form.locator('[name=p1]').count(), 0);
+      } else {
+        await form.locator('[name=p1]').waitFor();
+        assert.equal(await form.locator('[name=code]').count(), 0);
+        if (intent === 'play') {
+          await form.locator('button[type=submit]').click();
+          await panel.locator('[data-do=replace-local]').waitFor();
+          assert.equal(
+            await page.evaluate(() => localStorage.getItem('tundra.local.v1')),
+            original
+          );
+          await panel.locator('[data-do=replace-local]').click();
+          await page.locator('#turn-panel [data-do=step]').click();
+          const confirm = page.locator('.tile-tools [data-do=confirm]');
+          for (let i = 0; i < 4 && !(await confirm.isEnabled()); i++)
+            await page.locator('.tile-tools [data-do=rotate]').click();
+          await confirm.click();
+          await page.locator('#turn-panel [data-action=pass]').click();
+          await confirm.click();
+          const record = JSON.parse(
+            await page.evaluate(() => localStorage.getItem('tundra.local.v1'))
+          );
+          assert.deepEqual(
+            record.moves.map((m) => m.type),
+            ['place', 'action']
+          );
+          assert.equal(record.moves[1].id, 'pass');
+        }
+      }
+      assert.equal(attempts, intent === 'retry' ? 2 : 1);
+      assert.equal(appRequests, 1, 'Retry stays inside the same app session');
+    } finally {
+      release.resolve();
+      await context.close();
+    }
+  }
+});
+
+// A previously interrupted real room admission must not hold up local setup or
+// overwrite a form already chosen by the player when its acknowledgement arrives.
+test('local setup remains editable while a previous room admission resumes', async (t) => {
+  const { browser, base } = await fixture(t);
+  for (const link of ['', '?room=APR2TY']) {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    const page = await context.newPage(),
+      gate = Promise.withResolvers(),
+      arrived = Promise.withResolvers();
+    let attempts = 0;
+    await page.route('**/api/v1/rooms', async (route) => {
+      if (++attempts === 1) {
+        await route.abort('failed');
+        return;
+      }
+      arrived.resolve();
+      await gate.promise;
+      await route.continue();
+    });
+    try {
+      await page.goto(base);
+      await page.locator('.hero-actions [data-do=setup]').click();
+      await page.locator('[data-setup-tab=online]').click();
+      await page.locator('[name=name]').fill('North');
+      await page.locator('#setup-form button[type=submit]').click();
+      await page.waitForFunction(
+        () => document.querySelector('#form-error')?.textContent.length > 0
+      );
+      assert.equal(
+        await page.evaluate(() => JSON.parse(localStorage.getItem('tundra.room.v1')).pending),
+        true
+      );
+      await page.goto(base + link);
+      await arrived.promise;
+      await page.locator('.hero-actions [data-do=setup]').click();
+      const name = page.locator('#setup-form [name=p0]');
+      await name.fill('Cedar Valley');
+      gate.resolve();
+      await page.locator('#saved-area [data-do=room]').waitFor();
+      assert.equal(await name.inputValue(), 'Cedar Valley');
+      assert.equal(await page.locator('#setup-form [name=code]').count(), 0);
+    } finally {
+      gate.resolve();
+      await context.close();
+    }
+  }
+});

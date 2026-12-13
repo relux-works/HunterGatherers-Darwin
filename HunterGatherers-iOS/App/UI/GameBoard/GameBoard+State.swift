@@ -96,7 +96,7 @@ extension UI.GameBoard {
         }
 
         static var symbols: [String] {
-            ["person.fill", "star.fill", "heart.fill", "leaf.fill", "bolt.fill"]
+            CampTablePresentation.emblems
         }
     }
 }

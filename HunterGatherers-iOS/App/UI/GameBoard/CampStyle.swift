@@ -10,6 +10,7 @@ enum CampStyle {
     static let muted = Color(red: 0.678, green: 0.773, blue: 0.741)
     static let gold = Color(red: 0.945, green: 0.741, blue: 0.459)
     static let line = Color(red: 0.258, green: 0.353, blue: 0.344)
+    static let controlEdge = Color(red: 0.48, green: 0.60, blue: 0.56)
 
     static func heading(_ size: CGFloat) -> Font {
         .system(size: size, weight: .medium, design: .serif)
@@ -72,6 +73,7 @@ struct CampMark: View {
 struct CampButtonStyle: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
@@ -81,7 +83,8 @@ struct CampButtonStyle: ButtonStyle {
             .background(primary ? CampStyle.gold : CampStyle.raised, in: RoundedRectangle(cornerRadius: 10))
             .overlay {
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(primary ? .clear : CampStyle.line, lineWidth: 1)
+                    .strokeBorder(primary ? .clear : (contrast == .increased ? CampStyle.paper : CampStyle.controlEdge),
+                                  lineWidth: contrast == .increased ? 2 : 1)
             }
             .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.48)
             .contentShape(RoundedRectangle(cornerRadius: 10))
@@ -102,7 +105,7 @@ struct CampUtilityLabel: View {
                 content.glassEffect(.regular, in: .capsule)
             } else {
                 content.background(CampStyle.raised, in: Capsule())
-                    .overlay { Capsule().strokeBorder(CampStyle.line) }
+                    .overlay { Capsule().strokeBorder(contrast == .increased ? CampStyle.paper : CampStyle.controlEdge) }
             }
         }
         .onHover { hovered = $0 }

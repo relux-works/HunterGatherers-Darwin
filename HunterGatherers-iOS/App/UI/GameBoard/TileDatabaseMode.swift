@@ -1,6 +1,6 @@
 import Foundation
 
-public enum TileDatabaseMode: String, CaseIterable, Identifiable {
+public enum TileDatabaseMode: String, CaseIterable, Identifiable, Sendable {
     case legacy = "Legacy (db)"
     case new = "New (db_new)"
     

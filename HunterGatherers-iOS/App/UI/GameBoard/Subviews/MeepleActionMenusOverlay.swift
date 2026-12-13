@@ -1,12 +1,11 @@
-import SwiftUI
 import HunterGatherersCore
 import HunterGatherersGameLoop
+import SwiftUI
 
 extension UI.GameBoard.BoardView {
     struct MeepleActionMenusOverlay: View {
         let highlights: MeepleHighlights
         let tile: BoardTile
-        let showFriendlyFeatureIndicators: Bool
         let zoom: CGFloat
         let boardOffset: CGSize
         let boardSize: CGSize
@@ -16,21 +15,22 @@ extension UI.GameBoard.BoardView {
         let onPlaceHut: (HutPlacementRequest) -> Void
 
         var body: some View {
-            let rotationIdentity = "\(highlights.tileCoordinate.x),\(highlights.tileCoordinate.y),r\(tile.instance.rotation.rawValue)"
+            let rotationIdentity =
+                "\(highlights.tileCoordinate.x),\(highlights.tileCoordinate.y),r\(tile.instance.rotation.rawValue)"
             let highlightsByFeature = Dictionary(grouping: highlights.anchors, by: \.featureID)
             let menuBadges = Self.primaryAnchorHighlights(from: highlights).map { highlight in
                 MenuBadge(
                     featureID: highlight.featureID,
                     connectionID: highlight.connectionID,
                     anchor: highlight.anchor,
-                    isOpen: highlight.isOpen,
                     rotation: tile.instance.rotation
                 )
             }
             guard !menuBadges.isEmpty else { return AnyView(EmptyView()) }
 
             let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
-            let center = GameBoardLogic.point(for: highlights.tileCoordinate, origin: origin, tileSize: tileSize, zoom: zoom)
+            let center = GameBoardLogic.point(
+                for: highlights.tileCoordinate, origin: origin, tileSize: tileSize, zoom: zoom)
             let scaledTileSize = tileSize * zoom
             let baseRect = CGRect(
                 x: center.x - scaledTileSize / 2,
@@ -46,8 +46,6 @@ extension UI.GameBoard.BoardView {
                             let point = resolvedMenuPoint(anchor: badge.anchor, rect: baseRect)
                             FeatureIDMenu(
                                 featureID: badge.featureID,
-                                connectionID: badge.connectionID,
-                                isOpen: badge.isOpen,
                                 actions: actions,
                                 rotation: tile.instance.rotation,
                                 zoom: zoom,
@@ -120,7 +118,6 @@ extension UI.GameBoard.BoardView {
             let featureID: FeatureID
             let connectionID: Int
             let anchor: VisualAnchor
-            let isOpen: Bool
             let rotation: Rotation
 
             var id: String {
@@ -130,8 +127,6 @@ extension UI.GameBoard.BoardView {
 
         private struct FeatureIDMenu: View {
             let featureID: FeatureID
-            let connectionID: Int
-            let isOpen: Bool
             let actions: [MeepleHighlights.AnchorHighlight]
             let rotation: Rotation
             @Environment(\.locale) private var locale
@@ -142,25 +137,43 @@ extension UI.GameBoard.BoardView {
             let onPlaceHut: (HutPlacementRequest) -> Void
 
             var body: some View {
-                let preferred = actions.first { if case .meeple = $0.kind { return true }; return false } ?? actions.first
+                let preferred =
+                    actions.first {
+                        if case .meeple = $0.kind { return true }
+                        return false
+                    } ?? actions.first
                 return Menu {
                     ForEach(Array(actions.enumerated()), id: \.offset) { _, choice in
                         Button {
                             switch choice.kind {
-                            case .hut: onPlaceHut(.init(featureID: featureID, coordinate: coordinate, connectionID: choice.connectionID))
-                            case let .meeple(pose): onPlaceMeeple(.init(featureID: featureID, pose: pose, coordinate: coordinate, connectionID: choice.connectionID))
+                            case .hut:
+                                onPlaceHut(
+                                    .init(
+                                        featureID: featureID, coordinate: coordinate,
+                                        connectionID: choice.connectionID))
+                            case .meeple(let pose):
+                                onPlaceMeeple(
+                                    .init(
+                                        featureID: featureID, pose: pose, coordinate: coordinate,
+                                        connectionID: choice.connectionID))
                             }
                         } label: {
-                            Label(CampFollowerMarker.title(choice, rotation: rotation, locale: locale), systemImage: CampFollowerMarker.icon(choice))
+                            Label(
+                                CampFollowerMarker.title(choice, rotation: rotation, locale: locale),
+                                systemImage: CampFollowerMarker.icon(choice))
                         }.disabled(!CampFollowerMarker.available(choice, inventory: inventory))
                     }
                 } label: {
                     if let preferred {
                         let side = min(43, max(24, 21 * zoom))
-                        Image(systemName: CampFollowerMarker.icon(preferred)).font(.system(size: side * 0.48, weight: .semibold))
-                            .foregroundStyle(CampStyle.gold).frame(width: side, height: side)
-                            .background(CampStyle.night, in: Circle()).overlay(Circle().strokeBorder(CampStyle.gold, lineWidth: 1.5))
-                            .accessibilityLabel(CampFollowerMarker.title(preferred, rotation: rotation, locale: locale))
+                        Image(systemName: CampFollowerMarker.icon(preferred)).font(
+                            .system(size: side * 0.48, weight: .semibold)
+                        )
+                        .foregroundStyle(CampStyle.gold).frame(width: side, height: side)
+                        .background(CampStyle.night, in: Circle()).overlay(
+                            Circle().strokeBorder(CampStyle.gold, lineWidth: 1.5)
+                        )
+                        .accessibilityLabel(CampFollowerMarker.title(preferred, rotation: rotation, locale: locale))
                     }
                 }.buttonStyle(.plain).menuIndicator(.hidden)
             }

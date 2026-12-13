@@ -10,7 +10,7 @@ extension EntryPoint {
     static func prepareGameData() async {
         let mode = UserDefaults.standard.string(forKey: GameBoardPreferenceKey.tileDatabaseMode.rawValue)
             .flatMap(TileDatabaseMode.init(rawValue:)) ?? .new
-        _ = try? await GameDataLoader.shared.definitions(named: mode.filename)
+        _ = try? await CampTileLibrary.shared.definitions(named: mode.filename)
     }
 
     /// Validate the requested edition before replacing a stored game or changing the visible table.
@@ -18,9 +18,8 @@ extension EntryPoint {
     static func startGame(with clans: [UI.GameBoard.PlayerConfig], rules: GameRuleset, resourceName: String,
                           replacing: Bool, store: HotseatGameStore = .shared,
                           beforeStart: @MainActor () -> Void) async throws {
-        let setup = try await GameDataLoader.shared.makeSetup(players: clans.map { $0.toPlayer() },
-                                                              rules: rules, resourceName: resourceName)
-        try await store.startConfiguredGame(setup: setup, players: clans, replacing: replacing)
+        let setup = try await CampLocalTables.prepare(clans: clans, rules: rules, resourceName: resourceName,
+                                                      replacing: replacing, store: store)
         beforeStart()
         await actions { GameEffect.startGame(setup) }
     }
@@ -34,7 +33,7 @@ extension EntryPoint {
                 .flatMap(TileDatabaseMode.init(rawValue:)) ?? .new
             let rules = UserDefaults.standard.string(forKey: GameBoardPreferenceKey.sharedRuleset.rawValue)
                 .flatMap(GameRuleset.init(rawValue:)) ?? .classic
-            let setup = try await GameDataLoader.shared.makeSetup(players: [
+            let setup = try await CampTileLibrary.shared.makeSetup(players: [
                 Player(color: .yellow),
                 Player(color: .red),
                 Player(color: .blue)
@@ -54,10 +53,10 @@ extension EntryPoint {
     }
 
     @MainActor
-    static func continueSavedHotseatGame(beforeRestore: @MainActor (HotseatSave, [UI.GameBoard.PlayerConfig]?) -> Void) async {
-        guard let save = await HotseatGameStore.shared.load() else { return }
-        let profiles = await HotseatGameStore.shared.savedPlayers()
-        beforeRestore(save, profiles)
+    static func continueSavedHotseatGame(beforeRestore: @MainActor (HotseatSave, [UI.GameBoard.PlayerConfig]?, TileDatabaseMode?) -> Void) async throws {
+        let (save, profiles) = try await HotseatGameStore.shared.resumeRecord()
+        let edition = await CampTileLibrary.shared.packagedEdition(matching: Set(save.setup.tileDefinitions.map(\.id)))
+        beforeRestore(save, profiles, edition.flatMap(TileDatabaseMode.init(rawValue:)))
         await restoreHotseatGame(save)
     }
 
@@ -127,25 +126,5 @@ extension EntryPoint {
         case let .returnMeeple(featureID, occupantIndex, player, piece):
             return .returnMeeple(.init(featureID: featureID, occupantIndex: occupantIndex, player: player, piece: piece))
         }
-    }
-}
-
-private actor GameDataLoader {
-    static let shared = GameDataLoader()
-
-    private var cached: (name: String, definitions: [TileDefinition])?
-
-    func definitions(named resourceName: String) async throws -> [TileDefinition] {
-        if let cached, cached.name == resourceName { return cached.definitions }
-        let definitions = try await TileDefinitionLoader(bundle: .main, resourceName: resourceName).loadDefinitions()
-        guard definitions.contains(where: { $0.id == "START_01" }) else { throw TileDataError.missingStartTile }
-        cached = (resourceName, definitions)
-        return definitions
-    }
-
-    func makeSetup(players: [Player], rules: GameRuleset, resourceName: String) async throws -> GameSetup {
-        let definitions = try await definitions(named: resourceName)
-        let decks = try TileDeckBuilder().makeDecks(from: definitions, startTileID: "START_01")
-        return GameSetup(tileDefinitions: definitions, decks: decks, players: players, ruleset: rules)
     }
 }

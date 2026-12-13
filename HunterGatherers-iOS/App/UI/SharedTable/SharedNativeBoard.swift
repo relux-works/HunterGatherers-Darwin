@@ -1,3 +1,4 @@
+import HunterGatherersCore
 import SwiftUI
 import TundraRoomKit
 
@@ -7,6 +8,7 @@ struct SharedNativeBoard: View {
     let room: TableRoom
     let game: TableProjection
     let skin: String
+    let definitions: [String: TileDefinition]
     @Binding var focus: TablePoint?
     let onPin: (TablePoint) -> Void
     @State private var selected: TablePlacement?
@@ -51,12 +53,21 @@ struct SharedNativeBoard: View {
             selected = nil
             action = nil
         }
+        .onChange(of: room.epoch) { _, _ in
+            selected = nil
+            action = nil
+            inspected = nil
+            focus = nil
+        }
         .sheet(item: Binding(get: { inspected.map(TileSelection.init) }, set: { inspected = $0?.tile })) { item in
             VStack(spacing: 16) {
                 image(item.tile.id).rotationEffect(.degrees(Double(item.tile.rotation) * 90)).frame(
                     width: 140, height: 140)
                 Text(verbatim: words("Map square ", "Клетка поля ") + "(\(item.tile.x), \(-item.tile.y))")
                     .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                if let clues = clues(for: item.tile) {
+                    Text(verbatim: clues).font(.subheadline)
+                }
                 if let p = item.tile.occupant, game.players.indices.contains(p.player) {
                     Label {
                         Text(verbatim: game.players[p.player].name) + Text(" · ") + Text(role(p.role))
@@ -97,7 +108,7 @@ struct SharedNativeBoard: View {
                                             Image(systemName: symbol(o.role)).font(
                                                 .system(size: zoom * 0.17, weight: .bold)
                                             )
-                                            .foregroundStyle(.white).padding(3).background(
+                                            .foregroundStyle(CampStyle.night).padding(3).background(
                                                 colors.indices.contains(o.player) ? colors[o.player] : .gray,
                                                 in: Circle()
                                             )
@@ -110,7 +121,7 @@ struct SharedNativeBoard: View {
                                         }
                                     }.frame(width: zoom - 1, height: zoom - 1)
                                 }.buttonStyle(.plain)
-                                    .accessibilityLabel(Text("Tile") + Text(verbatim: " (\(tile.x), \(-tile.y))"))
+                                    .accessibilityLabel(Text(verbatim: tileLabel(tile)))
                                     .id(tile.point).offset(
                                         x: CGFloat(tile.x - e.x) * zoom, y: CGFloat(tile.y - e.y) * zoom)
                             }
@@ -124,7 +135,7 @@ struct SharedNativeBoard: View {
                                         action = a.id
                                     } label: {
                                         Text(verbatim: String(index + 1)).font(.caption2.weight(.bold))
-                                            .foregroundStyle(.white)
+                                            .foregroundStyle(action == a.id ? CampStyle.night : CampStyle.paper)
                                             .padding(3).background(
                                                 action == a.id ? CampStyle.gold : CampStyle.raised, in: Circle())
                                     }.buttonStyle(.plain)
@@ -332,6 +343,30 @@ struct SharedNativeBoard: View {
         } label: { Text("Confirm action").frame(maxWidth: .infinity) }
         .buttonStyle(CampButtonStyle(primary: true)).disabled(action == nil)
         .accessibilityIdentifier("shared.confirm")
+    }
+
+    private func clues(for tile: TableTile) -> String? {
+        guard let definition = definitions[tile.id], let rotation = Rotation(rawValue: tile.rotation) else { return nil }
+        return CampTablePresentation.tileClues(definition, rotation: rotation, locale: locale)
+    }
+
+    private func tileLabel(_ tile: TableTile) -> String {
+        let terrain = definitions[tile.id].map { CampTablePresentation.landscape($0, locale: locale) }
+            ?? words("Map square", "Клетка поля")
+        var parts = [terrain + " (\(tile.x), \(-tile.y))"]
+        if let clues = clues(for: tile) { parts.append(clues) }
+        if let occupant = tile.occupant, game.players.indices.contains(occupant.player) {
+            let occupantRole: String
+            switch occupant.role {
+            case "hut": occupantRole = words("hut", "хижина")
+            case "fisher": occupantRole = words("fisher", "рыбак")
+            case "hunter": occupantRole = words("hunter", "охотник")
+            default: occupantRole = words("gatherer", "собиратель")
+            }
+            parts.append(game.players[occupant.player].name + " · " + occupantRole)
+        }
+        if tile.winterCamp == true { parts.append(words("Winter camp", "Зимовье")) }
+        return parts.joined(separator: ". ")
     }
 
     private func select(_ p: TablePoint) {

@@ -30,6 +30,9 @@ struct CampGuide: View {
                 chapter("globe", t("Play together", "Играйте вместе"),
                         t("Local game works offline on one device. At a shared table, the host creates a room, sends the invitation and starts when everyone joins. Web, Android and Apple players can sit at the same table.",
                           "Локальная партия работает без интернета на одном устройстве. За сетевым столом хозяин создаёт комнату, отправляет приглашение и начинает партию, когда все присоединятся. Вместе могут играть люди на вебе, Android и Apple."))
+                chapter("archivebox", t("Keep your table", "Сохраните стол"),
+                        t("Local moves are saved on this device. Choose Camp on the board, then Continue saved game when you return. Starting another local game asks before replacing it.",
+                          "Ходы локальной партии сохраняются на этом устройстве. На поле выберите «Лагерь», а при возвращении — «Продолжить сохранённую партию». Перед заменой сохранения игра запросит подтверждение."))
                 Text(verbatim: t("Game by Ivan Oparin and Alesia Cherniavskaia", "Авторы игры — Ivan Oparin и Alesia Cherniavskaia"))
                     .font(.footnote).foregroundStyle(CampStyle.muted)
             }
@@ -54,7 +57,8 @@ struct CampSettings: View {
     private func t(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 CampSectionTitle(title: t("Settings", "Настройки"), icon: "slider.horizontal.3")
                 Picker(t("Language", "Язык"), selection: $language) {
@@ -63,7 +67,8 @@ struct CampSettings: View {
                     Text(verbatim: "Русский").tag("ru")
                 }.pickerStyle(.menu).accessibilityIdentifier("camp.language")
             }.padding(18)
-            if let state { UI.GameBoard.BoardPreferencesView(state: state) }
+            if let state { UI.GameBoard.BoardPreferencesView(state: state).padding(.horizontal, 18).padding(.bottom, 18) }
+          }.frame(maxWidth: 700, alignment: .leading).frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(CampStyle.night.ignoresSafeArea()).foregroundStyle(CampStyle.paper)
@@ -97,6 +102,7 @@ struct CampMacCommands: Commands {
     @FocusedValue(\.campNewGame) private var newGame
     @FocusedValue(\.campBoardCommands) private var board
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("macSidebarVisible") private var sidebarVisible = true
     @AppStorage("tundra.shared.language") private var language = "system"
     @Environment(\.locale) private var systemLocale
     private func t(_ en: String, _ ru: String) -> String {
@@ -120,8 +126,14 @@ struct CampMacCommands: Commands {
                 .keyboardShortcut("y").disabled(board?.history == nil)
             Button(t("Table settings", "Настройки стола")) { board?.settings?() }.disabled(board?.settings == nil)
         }
+        CommandGroup(after: .sidebar) {
+            Button(sidebarVisible ? t("Hide clans sidebar", "Скрыть панель кланов") : t("Show clans sidebar", "Показать панель кланов")) {
+                sidebarVisible.toggle()
+            }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(board == nil)
+        }
         CommandGroup(replacing: .help) {
             Button(t("Tundra Clans field guide", "Полевой справочник Tundra Clans")) { openWindow(id: "camp.guide") }
+                .keyboardShortcut("?", modifiers: .command)
         }
     }
 }

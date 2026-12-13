@@ -1,3 +1,4 @@
+import HunterGatherersCore
 import SwiftUI
 import TundraRoomKit
 
@@ -6,6 +7,7 @@ struct SharedTableScreen: View {
     @FocusState private var input: Input?
     @ObservedObject var model: SharedTablePresentation
     @State private var segment = 0
+    @State private var tileDefinitions: [String: TileDefinition] = [:]
     @State private var lastRead = 0
     @State private var replying: TableChatEvent?
     @State private var hiddenMembers = Set<String>()
@@ -56,7 +58,7 @@ struct SharedTableScreen: View {
                                 })
                         } else if let game = room.projection {
                             SharedNativeBoard(
-                                model: model, room: room, game: game, skin: skin, focus: $focusedPoint
+                                model: model, room: room, game: game, skin: skin, definitions: tileDefinitions, focus: $focusedPoint
                             ) { point in
                                 pinned = point
                                 segment = 1
@@ -114,6 +116,19 @@ struct SharedTableScreen: View {
             replying = nil
             chatDraft = ""
             hiddenMembers.removeAll()
+        }
+        .task(id: model.table?.record?.catalog) {
+            tileDefinitions = [:]
+            // v1 move records identify the rules catalog by the portable engine's fingerprint.
+            let name: String
+            switch model.table?.record?.catalog {
+            case "06388854": name = "tile_db_new"
+            case "e9e09bda": name = "tile_db"
+            default: return
+            }
+            guard let tiles = try? await TileDefinitionLoader(bundle: .main, resourceName: name).loadDefinitions(),
+                  !Task.isCancelled else { return }
+            tileDefinitions = Dictionary(tiles.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         }
         .sheet(isPresented: $showGuide) { settings }
         .alert(

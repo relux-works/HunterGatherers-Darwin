@@ -119,8 +119,7 @@ extension UI.GameBoard {
 
 		        @Environment(\.colorScheme) private var colorScheme
         @Environment(\.displayScale) private var displayScale
-		        @Environment(\.scenePhase) private var scenePhase
-	        @ObservedObject var state: GameBoardState
+			        @ObservedObject var state: GameBoardState
 	        let isMultiplayerMatchActive: Bool
         let isMultiplayerPaused: Bool
 	        let isInputEnabled: Bool
@@ -133,8 +132,8 @@ extension UI.GameBoard {
 	        let onReturnMeeple: (ShamanTarget) -> Void
 	        let onPassMeepleAction: () -> Void
 	        let onUndo: () -> Void
-        var onReturnToCamp: () -> Void = {}
-        var onOpenPlayers: () -> Void = {}
+        let onReturnToCamp: () -> Void
+        let onOpenPlayers: () -> Void
 	        @State private var boardOffset: CGSize = .zero
         @State private var zoom: CGFloat = GameBoardCameraHUDLogic.defaultZoom
         @State private var boardSize: CGSize = .zero
@@ -144,15 +143,17 @@ extension UI.GameBoard {
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
         @Environment(\.colorSchemeContrast) private var contrast
+#if os(macOS)
+        @Environment(\.controlActiveState) private var windowActivity
+#endif
         @Environment(\.dynamicTypeSize) private var textSize
+        @ScaledMetric(relativeTo: .title3) private var turnTitleSize: CGFloat = 23
         @State private var dragCoordinate: Coordinate?
         @State private var placementIsValid: Bool = false
         @State private var isDebugMenuVisible: Bool = false
         @State private var isLogVisible: Bool = false
         @State private var shareSheetItem: ShareableURL?
         @State private var exportAlert: ExportAlert?
-        @State private var turnNotificationsAuthorization: TurnFeedbackService.NotificationAuthorization = .notDetermined
-        @State private var isTurnNotificationsAuthorizationRequestInFlight: Bool = false
         @State private var singleModeCycleStart: Date = .now
         @State private var didAcknowledgeDuringDrag: Bool = false
         @State private var moveSummaryText: String?
@@ -268,9 +269,9 @@ extension UI.GameBoard {
             .sheet(isPresented: $isDebugMenuVisible) { panel(history: false) }
             .sheet(isPresented: $isLogVisible) { panel(history: true) }
 #if os(macOS)
-            .focusedSceneValue(\.campBoardCommands, CampBoardCommands(
+            .focusedSceneValue(\.campBoardCommands, isDebugMenuVisible || isLogVisible || windowActivity == .inactive ? nil : CampBoardCommands(
                 nextCell: canChoose && !placementCells.isEmpty ? selectNextCell : nil,
-                rotate: canChoose ? rotateClockwise : nil,
+                rotate: canChoose ? rotateClockwise : (canEditPlaced ? rotateCommittedClockwise : nil),
                 confirm: canChoose && placementIsValid ? placeFromTray : (canFinish ? confirmMeepleAction : nil),
                 history: { isLogVisible = true }, settings: { isDebugMenuVisible = true }
             ))
@@ -308,7 +309,6 @@ extension UI.GameBoard {
 			                if let rotation = activeCommittedRotation {
 			                    setStagedCommittedRotation(rotation, at: state.meepleHighlights.tileCoordinate, resetContinuity: true)
 			                }
-			                refreshTurnNotificationsAuthorization()
 			            })
 
 	            view = AnyView(view.onDisappear {
@@ -316,16 +316,6 @@ extension UI.GameBoard {
 	                moveSummaryDismissTask = nil
 	                huntingTrapDismissTask?.cancel()
 	                huntingTrapDismissTask = nil
-	            })
-
-	            view = AnyView(view.onChange(of: isDebugMenuVisible) { _, isVisible in
-	                guard isVisible else { return }
-	                refreshTurnNotificationsAuthorization()
-	            })
-
-	            view = AnyView(view.onChange(of: scenePhase) { _, newPhase in
-	                guard newPhase == .active else { return }
-	                refreshTurnNotificationsAuthorization()
 	            })
 
 	            view = AnyView(view.onChange(of: proxy.size) { _, newSize in
@@ -396,7 +386,9 @@ extension UI.GameBoard {
 
 	                moveSummaryDismissTask?.cancel()
 
-	                let message = GameBoardLogic.moveSummary(description, displayNameOverrides: displayNameOverrides)
+	                let player = CampTablePresentation.name(description.player, overrides: playerNames, locale: locale)
+                let points = description.scoreDelta > 0 ? " · +\(description.scoreDelta)" : ""
+                let message = t("\(player) completed a turn", "Ход завершён · \(player)") + points
 	                withAnimation(.easeInOut(duration: 0.2)) {
 	                    moveSummaryText = message
 	                }
@@ -484,9 +476,7 @@ extension UI.GameBoard {
 	            view = AnyView(view.onChange(of: state.focusCoordinate) { _, coordinate in
 	                guard let coordinate else { return }
 	                if state.autoZoomEnabled {
-	                    // `focusCoordinate` is set by the container when meeple actions begin. We bake the
-	                    // sheet-aware offset into the auto-zoom target so we land in the correct final position
-	                    // (avoids a “late correction” animation at the end of zoom-in).
+	                    // The pinned tray is outside the viewport, so centering uses its actual free area.
 	                    focusMeepleAction(on: coordinate)
 	                }
 	                state.focusCoordinate = nil
@@ -606,7 +596,7 @@ extension UI.GameBoard {
                 let bounds = GameBoardLogic.visibleCoordinateBounds(canvasSize: boardSize, boardOffset: boardOffset, tileSize: tileSize, zoom: zoom, paddingTiles: 0)
                 ForEach(Array(state.tiles).filter { bounds.contains($0.coordinate) }, id: \.coordinate) { item in
                     Text(CampTablePresentation.landscape(item.tile.definition, locale: locale))
-                        .accessibilityValue("(\(item.coordinate.x), \(item.coordinate.y)). " + CampTablePresentation.edges(item.tile.definition, rotation: item.tile.instance.rotation, locale: locale))
+                        .accessibilityValue(spokenTile(item.tile))
                 }
                 if canChoose {
                     ForEach(placementCells.filter { bounds.contains($0.coordinate) }) { cell in
@@ -696,8 +686,7 @@ extension UI.GameBoard {
 	                MeepleActionMenusOverlay(
 	                    highlights: state.meepleHighlights,
 	                    tile: tile,
-	                    showFriendlyFeatureIndicators: state.showFriendlyFeatureIndicators,
-	                    zoom: zoom,
+		                    zoom: zoom,
 	                    boardOffset: boardOffset,
                     boardSize: boardSize,
                     tileSize: tileSize,
@@ -780,7 +769,7 @@ extension UI.GameBoard {
                !isCameraAnimating,
                zoom < minZoomForMeepleMenus,
                !state.meepleHighlights.anchors.isEmpty {
-                Text("Zoom in to place meeple")
+                Text(t("Choose a role below, or zoom in to select a feature.", "Выберите роль внизу или приблизьте участок поля."))
                     .font(.footnote)
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 16)
@@ -804,7 +793,7 @@ extension UI.GameBoard {
                zoom < minZoomForMeepleMenus,
                let options = state.meepleOptions,
                !options.shamanTargets.isEmpty {
-                Text("Zoom in to select a meeple")
+                Text(t("Zoom in to recall a clan member.", "Приблизьте поле, чтобы вернуть жителя."))
                     .font(.footnote)
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 16)
@@ -857,7 +846,8 @@ extension UI.GameBoard {
         private func t(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
 
         private var playerNames: [PlayerColor: String] {
-            state.setupPlayers.reduce(into: displayNameOverrides) { result, config in
+            if isMultiplayerMatchActive { return displayNameOverrides }
+            return state.setupPlayers.reduce(into: displayNameOverrides) { result, config in
                 if result[config.color] == nil { result[config.color] = config.name }
             }
         }
@@ -866,16 +856,37 @@ extension UI.GameBoard {
             state.phase == .placement && isInputEnabled && state.currentTile != nil && resolvedPlacementOverlay == nil
         }
 
+        private var canEditPlaced: Bool {
+            state.phase == .meepleAction && isInputEnabled && !isCommittedRotationAwaitingAuthoritativeSync && state.pendingMeepleActionCommand == nil
+        }
+
         private var canFinish: Bool {
-            state.phase == .meepleAction && isInputEnabled && !isMeepleRotationTemporarilyIllegal && !isCommittedRotationAwaitingAuthoritativeSync && state.pendingMeepleActionCommand == nil
+            canEditPlaced && !isMeepleRotationTemporarilyIllegal
         }
 
         private func refreshCells() {
             placementCells = state.phase == .placement ? CampTablePresentation.cells(for: state.currentTile, on: state.boardSnapshot) : []
         }
 
+        private func spokenTile(_ tile: BoardTile) -> String {
+            let point = tile.instance.coordinate
+            var clues = ["(\(point.x), \(point.y))", CampTablePresentation.tileClues(tile.definition, rotation: tile.instance.rotation, locale: locale)]
+            if let topology = state.topology {
+                let features = GameBoardOccupantRenderSelectionLogic.selections(for: point, topology: topology, replicateAcrossFeature: false, isShamanSelectionActive: false)
+                for feature in features {
+                    let type = topology.features[feature.featureID]?.type
+                    for occupant in feature.occupantsPlacedOnTile + feature.occupantsWithoutPlacement {
+                        let name = CampTablePresentation.name(occupant.player, overrides: playerNames, locale: locale)
+                        clues.append(name + " — " + CampTablePresentation.role(occupant.piece, terrain: type, locale: locale))
+                    }
+                }
+            }
+            if state.players.contains(where: { $0.winterCamp == point }) { clues.append(t("Winter camp", "Зимовье")) }
+            return clues.joined(separator: ". ")
+        }
+
         private func selectCell(_ cell: CampTablePresentation.Cell, reveal: Bool) {
-            guard canChoose, let rotation = cell.rotations.contains(draftRotation) ? draftRotation : cell.rotations.first else { return }
+            guard canChoose, let rotation = cell.preferredRotation(draftRotation) else { return }
             acknowledgeLastMoves()
             setStagedDraftRotation(rotation, resetContinuity: true)
             dragCoordinate = cell.coordinate
@@ -891,9 +902,8 @@ extension UI.GameBoard {
         }
 
         private func selectNextCell() {
-            guard !placementCells.isEmpty else { return }
-            let index = dragCoordinate.flatMap { selected in placementCells.firstIndex { $0.coordinate == selected } } ?? -1
-            selectCell(placementCells[(index + 1) % placementCells.count], reveal: true)
+            guard let cell = CampTablePresentation.nextCell(after: dragCoordinate, in: placementCells) else { return }
+            selectCell(cell, reveal: true)
         }
 
         private func selectPoint(_ point: CGPoint) {
@@ -910,17 +920,24 @@ extension UI.GameBoard {
         private var tableToolbar: some View {
             HStack(spacing: 6) {
                 if !isMultiplayerMatchActive {
-                    tool(t("Camp", "Лагерь"), icon: "tent.2", id: "board.camp", action: onReturnToCamp)
+                    toolbarButton(t("Camp", "Лагерь"), icon: "tent.2", id: "board.camp", action: onReturnToCamp)
                 }
+                if boardSize.width >= 590 { CampMark().frame(width: 23, height: 23) }
                 Text("Tundra Clans").font(CampStyle.heading(22)).foregroundStyle(CampStyle.paper)
                     .lineLimit(1).minimumScaleFactor(0.65).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                tool(t("Clans and scores", "Кланы и очки"), icon: "person.2", id: "board.players", action: onOpenPlayers)
-                tool(t("Chronicle", "Хроника"), icon: "book", id: "board.history") { isLogVisible = true }
-                tool(t("Settings", "Настройки"), icon: "slider.horizontal.3", id: "board.settings") { isDebugMenuVisible = true }
+                toolbarButton(t("Clans and scores", "Кланы и очки"), icon: "person.2", id: "board.players", action: onOpenPlayers)
+                toolbarButton(t("Chronicle", "Хроника"), icon: "book", id: "board.history") { isLogVisible = true }
+                toolbarButton(t("Settings", "Настройки"), icon: "slider.horizontal.3", id: "board.settings") { isDebugMenuVisible = true }
             }
             .padding(.horizontal, 10).frame(minHeight: 48).background(CampStyle.night)
             .overlay(alignment: .bottom) { Rectangle().fill(CampStyle.line).frame(height: 1) }
+        }
+
+        private func toolbarButton(_ label: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+            Button(action: action) {
+                CampUtilityLabel(title: label, icon: icon, compact: boardSize.width < 740 || textSize.isAccessibilitySize)
+            }.buttonStyle(.plain).accessibilityLabel(label).accessibilityIdentifier(id)
         }
 
         private func tool(_ label: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
@@ -951,31 +968,51 @@ extension UI.GameBoard {
         }
 
         private var turnTray: some View {
+            let layout = boardSize.width >= 740 && !textSize.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 9))
+            return layout {
+                turnSummary
+                turnActions
+            }.padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading).background(CampStyle.surface)
+            .overlay(alignment: .top) { Rectangle().fill(CampStyle.line).frame(height: 1) }
+        }
+
+        private var turnSummary: some View {
             let active = state.players.indices.contains(state.activePlayerIndex) ? state.players[state.activePlayerIndex] : nil
-            return VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .center, spacing: 12) {
+            return HStack(alignment: .center, spacing: 12) {
                     if let tile = state.currentTile, state.phase == .placement {
                         previewTile(for: tile)
+                            .accessibilityElement(children: .ignore)
                             .accessibilityLabel(CampTablePresentation.landscape(tile, locale: locale))
-                            .accessibilityValue(CampTablePresentation.edges(tile, rotation: draftRotation, locale: locale))
+                            .accessibilityValue(CampTablePresentation.tileClues(tile, rotation: draftRotation, locale: locale))
                             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(CampStyle.paper.opacity(0.36), lineWidth: 1))
                             .clipShape(RoundedRectangle(cornerRadius: 4)).gesture(tileDragGesture)
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         if let active {
                             HStack(spacing: 7) {
-                                Circle().fill(active.id.tint).frame(width: 9, height: 9).accessibilityHidden(true)
+                                let emblem = isMultiplayerMatchActive ? nil : state.setupPlayers.first { $0.color == active.id }?.symbol
+                                Image(systemName: CampTablePresentation.emblem(emblem)).font(.caption.weight(.bold))
+                                    .foregroundStyle(CampStyle.night).frame(width: 24, height: 24)
+                                    .background(active.id.tint, in: Circle()).accessibilityHidden(true)
                                 Text(CampTablePresentation.name(active.id, overrides: playerNames, locale: locale))
-                                    .font(CampStyle.heading(23)).foregroundStyle(CampStyle.paper)
+                                    .font(CampStyle.heading(turnTitleSize)).foregroundStyle(CampStyle.paper)
                                 if state.phase != .finalScoring { Text(t("Clan turn", "Ход клана")).font(.caption).foregroundStyle(CampStyle.muted) }
                             }.accessibilityElement(children: .combine).accessibilityIdentifier("board.turn")
+                        }
+                        if let tile = state.currentTile, state.phase == .placement {
+                            Text(CampTablePresentation.landscape(tile, locale: locale))
+                                .font(.caption.weight(.semibold)).foregroundStyle(CampStyle.gold)
                         }
                         Text(turnHint).font(.subheadline).foregroundStyle(CampStyle.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
                 }
-                if state.phase == .placement && isInputEnabled {
+        }
+
+        @ViewBuilder private var turnActions: some View {
+            if state.phase == .placement && isInputEnabled {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { placementControls }
                         VStack(alignment: .leading, spacing: 6) { placementControls }
@@ -988,15 +1025,12 @@ extension UI.GameBoard {
                             Button(t("Undo placement", "Снять тайл"), action: onUndo)
                         } label: { Label(t("Tile", "Тайл"), systemImage: "rotate.3d") }
                         .menuStyle(.button).buttonStyle(CampTableButton())
-                        .disabled(isCommittedRotationAwaitingAuthoritativeSync || state.pendingMeepleActionCommand != nil)
+                        .disabled(!canEditPlaced)
                         if !state.meepleHighlights.anchors.isEmpty { followerChoices }
                         Button(t("Pass", "Пропустить"), action: confirmMeepleAction)
                             .buttonStyle(CampTableButton(primary: true)).disabled(!canFinish).accessibilityIdentifier("board.pass")
                     }
                 }
-            }.padding(.horizontal, 14).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading).background(CampStyle.surface)
-            .overlay(alignment: .top) { Rectangle().fill(CampStyle.line).frame(height: 1) }
         }
 
         @ViewBuilder private var placementControls: some View {
@@ -1551,23 +1585,25 @@ extension UI.GameBoard {
 	                }
 	        }
         
-        private func color(for debugColor: GameBoardLogic.DebugColor) -> SwiftUI.Color {
-            switch debugColor {
-                case .red: return .red
-                case .green: return .green
-                case .black: return .black
-                case .white: return .white
-            }
-        }
-        
         private var previewSize: CGFloat {
             55
         }
         
+        private func localizedPlacementMessage(_ message: String) -> String {
+            guard locale.language.languageCode?.identifier == "ru" else { return message }
+            if message.hasPrefix("Bonus turn!") { return "Дополнительный ход: возьмите тайл менгира." }
+            if message.contains("No legal Menhir") { return "Тайл менгира разместить невозможно. Дополнительный ход пропущен." }
+            if message.contains("Forest completed") { return "Лес завершён. В нём нет менгира." }
+            if message.contains("No meeples remaining") { return "В клане не осталось свободных жителей." }
+            if message.contains("No huts remaining") { return "В клане не осталось свободных хижин." }
+            if message.contains("meeple") || message.contains("hut") || message.contains("feature") { return "Выберите доступную роль на выложенном тайле." }
+            return "Выберите свободную клетку и поверните тайл, чтобы все края совпали."
+        }
+
         private var placementMessageBanner: some View {
             Group {
                 if let message = state.placementMessage {
-                    Text(message)
+                    Text(localizedPlacementMessage(message))
                         .font(.footnote)
                         .foregroundColor(.white)
                         .padding(.horizontal, 16)
@@ -1640,10 +1676,10 @@ extension UI.GameBoard {
         }
 
         private var opponentThinkingBannerText: String {
-            guard state.players.indices.contains(state.activePlayerIndex) else { return "Opponent is thinking…" }
+            guard state.players.indices.contains(state.activePlayerIndex) else { return t("Another clan is playing…", "Ход другого клана…") }
             let activeColor = state.players[state.activePlayerIndex].id
-            let name = displayNameOverrides[activeColor] ?? activeColor.defaultName
-            return "\(name) is thinking…"
+            let name = CampTablePresentation.name(activeColor, overrides: playerNames, locale: locale)
+            return t("\(name) is playing…", "Ход клана \(name)…")
         }
 
         private var lastMoveSummaryBanner: some View {
@@ -1675,7 +1711,7 @@ extension UI.GameBoard {
                     let remainingDeer = max(0, deer - eatenDeer)
 
                     HStack(spacing: 10) {
-                        Text("Trap +\(summary.points)")
+                        Text(t("Hunting trap +\(summary.points)", "Охотничья ловушка +\(summary.points)"))
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(.primary)
 
@@ -1738,7 +1774,7 @@ extension UI.GameBoard {
                         width: ghostSize,
                         height: ghostSize
                     )
-                    let overlayColor: Color = placementIsValid ? .white.opacity(0.2) : .red.opacity(0.35)
+                    let overlayColor: Color = placementIsValid ? .clear : .red.opacity(0.24)
                     drawingContext.fill(Path(rect), with: .color(overlayColor))
                     let borderColor: Color = placementIsValid ? CampStyle.gold : .red
 	                    drawingContext.stroke(Path(rect), with: .color(borderColor), lineWidth: 3 * scale)
@@ -1937,6 +1973,7 @@ extension UI.GameBoard {
 
             for selection in selections {
                 let fallbackConnectionID = selection.fallbackConnectionID
+                let terrain = topology.features[selection.featureID]?.type
 
                 for occupant in selection.occupantsPlacedOnTile {
                     let anchor = anchorForOccupant(
@@ -1946,7 +1983,7 @@ extension UI.GameBoard {
                         anchorLookup: anchorLookup
                     )
                     let point = GameBoardLogic.rotatedAnchorPoint(for: anchor, in: rect, rotation: tile.instance.rotation)
-                    draw(occupant: occupant, at: point, scale: scale, in: &context)
+                    draw(occupants: [occupant], terrain: terrain, at: point, scale: scale, in: &context)
                 }
 
                 if !selection.occupantsWithoutPlacement.isEmpty {
@@ -1957,7 +1994,7 @@ extension UI.GameBoard {
                         anchorLookup: anchorLookup
                     )
                     let point = GameBoardLogic.rotatedAnchorPoint(for: anchor, in: rect, rotation: tile.instance.rotation)
-                    draw(occupants: selection.occupantsWithoutPlacement, at: point, scale: scale, in: &context)
+                    draw(occupants: selection.occupantsWithoutPlacement, terrain: terrain, at: point, scale: scale, in: &context)
                 }
 
                 if !selection.replicatedOccupants.isEmpty,
@@ -1965,7 +2002,7 @@ extension UI.GameBoard {
                    let connection = tile.definition.connections.first(where: { $0.id == connectionID }) {
                     let anchor = anchorLookup[connectionID] ?? GameBoardLogic.fallbackVisualAnchor(for: connection)
                     let basePoint = GameBoardLogic.rotatedAnchorPoint(for: anchor, in: rect, rotation: tile.instance.rotation)
-                    draw(occupants: selection.replicatedOccupants, at: basePoint, scale: scale, in: &context)
+                    draw(occupants: selection.replicatedOccupants, terrain: terrain, at: basePoint, scale: scale, in: &context)
                 }
             }
         }
@@ -1998,11 +2035,7 @@ extension UI.GameBoard {
             return VisualAnchor(connectionID: -1, type: FeatureType.grassland.rawValue, x: 0.5, y: 0.5)
         }
         
-        private func draw(occupant: PieceOccupant, at point: CGPoint, scale: CGFloat, in context: inout GraphicsContext) {
-            draw(occupants: [occupant], at: point, scale: scale, spread: false, in: &context)
-        }
-        
-        private func draw(occupants: [PieceOccupant], at point: CGPoint, scale: CGFloat, spread: Bool = true, in context: inout GraphicsContext) {
+        private func draw(occupants: [PieceOccupant], terrain: FeatureType?, at point: CGPoint, scale: CGFloat, spread: Bool = true, in context: inout GraphicsContext) {
             let total = max(1, occupants.count)
             let baseline = spread ? CGFloat(total - 1) / 2.0 : 0
             let size: CGFloat = max(10, 16 * scale)
@@ -2010,12 +2043,13 @@ extension UI.GameBoard {
             for (index, occupant) in occupants.enumerated() {
                 let offsetX = spread ? (CGFloat(index) - baseline) * spacing : 0
                 let position = CGPoint(x: point.x + offsetX, y: point.y)
-                drawOccupantMarker(occupant, at: position, size: size, scale: scale, in: &context)
+                drawOccupantMarker(occupant, terrain: terrain, at: position, size: size, scale: scale, in: &context)
             }
         }
 
         private func drawOccupantMarker(
             _ occupant: PieceOccupant,
+            terrain: FeatureType?,
             at position: CGPoint,
             size: CGFloat,
             scale: CGFloat,
@@ -2060,12 +2094,12 @@ extension UI.GameBoard {
             )
             context.stroke(path, with: .color(occupant.player.tint.opacity(0.95)), lineWidth: max(1.25, 1.5 * scale))
 
-            let systemImage = occupantMarkerSystemImage(for: occupant.piece)
+            let systemImage = occupantMarkerSystemImage(for: occupant.piece, terrain: terrain)
             let iconSize = max(6, size * 0.55)
 
             let icon = Text(Image(systemName: systemImage))
                 .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(Color.primary.opacity(0.92))
+                .foregroundStyle(CampStyle.paper)
             let iconShadow = Text(Image(systemName: systemImage))
                 .font(.system(size: iconSize, weight: .semibold))
                 .foregroundStyle(Color.black.opacity(colorScheme == .dark ? 0.30 : 0.25))
@@ -2074,39 +2108,20 @@ extension UI.GameBoard {
             context.draw(icon, at: CGPoint(x: rect.midX, y: rect.midY))
         }
 
-        private func occupantMarkerSystemImage(for piece: Piece) -> String {
+        private func occupantMarkerSystemImage(for piece: Piece, terrain: FeatureType?) -> String {
             switch piece {
             case .hut:
                 return "tent.fill"
             case .tribeMember(.lying):
                 return "pawprint.fill"
             case .tribeMember(.standing):
-                return "person.fill"
+                return terrain?.isRiver == true ? "fish.fill" : "leaf.fill"
             }
-        }
-        
-        private func featureSlots(for connectionID: Int, in coordinate: Coordinate, connectionLookup: [Int: TileConnection]) -> [EdgeSlot] {
-            guard let topology = topologySnapshot,
-                  let tile = state.tile(for: coordinate),
-                  let connection = connectionLookup[connectionID] else { return [] }
-            return GameBoardLogic.featureSlots(
-                for: connectionID,
-                coordinate: coordinate,
-                topology: topology,
-                tileDefinition: tile.definition,
-                connection: connection
-            )
         }
         
         private func rotateClockwise() {
             acknowledgeLastMoves()
             stagedDraftQuarterTurns += 1
-            updatePlacementValidityForStagedCoordinateIfNeeded()
-        }
-        
-        private func rotateCounterClockwise() {
-            acknowledgeLastMoves()
-            stagedDraftQuarterTurns -= 1
             updatePlacementValidityForStagedCoordinateIfNeeded()
         }
 
@@ -2168,61 +2183,6 @@ extension UI.GameBoard {
             rotateCommitted { $0.rotatedCounterClockwise }
         }
         
-        private var turnNotificationsToggleBinding: Binding<Bool> {
-            Binding(
-                get: {
-                    guard turnNotificationsAuthorization != .denied else { return false }
-                    return state.turnBackgroundNotificationsEnabled
-                },
-                set: { isEnabled in
-                    handleTurnNotificationsToggled(isEnabled)
-                }
-            )
-        }
-
-        private func handleTurnNotificationsToggled(_ isEnabled: Bool) {
-            guard isEnabled else {
-                state.turnBackgroundNotificationsEnabled = false
-                return
-            }
-
-            guard turnNotificationsAuthorization != .denied else {
-                state.turnBackgroundNotificationsEnabled = false
-                return
-            }
-
-            state.turnBackgroundNotificationsEnabled = true
-            isTurnNotificationsAuthorizationRequestInFlight = true
-            Task { @MainActor in
-                defer { isTurnNotificationsAuthorizationRequestInFlight = false }
-
-                let authorization = await TurnFeedbackService.requestNotificationAuthorizationIfNeeded()
-                turnNotificationsAuthorization = authorization
-
-                let canEnable: Bool = {
-                    switch authorization {
-                    case .authorized, .provisional, .ephemeral:
-                        return true
-                    case .notSupported, .notDetermined, .denied:
-                        return false
-                    }
-                }()
-
-                state.turnBackgroundNotificationsEnabled = canEnable
-            }
-        }
-
-        private func refreshTurnNotificationsAuthorization() {
-            Task { @MainActor in
-                let authorization = await TurnFeedbackService.notificationAuthorization()
-                turnNotificationsAuthorization = authorization
-
-                if authorization == .denied || authorization == .notSupported {
-                    state.turnBackgroundNotificationsEnabled = false
-                }
-            }
-        }
-
         private var finalScoringBanner: some View {
             Group {
                 if GameBoardLogic.shouldShowFinalScoring(state.phase) {
@@ -2253,33 +2213,6 @@ extension PlayerColor {
     
     var displayName: String {
         rawValue.capitalized
-    }
-}
-
-private extension GamePhase {
-    var label: String {
-        switch self {
-            case .setup: return "Setup"
-            case .draft: return "Draft"
-            case .placement: return "Placement"
-            case .immediateAction: return "Immediate Action"
-            case .meepleAction: return "Meeple"
-            case .scoring: return "Scoring"
-            case .endTurn: return "End Turn"
-            case .finalScoring: return "Final Scoring"
-        }
-    }
-}
-
-private extension FeatureType {
-    var displayName: String {
-        switch self {
-            case .forest: return "Forest"
-            case .grassland: return "Grassland"
-            case .riverSegment: return "River Segment"
-            case .riverSystem: return "River System"
-            case .lake: return "Lake"
-        }
     }
 }
 

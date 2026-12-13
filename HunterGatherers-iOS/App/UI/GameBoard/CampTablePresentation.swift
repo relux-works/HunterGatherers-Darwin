@@ -4,11 +4,11 @@ import HunterGatherersCore
 /// Private launch switch for developers inspecting the original diagrams and event stream.
 enum CampDeveloperTools {
     static var enabled: Bool {
-#if DEBUG
-        ProcessInfo.processInfo.environment["TUNDRA_DEVELOPER_TOOLS"] == "1"
-#else
-        false
-#endif
+        #if DEBUG
+            ProcessInfo.processInfo.environment["TUNDRA_DEVELOPER_TOOLS"] == "1"
+        #else
+            false
+        #endif
     }
 }
 
@@ -18,6 +18,15 @@ enum CampTablePresentation {
         let coordinate: Coordinate
         let rotations: [Rotation]
         var id: Coordinate { coordinate }
+        func preferredRotation(_ current: Rotation) -> Rotation? {
+            rotations.contains(current) ? current : rotations.first
+        }
+    }
+
+    static func nextCell(after current: Coordinate?, in cells: [Cell]) -> Cell? {
+        guard !cells.isEmpty else { return nil }
+        let index = current.flatMap { coordinate in cells.firstIndex { $0.coordinate == coordinate } } ?? -1
+        return cells[(index + 1) % cells.count]
     }
 
     static func cells(for definition: TileDefinition?, on board: BoardSnapshot) -> [Cell] {
@@ -25,9 +34,18 @@ enum CampTablePresentation {
         let validator = PlacementValidator()
         let frontier = board.isEmpty ? [Coordinate(x: 0, y: 0)] : Array(board.openCoordinates)
         return frontier.sorted { ($0.y, $0.x) < ($1.y, $1.x) }.compactMap { coordinate in
-            let rotations = Rotation.allCases.filter { validator.validate(definition: definition, at: coordinate, rotation: $0, on: board).isValid }
+            let rotations = Rotation.allCases.filter {
+                validator.validate(definition: definition, at: coordinate, rotation: $0, on: board).isValid
+            }
             return rotations.isEmpty ? nil : Cell(coordinate: coordinate, rotations: rotations)
         }
+    }
+
+    static let emblems = ["person.fill", "star.fill", "heart.fill", "leaf.fill", "bolt.fill"]
+
+    static func emblem(_ saved: String?) -> String {
+        guard let saved, emblems.contains(saved) else { return "person.fill" }
+        return saved
     }
 
     static func name(_ color: PlayerColor, overrides: [PlayerColor: String], locale: Locale) -> String {
@@ -65,7 +83,10 @@ enum CampTablePresentation {
     static func edges(_ tile: TileDefinition, rotation: Rotation, locale: Locale) -> String {
         let instance = TileInstance(definitionID: tile.id, coordinate: .init(x: 0, y: 0), rotation: rotation)
         let edges = instance.rotatedEdges(from: tile)
-        let directions = [CampLanguage.text(locale, "North", "Север"), CampLanguage.text(locale, "East", "Восток"), CampLanguage.text(locale, "South", "Юг"), CampLanguage.text(locale, "West", "Запад")]
+        let directions = [
+            CampLanguage.text(locale, "North", "Север"), CampLanguage.text(locale, "East", "Восток"),
+            CampLanguage.text(locale, "South", "Юг"), CampLanguage.text(locale, "West", "Запад"),
+        ]
         return zip(Direction.cardinals, directions).compactMap { direction, label -> String? in
             guard let terrain = edges[direction] else { return nil }
             let name: String
@@ -76,6 +97,37 @@ enum CampTablePresentation {
             }
             return "\(label) — \(name)"
         }.joined(separator: ", ")
+    }
+
+    static func tileClues(_ tile: TileDefinition, rotation: Rotation, locale: Locale) -> String {
+        let assets = tile.connections.map(\.assets)
+        var clues = [edges(tile, rotation: rotation, locale: locale)]
+        let animals = assets.flatMap(\.animals)
+        for type in AnimalType.allCases {
+            let count = animals.filter { $0 == type }.count
+            guard count > 0 else { continue }
+            let label: String
+            switch type {
+            case .mammoth: label = CampLanguage.text(locale, "Mammoth", "Мамонт")
+            case .aurochs: label = CampLanguage.text(locale, "Aurochs", "Тур")
+            case .deer: label = CampLanguage.text(locale, "Deer", "Олень")
+            case .tiger: label = CampLanguage.text(locale, "Tiger", "Тигр")
+            }
+            clues.append("\(label) × \(count)")
+        }
+        let fish = assets.reduce(0) { $0 + $1.fish }
+        if fish > 0 { clues.append(CampLanguage.text(locale, "Fish", "Рыба") + " × \(fish)") }
+        return clues.joined(separator: ". ")
+    }
+
+    static func role(_ piece: Piece, terrain: FeatureType?, locale: Locale) -> String {
+        switch piece {
+        case .hut: return CampLanguage.text(locale, "Hut", "Хижина")
+        case .tribeMember(.lying): return CampLanguage.text(locale, "Hunter", "Охотник")
+        case .tribeMember(.standing):
+            return terrain?.isRiver == true
+                ? CampLanguage.text(locale, "Fisher", "Рыбак") : CampLanguage.text(locale, "Gatherer", "Собиратель")
+        }
     }
 
     static func featureName(_ type: FeatureType, locale: Locale) -> String {
@@ -109,20 +161,28 @@ enum CampTablePresentation {
             title = t("Placed a land tile", "Выложен тайл местности")
         case .meeple:
             symbol = "person.fill"
-            if entry.message.localizedCaseInsensitiveContains("returned") { title = t("Recalled a clan member", "Житель вернулся в клан") }
-            else if entry.message.localizedCaseInsensitiveContains("hut") { title = t("Built a hut", "Построена хижина") }
-            else { title = t("Sent a clan member", "На тайл отправлен житель") }
+            if entry.message.localizedCaseInsensitiveContains("returned") {
+                title = t("Recalled a clan member", "Житель вернулся в клан")
+            } else if entry.message.localizedCaseInsensitiveContains("hut") {
+                title = t("Built a hut", "Построена хижина")
+            } else {
+                title = t("Sent a clan member", "На тайл отправлен житель")
+            }
         case .scoring:
             symbol = "star.circle.fill"
             let words = entry.message.split(separator: " ")
             let signedDetail = entry.detail?.split(separator: " ").first.flatMap { Int($0) }
             if words.count >= 4, words[0] == "Scored", let points = Int(words[1]), words[2] == "on" {
-                let tileFeature = FeatureType.allCases.first { String(describing: $0) == words[3] || $0.rawValue == String(words[3]) }
+                let tileFeature = FeatureType.allCases.first {
+                    String(describing: $0) == words[3] || $0.rawValue == String(words[3])
+                }
                 let feature = tileFeature.map { featureName($0, locale: locale) } ?? t("Territory", "Территория")
                 title = "\(feature) · +\(points)"
                 if let detail = entry.detail, detail.hasPrefix("Winners: ") {
                     players = detail.dropFirst(9).split(separator: ",").compactMap {
-                        PlayerColor(rawValue: $0.trimmingCharacters(in: .whitespaces)).map { name($0, overrides: names, locale: locale) }
+                        PlayerColor(rawValue: $0.trimmingCharacters(in: .whitespaces)).map {
+                            name($0, overrides: names, locale: locale)
+                        }
                     }.joined(separator: ", ")
                 }
             } else {

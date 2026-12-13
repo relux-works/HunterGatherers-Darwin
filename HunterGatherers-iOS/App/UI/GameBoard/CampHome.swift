@@ -5,6 +5,7 @@ struct CampHome: View {
     @Binding var ruleset: String
     let hasSave: Bool
     let canOpenShared: Bool
+    let openActiveAppleTable: () -> Void
     let startLocal: () -> Void
     let openShared: () -> Void
     let resume: () -> Void
@@ -25,11 +26,16 @@ struct CampHome: View {
                 VStack(alignment: .leading, spacing: narrow ? 18 : 24) {
                     bar(compact: narrow)
                     hero(narrow: narrow, windowHeight: geo.size.height)
+                    if !canOpenShared {
+                        Button(action: openActiveAppleTable) {
+                            Label(t("Return to your Apple lobby", "Вернуться в комнату Apple"), systemImage: "person.2.wave.2")
+                        }.buttonStyle(CampButtonStyle())
+                    }
                     if hasSave {
                         HStack(spacing: 12) {
                             Button(action: resume) {
                                 Label(t("Continue saved game", "Продолжить сохранённую партию"), systemImage: "play.circle")
-                            }.buttonStyle(CampButtonStyle()).accessibilityIdentifier("local.resume")
+                            }.buttonStyle(CampButtonStyle()).disabled(!canOpenShared).accessibilityIdentifier("local.resume")
                             Spacer(minLength: 0)
                             Button(action: savedGames) {
                                 CampUtilityLabel(title: t("Saved game", "Сохранённая партия"), icon: "archivebox", compact: true)
@@ -40,7 +46,7 @@ struct CampHome: View {
                         CampSectionTitle(title: t("Ruleset", "Набор правил"), icon: "square.3.layers.3d")
                         CampRulesetCards(selection: $ruleset, compact: narrow)
                     }
-                    footer(compact: narrow)
+                    footer
                 }
                 .padding(.horizontal, narrow ? 16 : 32)
                 .padding(.vertical, narrow ? 12 : 20)
@@ -73,6 +79,8 @@ struct CampHome: View {
             Label(t("2–5 players · Tile strategy", "2–5 игроков · Игра на тайлах"), systemImage: "person.2")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(CampStyle.gold)
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(CampStyle.night.opacity(0.85), in: Capsule())
             Group {
                 if narrow {
                     Text(verbatim: "Tundra Clans").font(CampStyle.heading(48)).minimumScaleFactor(0.68)
@@ -100,7 +108,8 @@ struct CampHome: View {
                 CampPanorama()
                 if narrow {
                     LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: CampStyle.night.opacity(0.16), location: 0.28),
-                        .init(color: CampStyle.night.opacity(0.92), location: 0.86)],
+                        .init(color: CampStyle.night.opacity(0.74), location: 0.53),
+                        .init(color: CampStyle.night.opacity(0.96), location: 0.86)],
                         startPoint: .top, endPoint: .bottom)
                 } else {
                     LinearGradient(stops: [.init(color: CampStyle.night.opacity(0.95), location: 0),
@@ -116,13 +125,13 @@ struct CampHome: View {
     @ViewBuilder private var playButtons: some View {
         Button(action: startLocal) {
             Label(t("Local game", "Локальная партия"), systemImage: "play.fill")
-        }.buttonStyle(CampButtonStyle(primary: true)).accessibilityIdentifier("local.entry")
+        }.buttonStyle(CampButtonStyle(primary: true)).disabled(!canOpenShared).accessibilityIdentifier("local.entry")
         Button(action: openShared) {
             Label(t("Shared table", "Сетевая партия"), systemImage: "globe")
         }.buttonStyle(CampButtonStyle()).disabled(!canOpenShared).accessibilityIdentifier("shared.entry")
     }
 
-    private func footer(compact: Bool) -> some View {
+    private var footer: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 18) { appleWays; Spacer(minLength: 16); credit }
             VStack(alignment: .leading, spacing: 10) { appleWays; credit }
@@ -181,7 +190,7 @@ struct CampRulesetCards: View {
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? CampStyle.raised : CampStyle.surface, in: RoundedRectangle(cornerRadius: 11))
-            .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? CampStyle.gold : CampStyle.line, lineWidth: selected ? 2 : 1) }
+            .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? CampStyle.gold : CampStyle.controlEdge, lineWidth: selected ? 2 : 1) }
         }
         .buttonStyle(.plain).accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])

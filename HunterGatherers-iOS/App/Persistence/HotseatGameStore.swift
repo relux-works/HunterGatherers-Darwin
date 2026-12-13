@@ -1,7 +1,7 @@
 import Foundation
 import HunterGatherersGameLoop
 
-enum CampSaveError: Error { case existingTable, sessionChanged }
+enum CampSaveError: Error { case existingTable, sessionChanged, unreadableSave, invalidRoster, unsupportedEdition }
 
 actor HotseatGameStore {
     // Keep the original HotseatSave keys at the top level, readable by older
@@ -52,6 +52,18 @@ actor HotseatGameStore {
     func savedPlayers() -> [UI.GameBoard.PlayerConfig]? {
         guard let data = defaults.data(forKey: Keys.hotseatSave) else { return nil }
         return (try? decoder.decode(Roster.self, from: data))?.campPlayers
+    }
+
+    func resumeRecord() throws -> (HotseatSave, [UI.GameBoard.PlayerConfig]?) {
+        guard let data = defaults.data(forKey: Keys.hotseatSave),
+              let game = try? decoder.decode(HotseatSave.self, from: data) else { throw CampSaveError.unreadableSave }
+        let colors = game.setup.players.map(\.id)
+        guard (2...5).contains(colors.count), Set(colors).count == colors.count else { throw CampSaveError.unreadableSave }
+        let players = (try? decoder.decode(Roster.self, from: data))?.campPlayers
+        let valid = players.map {
+            $0.map(\.color) == colors && Set($0.map(\.id)).count == $0.count
+        } ?? false
+        return (game, valid ? players : nil)
     }
 
     private func persist(_ game: HotseatSave, players: [UI.GameBoard.PlayerConfig]?) throws {

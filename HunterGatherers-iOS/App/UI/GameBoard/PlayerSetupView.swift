@@ -29,6 +29,9 @@ extension UI.GameBoard {
         @StateObject private var groupStateObserver = GroupStateObserver()
         @State private var sharePlaySessionID: UUID = UUID()
         @State private var hasSavedHotseatGame: Bool = false
+        @State private var resumeFailed = false
+        @State private var restoring = false
+        @Environment(\.locale) private var locale
 
         var body: some View {
             let mpSnapshot = multiplayerState.snapshot
@@ -65,7 +68,7 @@ extension UI.GameBoard {
 
             let localLobby = lobbyPlayers.first(where: { $0.clientID == mpSnapshot.localClientID })
 
-            let localLobbyName = localLobby?.displayName ?? "Player"
+            let localLobbyName = localLobby?.displayName ?? CampStyle.text(locale, "Player", "Игрок")
             let localLobbyColor = localLobby?.preferredColor
             let localLobbyReady = localLobby?.isReady ?? false
 
@@ -101,7 +104,7 @@ extension UI.GameBoard {
                 availableColorsProvider: state.availableColors,
                 canRemovePlayer: state.canRemovePlayer,
                 canAddPlayer: state.canAddPlayer,
-                canStartGame: state.canStartGame && !isMultiplayerConnected,
+                canStartGame: state.canStartGame && canStartLocal,
                 hasSavedHotseatGame: hasSavedHotseatGame,
                 sharePlayStatusText: sharePlayStatusText(from: mpSnapshot, isSelected: isSharePlaySelected),
                 sharePlayParticipantCount: isSharePlaySelected ? participantCount : 0,
@@ -145,6 +148,13 @@ extension UI.GameBoard {
             .task(id: isSharePlayConnected) {
                 hasSavedHotseatGame = await EntryPoint.hasSavedHotseatGame()
             }
+            .disabled(restoring)
+            .alert(CampStyle.text(locale, "Couldn’t open the saved game", "Не удалось открыть сохранение"), isPresented: $resumeFailed) {
+                Button(CampStyle.text(locale, "Done", "Готово")) {}
+            } message: {
+                Text(verbatim: CampStyle.text(locale, "The original save is still on this device.",
+                                              "Исходное сохранение осталось на устройстве."))
+            }
         }
 
         // MARK: - Actions
@@ -170,7 +180,7 @@ extension UI.GameBoard {
         }
 
         private func startGame(_ clans: [PlayerConfig], _ rules: GameRuleset, _ edition: TileDatabaseMode, _ replace: Bool) async throws {
-            guard state.isSetupPhase, state.canStartGame, !multiplayerConnectionInfo.isConnected else { throw CampSaveError.sessionChanged }
+            guard state.isSetupPhase, state.canStartGame, canStartLocal else { throw CampSaveError.sessionChanged }
             try await EntryPoint.startGame(with: clans, rules: rules, resourceName: edition.filename,
                                            replacing: replace, beforeStart: {
                 state.setupPlayers = clans
@@ -180,13 +190,29 @@ extension UI.GameBoard {
         }
 
         private func continueSavedHotseatGame() {
+            guard !restoring else { return }
+            restoring = true
             Task { @MainActor in
-                guard state.isSetupPhase, !multiplayerConnectionInfo.isConnected else { return }
-                await EntryPoint.continueSavedHotseatGame { save, profiles in
-                    state.setupPlayers = profiles ?? save.setup.players.map { PlayerConfig(color: $0.id) }
-                    state.prepareArtwork(for: save.setup.ruleset)
+                defer { restoring = false }
+                guard state.isSetupPhase, canStartLocal else { return }
+                do {
+                    try await EntryPoint.continueSavedHotseatGame { save, profiles, edition in
+                        state.setupPlayers = profiles ?? save.setup.players.map { PlayerConfig(color: $0.id) }
+                        if let edition { state.databaseMode = edition }
+                        state.prepareArtwork(for: save.setup.ruleset)
+                    }
+                } catch {
+                    resumeFailed = true
                 }
                 hasSavedHotseatGame = await EntryPoint.hasSavedHotseatGame()
+            }
+        }
+
+        private var canStartLocal: Bool {
+            guard multiplayerState.snapshot.manifest == nil else { return false }
+            switch multiplayerState.snapshot.connection {
+            case .idle, .disconnected: return true
+            case .connecting, .connected: return false
             }
         }
 
@@ -220,10 +246,12 @@ extension UI.GameBoard {
                     do {
                         _ = try await activity.activate()
                     } catch {
-                        await actions { MultiplayerAction.setLastError("SharePlay activation failed: \(error)") }
+                        let message = CampStyle.text(locale, "Couldn’t start SharePlay. Try again during a FaceTime call.", "Не удалось начать SharePlay. Повторите во время звонка FaceTime.")
+                        await actions { MultiplayerAction.setLastError(message) }
                     }
                 case .activationDisabled:
-                    await actions { MultiplayerAction.setLastError("SharePlay isn’t available yet. Invite others to start a session.") }
+                    let message = CampStyle.text(locale, "SharePlay is unavailable. Invite a player to FaceTime and try again.", "SharePlay недоступен. Пригласите игрока в FaceTime и попробуйте снова.")
+                    await actions { MultiplayerAction.setLastError(message) }
                 case .cancelled:
                     break
                 @unknown default:
@@ -252,7 +280,7 @@ extension UI.GameBoard {
             #if canImport(UIKit)
             let defaultName = UIDevice.current.name
             #else
-            let defaultName = "Player"
+            let defaultName = CampStyle.text(locale, "Player", "Игрок")
             #endif
 
             let mergedName = (displayName?.isEmpty == false ? displayName : nil) ?? localPlayer?.displayName ?? defaultName
@@ -267,20 +295,20 @@ extension UI.GameBoard {
         }
 
         private func sharePlayStatusText(from snapshot: MultiplayerSnapshot, isSelected: Bool) -> String {
-            guard isSelected else { return "Not connected" }
+            guard isSelected else { return CampStyle.text(locale, "Not connected", "Нет подключения") }
             if snapshot.manifest != nil {
-                return "Match started"
+                return CampStyle.text(locale, "Match started", "Партия началась")
             }
 
             switch snapshot.connection {
             case .idle:
-                return "Not connected"
+                return CampStyle.text(locale, "Not connected", "Нет подключения")
             case .connecting:
-                return "Waiting for SharePlay session…"
+                return CampStyle.text(locale, "Waiting for SharePlay session…", "Ожидание SharePlay…")
             case let .connected(_, peers):
-                return peers.isEmpty ? "Connected (waiting for players…)" : "Connected"
+                return peers.isEmpty ? CampStyle.text(locale, "Connected (waiting for players…)", "Подключено, ждём игроков…") : CampStyle.text(locale, "Connected", "Подключено")
             case .disconnected:
-                return "Disconnected"
+                return CampStyle.text(locale, "Disconnected", "Нет связи")
             }
         }
 
@@ -340,7 +368,7 @@ extension UI.GameBoard {
         let onRemovePlayer: (UUID) -> Void
         let onUpdateColor: (UUID, PlayerColor) -> Void
         let onUpdateSymbol: (UUID, String) -> Void
-        let onStartGame: ([PlayerConfig], GameRuleset, TileDatabaseMode, Bool) async throws -> Void
+        let onStartGame: @MainActor ([PlayerConfig], GameRuleset, TileDatabaseMode, Bool) async throws -> Void
         let onContinueSavedHotseatGame: () -> Void
         let onDiscardSavedHotseatGame: () -> Void
         let onStartSharePlay: () -> Void
@@ -368,9 +396,10 @@ extension UI.GameBoard {
         #endif
 
         private var appleTransportIsActive: Bool {
+            if multiplayer.snapshot.manifest != nil { return true }
             switch multiplayer.snapshot.connection {
-            case .connecting, .connected: true
-            case .idle, .disconnected: false
+            case .connecting, .connected: return true
+            case .idle, .disconnected: return false
             }
         }
 
@@ -378,13 +407,14 @@ extension UI.GameBoard {
             NavigationStack(path: $navigationPath) {
                 CampHome(ruleset: $ruleset, hasSave: hasSavedHotseatGame,
                          canOpenShared: !appleTransportIsActive,
+                         openActiveAppleTable: { navigationPath.append(isInOnlineSession || isOnlineConnecting ? .online : .sharePlay) },
                          startLocal: { navigationPath.append(.hotseat) }, openShared: sharedTable.show,
                          resume: onContinueSavedHotseatGame, savedGames: { navigationPath.append(.savedGames) },
                          openGuide: showGuide, openSettings: showSettings,
                          openSharePlay: { navigationPath.append(.sharePlay) }, openRelay: { navigationPath.append(.online) })
                 .navigationTitle("Tundra Clans")
                 #if os(iOS)
-                .toolbar(.hidden, for: .navigationBar)
+                .toolbar(navigationPath.isEmpty ? .hidden : .visible, for: .navigationBar)
                 #endif
                 .navigationDestination(for: SetupRoute.self) { route in
                     switch route {
@@ -482,6 +512,7 @@ extension UI.GameBoard {
 
 extension UI.GameBoard.PlayerSetupView {
     struct OnlineSetupView: View {
+        @Environment(\.locale) private var locale
         let isInSession: Bool
         let isConnecting: Bool
         let activeRoomCode: String?
@@ -546,7 +577,7 @@ extension UI.GameBoard.PlayerSetupView {
                     )
                 }
             }
-            .navigationTitle("Online")
+            .navigationTitle(CampStyle.text(locale, "Online", "Классический сервер Apple"))
             .platformNavigationBarTitleDisplayMode(.inline)
             .task(id: activeRoomCode) {
                 if let activeRoomCode { roomCode = activeRoomCode }
@@ -633,6 +664,7 @@ extension UI.GameBoard.PlayerSetupView {
 
 extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
     struct JoinForm: View {
+        @Environment(\.locale) private var locale
         @Binding var roomCode: String
         let errorText: String?
         let onStartOnline: (String) -> Void
@@ -640,7 +672,7 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
         var body: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Create a room and share its code, or enter a code from another player.")
+                    Text(CampStyle.text(locale, "Create a room and share its code, or enter a code from another player.", "Создайте комнату и отправьте код друзьям или введите код другого игрока."))
                         .foregroundColor(.secondary)
 
                     Button {
@@ -648,7 +680,7 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
                         roomCode = generatedCode
                         onStartOnline(generatedCode)
                     } label: {
-                        Label("Create Room", systemImage: "plus.circle.fill")
+                        Label(CampStyle.text(locale, "Create Room", "Создать комнату"), systemImage: "plus.circle.fill")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                     }
@@ -656,14 +688,14 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
 
                     HStack {
                         Divider()
-                        Text("or join")
+                        Text(CampStyle.text(locale, "or join", "или присоединитесь"))
                             .font(.caption)
                             .foregroundColor(.secondary)
                         Divider()
                     }
 
                     TextField(
-                        "Room code",
+                        CampStyle.text(locale, "Room code", "Код комнаты"),
                         text: Binding(
                             get: { roomCode },
                             set: { roomCode = OnlineRoomCode.normalize($0) }
@@ -680,7 +712,7 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
                         roomCode = normalizedCode
                         onStartOnline(normalizedCode)
                     } label: {
-                        Label("Join Room", systemImage: "rectangle.portrait.and.arrow.right")
+                        Label(CampStyle.text(locale, "Join Room", "Войти в комнату"), systemImage: "rectangle.portrait.and.arrow.right")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                     }
@@ -699,6 +731,7 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
     }
 
     struct ConnectingView: View {
+        @Environment(\.locale) private var locale
         let roomCode: String
         let errorText: String?
         let onCancel: () -> Void
@@ -709,14 +742,14 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
                 VStack(spacing: 20) {
                     RoomCodeSection(roomCode: roomCode, onCopy: onCopyRoomCode)
                     ProgressView()
-                    Text("Connecting to the online lobby…")
+                    Text(CampStyle.text(locale, "Connecting to the online lobby…", "Подключение к комнате…"))
                         .foregroundColor(.secondary)
                     if let errorText {
                         Text(errorText)
                             .foregroundColor(.red)
                             .font(.footnote)
                     }
-                    Button("Cancel", role: .cancel, action: onCancel)
+                    Button(CampStyle.text(locale, "Cancel", "Отмена"), role: .cancel, action: onCancel)
                 }
                 .padding()
             }
@@ -724,6 +757,7 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
     }
 
     struct LobbyView: View {
+        @Environment(\.locale) private var locale
         let roomCode: String
         let players: [LobbyPlayerInfo]
         let matchPlayers: [PlayerAssignment]
@@ -780,10 +814,10 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
                 VStack(spacing: 8) {
                     Divider()
                     HStack {
-                        Button("Leave", role: .destructive, action: onLeave)
+                        Button(CampStyle.text(locale, "Leave", "Выйти"), role: .destructive, action: onLeave)
                         Spacer()
                         if isLocalHost && !isMatchStarted {
-                            Button("Start Match", action: onStartMatch)
+                            Button(CampStyle.text(locale, "Start Match", "Начать партию"), action: onStartMatch)
                                 .buttonStyle(.borderedProminent)
                                 .disabled(!canStartMatch)
                         }
@@ -796,13 +830,14 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
     }
 
     struct RoomCodeSection: View {
+        @Environment(\.locale) private var locale
         let roomCode: String
         let onCopy: (String) -> Void
 
         var body: some View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Room code")
+                    Text(CampStyle.text(locale, "Room code", "Код комнаты"))
                         .font(.caption)
                         .foregroundColor(.secondary)
                     Text(roomCode)
@@ -811,7 +846,7 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
                 }
                 Spacer()
                 Button { onCopy(roomCode) } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
+                    Label(CampStyle.text(locale, "Copy", "Скопировать"), systemImage: "doc.on.doc")
                 }
                 .buttonStyle(.bordered)
             }
@@ -826,6 +861,7 @@ extension UI.GameBoard.PlayerSetupView.OnlineSetupView {
 
 extension UI.GameBoard.PlayerSetupView {
     struct SharePlayMatchStartingSection: View {
+        @Environment(\.locale) private var locale
         let players: [PlayerAssignment]
         let hostClientID: ClientID?
         let localClientID: ClientID
@@ -835,9 +871,9 @@ extension UI.GameBoard.PlayerSetupView {
                 HStack(spacing: 10) {
                     ProgressView()
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Starting match…")
+                        Text(CampStyle.text(locale, "Starting match…", "Партия начинается…"))
                             .font(.headline)
-                        Text("Syncing with the host.")
+                        Text(CampStyle.text(locale, "Syncing with the host.", "Синхронизация с хозяином комнаты."))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -850,9 +886,9 @@ extension UI.GameBoard.PlayerSetupView {
                             HStack(spacing: 12) {
                                 SharePlayLobbySection.LobbyColorBadge(color: assignment.playerColor)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(assignment.displayName ?? assignment.playerColor.defaultName)
+                                    Text(assignment.displayName ?? CampStyle.colorName(assignment.playerColor, locale: locale))
                                         .font(.body.weight(.medium))
-                                    Text(assignment.playerColor.defaultName)
+                                    Text(CampStyle.colorName(assignment.playerColor, locale: locale))
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                 }
@@ -886,6 +922,7 @@ extension UI.GameBoard.PlayerSetupView {
     }
 
     struct SharePlayLobbySection: View {
+        @Environment(\.locale) private var locale
         let players: [LobbyPlayerInfo]
         let hostClientID: ClientID?
         let localClientID: ClientID
@@ -900,24 +937,24 @@ extension UI.GameBoard.PlayerSetupView {
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("Lobby", systemImage: "person.3.fill")
+                    Label(CampStyle.text(locale, "Lobby", "Комната"), systemImage: "person.3.fill")
                         .font(.headline)
                     Spacer()
-                    Text("\(readyCount)/\(max(players.filter(\.isConnected).count, 1)) ready")
+                    Text(CampStyle.text(locale, "\(readyCount)/\(max(players.filter(\.isConnected).count, 1)) ready", "Готовы \(readyCount) из \(max(players.filter(\.isConnected).count, 1))"))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
 
                 if let hostClientID, let hostName = players.first(where: { $0.clientID == hostClientID })?.displayName {
                     Label(
-                        localClientID == hostClientID ? "You are the host" : "Host: \(hostName)",
+                        localClientID == hostClientID ? CampStyle.text(locale, "You are the host", "Вы — хозяин комнаты") : CampStyle.text(locale, "Host: \(hostName)", "Хозяин — \(hostName)"),
                         systemImage: "crown.fill"
                     )
                     .font(.caption)
                     .foregroundColor(.yellow)
                 }
 
-                Text("Pick a color and mark Ready. The host starts the match once everyone is ready.")
+                Text(CampStyle.text(locale, "Pick a color and mark Ready. The host starts the match once everyone is ready.", "Выберите цвет и отметьте готовность. Хозяин начнёт партию, когда все будут готовы."))
                     .font(.caption)
                     .foregroundColor(.secondary)
 
@@ -999,13 +1036,14 @@ extension UI.GameBoard.PlayerSetupView.SharePlayLobbySection {
     }
 
     struct ReadOnlyLobbyPlayerRow: View {
+        @Environment(\.locale) private var locale
         let player: LobbyPlayerInfo
         let isHost: Bool
 
         var body: some View {
             let statusText: String = {
-                if !player.isConnected { return "Disconnected" }
-                return player.preferredColor?.defaultName ?? "Picking a color…"
+                if !player.isConnected { return CampStyle.text(locale, "Disconnected", "Нет связи") }
+                return player.preferredColor.map { CampStyle.colorName($0, locale: locale) } ?? CampStyle.text(locale, "Picking a color…", "Выбирает цвет…")
             }()
 
             let statusIcon: String = {
@@ -1052,6 +1090,7 @@ extension UI.GameBoard.PlayerSetupView.SharePlayLobbySection {
     }
 
     struct LobbyColorPicker: View {
+        @Environment(\.locale) private var locale
         let selectedColor: PlayerColor?
         let availableColors: [PlayerColor]
         let onSelect: (PlayerColor) -> Void
@@ -1060,7 +1099,7 @@ extension UI.GameBoard.PlayerSetupView.SharePlayLobbySection {
             Menu {
                 ForEach(availableColors, id: \.self) { color in
                     Button { onSelect(color) } label: {
-                        Label(color.defaultName, systemImage: "circle.fill")
+                        Label(CampStyle.colorName(color, locale: locale), systemImage: "circle.fill")
                             .foregroundColor(color.tint)
                     }
                 }
@@ -1091,6 +1130,7 @@ extension UI.GameBoard.PlayerSetupView.SharePlayLobbySection {
     }
 
     struct ReadyToggleButton: View {
+        @Environment(\.locale) private var locale
         let isReady: Bool
         let onToggle: () -> Void
 
@@ -1104,7 +1144,7 @@ extension UI.GameBoard.PlayerSetupView.SharePlayLobbySection {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isReady ? "Ready" : "Not ready")
+            .accessibilityLabel(isReady ? CampStyle.text(locale, "Ready", "Готов") : CampStyle.text(locale, "Not ready", "Не готов"))
         }
     }
 }
@@ -1113,6 +1153,7 @@ extension UI.GameBoard.PlayerSetupView.SharePlayLobbySection {
 
 extension UI.GameBoard.PlayerSetupView {
     struct SharePlaySection: View {
+        @Environment(\.locale) private var locale
         let statusText: String
         let participantCount: Int
         let isEligible: Bool
@@ -1141,17 +1182,17 @@ extension UI.GameBoard.PlayerSetupView {
                 }
 
                 if isConnected {
-                    Text("\(participantCount) participants")
+                    Text(CampStyle.text(locale, "\(participantCount) participants", "Участников: \(participantCount)"))
                         .font(.subheadline)
                         .foregroundColor(.secondary)
 
                     if let hostDisplayName {
-                        Label(isLocalHost ? "Host: You" : "Host: \(hostDisplayName)", systemImage: "crown.fill")
+                        Label(isLocalHost ? CampStyle.text(locale, "Host: You", "Вы — хозяин") : CampStyle.text(locale, "Host: \(hostDisplayName)", "Хозяин — \(hostDisplayName)"), systemImage: "crown.fill")
                             .font(.caption)
                             .foregroundColor(.yellow)
                     }
                 } else {
-                    Text("Play online with friends using FaceTime SharePlay.")
+                    Text(CampStyle.text(locale, "Play online with friends using FaceTime SharePlay.", "Играйте с друзьями во время звонка FaceTime."))
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
@@ -1164,20 +1205,20 @@ extension UI.GameBoard.PlayerSetupView {
 
                 if isConnected {
                     if isMatchStarted {
-                        Text("Waiting for game…")
+                        Text(CampStyle.text(locale, "Waiting for game…", "Ожидание партии…"))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     } else if canStartMatch {
                         Button {
                             onStartMatch()
                         } label: {
-                            Label("Start SharePlay Match", systemImage: "play.fill")
+                            Label(CampStyle.text(locale, "Start SharePlay Match", "Начать партию SharePlay"), systemImage: "play.fill")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.indigo)
                     } else {
-                        Text("Waiting for the host to start the match.")
+                        Text(CampStyle.text(locale, "Waiting for the host to start the match.", "Ожидаем, когда хозяин начнёт партию."))
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -1185,7 +1226,7 @@ extension UI.GameBoard.PlayerSetupView {
                     Button(role: .destructive) {
                         onLeave()
                     } label: {
-                        Label(isLocalHost ? "End SharePlay" : "Leave SharePlay", systemImage: "xmark.circle.fill")
+                        Label(isLocalHost ? CampStyle.text(locale, "End SharePlay", "Завершить SharePlay") : CampStyle.text(locale, "Leave SharePlay", "Выйти из SharePlay"), systemImage: "xmark.circle.fill")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -1194,7 +1235,7 @@ extension UI.GameBoard.PlayerSetupView {
                         Button {
                             onStartSharePlay()
                         } label: {
-                            Label("Start SharePlay", systemImage: "shareplay")
+                            Label(CampStyle.text(locale, "Start SharePlay", "Начать SharePlay"), systemImage: "shareplay")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
@@ -1203,7 +1244,7 @@ extension UI.GameBoard.PlayerSetupView {
                         Button {
                             isInvitePresented = true
                         } label: {
-                            Label("Invite to SharePlay", systemImage: "person.2.fill")
+                            Label(CampStyle.text(locale, "Invite to SharePlay", "Пригласить в SharePlay"), systemImage: "person.2.fill")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
@@ -1213,7 +1254,7 @@ extension UI.GameBoard.PlayerSetupView {
                         }
                     }
 
-                    Text(isEligible ? "Requires a FaceTime call." : "Invite others to start a FaceTime SharePlay session.")
+                    Text(isEligible ? CampStyle.text(locale, "Requires a FaceTime call.", "Требуется звонок FaceTime.") : CampStyle.text(locale, "Invite others to start a FaceTime SharePlay session.", "Пригласите друзей начать звонок FaceTime с SharePlay."))
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -1237,10 +1278,11 @@ private struct SharePlayInviteSheet: UIViewControllerRepresentable {
 }
 #else
 private struct SharePlayInviteSheet: View {
+    @Environment(\.locale) private var locale
     let activity: TundraClansSharePlayActivity
 
     var body: some View {
-        Text("SharePlay sharing UI is unavailable on this platform.")
+        Text(CampStyle.text(locale, "SharePlay sharing UI is unavailable on this platform.", "Приглашения через системный экран SharePlay недоступны на этом устройстве."))
             .padding()
     }
 }

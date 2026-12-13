@@ -1,6 +1,6 @@
-import SwiftUI
 import HunterGatherersCore
 import HunterGatherersGameLoop
+import SwiftUI
 
 enum CampFollowerMarker {
     typealias Choice = MeepleHighlights.AnchorHighlight
@@ -23,18 +23,24 @@ enum CampFollowerMarker {
 
     static func title(_ choice: Choice, rotation: Rotation, locale: Locale) -> String {
         func t(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
-        let role: String
+        let piece: Piece
         switch choice.kind {
-        case .hut: role = t("Hut", "Хижина")
-        case .meeple(.lying): role = t("Hunter", "Охотник")
-        case .meeple(.standing): role = choice.featureType.isRiver ? t("Fisher", "Рыбак") : t("Gatherer", "Собиратель")
+        case .hut: piece = .hut
+        case .meeple(let pose): piece = .tribeMember(pose)
         }
-        let point = GameBoardLogic.rotatedAnchorPoint(for: choice.anchor, in: CGRect(x: 0, y: 0, width: 1, height: 1), rotation: rotation)
-        let x = point.x - 0.5, y = point.y - 0.5
+        let role = CampTablePresentation.role(piece, terrain: choice.featureType, locale: locale)
+        let point = GameBoardLogic.rotatedAnchorPoint(
+            for: choice.anchor, in: CGRect(x: 0, y: 0, width: 1, height: 1), rotation: rotation)
+        let x = point.x - 0.5
+        let y = point.y - 0.5
         let region: String
-        if max(abs(x), abs(y)) < 0.13 { region = t("center", "центр") }
-        else if abs(x) > abs(y) { region = x > 0 ? t("east", "восток") : t("west", "запад") }
-        else { region = y > 0 ? t("south", "юг") : t("north", "север") }
+        if max(abs(x), abs(y)) < 0.13 {
+            region = t("center", "центр")
+        } else if abs(x) > abs(y) {
+            region = x > 0 ? t("east", "восток") : t("west", "запад")
+        } else {
+            region = y > 0 ? t("south", "юг") : t("north", "север")
+        }
         return "\(role) · \(region)"
     }
 }

@@ -16,11 +16,6 @@ struct HunterGatherers: App {
         HunterGatherers.Registry.configure()
     }
 
-#if os(macOS)
-    // Shared with UI.GameBoard.Container (same key) so the menu/⌘⌥S toggle and the sidebar stay in sync.
-    @AppStorage("macSidebarVisible") private var sidebarVisible: Bool = true
-#endif
-
     @AppStorage("tundra.shared.language") private var language = "system"
     @Environment(\.locale) private var systemLocale
     private var locale: Locale { language == "system" ? systemLocale : Locale(identifier: language) }
@@ -32,7 +27,7 @@ struct HunterGatherers: App {
         }
         .defaultSize(width: 1180, height: 790)
         .windowResizability(.contentMinSize)
-        .commands { CampMacCommands(); macCommands }
+        .commands { CampMacCommands() }
         Settings {
             let module = HunterGatherers.Registry.optionalResolve(UI.GameBoard.Module.self)
             CampSettings(state: module?.states.compactMap { $0 as? UI.GameBoard.GameBoardState }.first)
@@ -59,18 +54,6 @@ struct HunterGatherers: App {
         .environment(\.locale, locale)
         .preferredColorScheme(.dark)
     }
-
-#if os(macOS)
-    @CommandsBuilder
-    private var macCommands: some Commands {
-        CommandGroup(after: .sidebar) {
-            Button(sidebarVisible ? CampStyle.text(locale, "Hide clans sidebar", "Скрыть панель кланов") : CampStyle.text(locale, "Show clans sidebar", "Показать панель кланов")) {
-                sidebarVisible.toggle()
-            }
-            .keyboardShortcut("s", modifiers: [.command, .option])
-        }
-    }
-#endif
 
     private func splash() -> some View {
         UI.Splash()

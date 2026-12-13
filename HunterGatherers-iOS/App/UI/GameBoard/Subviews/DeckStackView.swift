@@ -10,7 +10,8 @@ struct DeckStackView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        let name = type == .regular ? CampStyle.text(locale, "Land", "Земли") : CampStyle.text(locale, "Menhirs", "Менгиры")
+        let name =
+            type == .regular ? CampStyle.text(locale, "Land", "Земли") : CampStyle.text(locale, "Menhirs", "Менгиры")
         VStack(alignment: .leading, spacing: 7) {
             Label(name, systemImage: type == .regular ? "square.3.layers.3d" : "mountain.2")
                 .font(.caption.weight(.medium)).foregroundStyle(CampStyle.muted)
@@ -18,9 +19,16 @@ struct DeckStackView: View {
                 Text("\(remaining)").font(CampStyle.heading(27)).foregroundStyle(CampStyle.paper)
                 Text("/ \(total)").font(.caption).foregroundStyle(CampStyle.muted)
             }
-            if inHand > 0 { Text(CampStyle.text(locale, "One in hand", "Один в руке")).font(.caption2).foregroundStyle(CampStyle.gold) }
+            if inHand > 0 {
+                Text(CampStyle.text(locale, "One in hand", "Один в руке")).font(.caption2).foregroundStyle(
+                    CampStyle.gold)
+            }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-        .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 10))
-        .accessibilityElement(children: .combine)
+            .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10).strokeBorder(
+                    isActive ? CampStyle.gold.opacity(0.55) : CampStyle.line)
+            )
+            .accessibilityElement(children: .combine)
     }
 }

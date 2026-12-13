@@ -43,13 +43,20 @@ final class VisualLocalWindowTests: XCTestCase {
         try attachWindow(app, after: "local.start", named: platform + "-local-setup")
         choose("local.start")
         try attachWindow(app, after: "board.turn", named: platform + "-first-turn")
+        let turn = app.descendants(matching: .any)["board.turn"].firstMatch
+        let first = turn.label
+        XCTAssertFalse(first.isEmpty)
         choose("board.nextCell")
         choose("board.place")
         choose("board.pass")
+        // A menhir can grant an extra turn. Chronicle below verifies the confirmed placement even then.
         choose("board.settings")
         try attachWindow(app, after: "board.settings.title", named: platform + "-settings")
         choose("board.settings.close")
         choose("board.history")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Placed a land tile"))
+            .firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Debug Slot Info")).firstMatch.exists)
         try attachWindow(app, after: "board.history.title", named: platform + "-chronicle")
     }
 }

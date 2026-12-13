@@ -12,7 +12,7 @@ struct CampLocalSetup: View {
     let remove: (UUID) -> Void
     let changeColor: (UUID, PlayerColor) -> Void
     let changeSymbol: (UUID, String) -> Void
-    let begin: ([UI.GameBoard.PlayerConfig], GameRuleset, TileDatabaseMode, Bool) async throws -> Void
+    let begin: @MainActor ([UI.GameBoard.PlayerConfig], GameRuleset, TileDatabaseMode, Bool) async throws -> Void
 
     @Binding var ruleset: String
     @State var edition: TileDatabaseMode
@@ -48,10 +48,15 @@ struct CampLocalSetup: View {
                             HStack {
                                 Text(verbatim: t("Tile edition", "Издание тайлов")).font(.subheadline)
                                 Spacer(minLength: 4)
-                                Picker(t("Tile edition", "Издание тайлов"), selection: $edition) {
-                                    Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97")).tag(TileDatabaseMode.new)
-                                    Text(verbatim: t("Ancient Trails · 95", "Древние тропы · 95")).tag(TileDatabaseMode.legacy)
-                                }.labelsHidden().pickerStyle(.menu).accessibilityIdentifier("local.edition")
+                                if ruleset == GameRuleset.classic.rawValue {
+                                    Picker(t("Tile edition", "Издание тайлов"), selection: $edition) {
+                                        Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97")).tag(TileDatabaseMode.new)
+                                        Text(verbatim: t("Ancient Trails · 95", "Древние тропы · 95")).tag(TileDatabaseMode.legacy)
+                                    }.labelsHidden().pickerStyle(.menu).accessibilityIdentifier("local.edition")
+                                } else {
+                                    Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97"))
+                                        .foregroundStyle(CampStyle.muted).accessibilityIdentifier("local.tundra.edition")
+                                }
                             }
                             .padding(12).background(CampStyle.surface, in: RoundedRectangle(cornerRadius: 10))
                         }.frame(maxWidth: .infinity, alignment: .topLeading)
@@ -132,11 +137,18 @@ struct CampLocalSetup: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 11))
-        .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(focusedName == player.id ? CampStyle.gold : CampStyle.line) }
+        .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(focusedName == player.id ? CampStyle.gold : CampStyle.controlEdge) }
     }
 
     private func displayName(_ player: UI.GameBoard.PlayerConfig) -> String {
-        player.name == player.color.defaultName ? CampStyle.colorName(player.color, locale: locale) : player.name
+        guard player.name == player.color.defaultName else { return player.name }
+        switch player.color {
+        case .yellow: return t("Cedar", "Кедр")
+        case .red: return t("Ember", "Искра")
+        case .blue: return t("River", "Река")
+        case .green: return t("Willow", "Ива")
+        case .violet: return t("Twilight", "Сумерки")
+        }
     }
 
     private func start(replace: Bool) {
@@ -148,10 +160,13 @@ struct CampLocalSetup: View {
             clan.name = name.isEmpty ? CampStyle.colorName(original.color, locale: locale) : name
             return clan
         }
+        let rules = GameRuleset(rawValue: ruleset) ?? .tundra
+        let chosenEdition = rules == .classic ? edition : .new
+        let beginTable = begin
         starting = true
         Task { @MainActor in
             defer { starting = false }
-            do { try await begin(configs, GameRuleset(rawValue: ruleset) ?? .tundra, edition, replace) }
+            do { try await beginTable(configs, rules, chosenEdition, replace) }
             catch CampSaveError.existingTable { confirmReplace = true }
             catch { loadFailed = true }
         }

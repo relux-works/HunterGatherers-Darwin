@@ -122,7 +122,9 @@ extension UI.GameBoard {
                 isMultiplayerPaused: multiplayerHUDInfo?.pauseOverlay != nil,
                 isInputEnabled: isGameInputEnabled,
                 viewerPlayerColor: viewerPlayerColor,
-                displayNameOverrides: multiplayerHUDInfo?.playerDisplayNames ?? Dictionary(uniqueKeysWithValues: state.setupPlayers.map { ($0.color, $0.name) }),
+                displayNameOverrides: multiplayerHUDInfo?.playerDisplayNames ?? state.setupPlayers.reduce(into: [:]) { names, clan in
+                    if names[clan.color] == nil { names[clan.color] = clan.name }
+                },
                 onPlaceTile: placeTile,
                 onRotatePlacedTile: rotatePlacedTile,
                 onPlaceMeeple: placeMeeple,

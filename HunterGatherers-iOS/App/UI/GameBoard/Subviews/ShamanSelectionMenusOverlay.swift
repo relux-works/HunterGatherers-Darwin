@@ -1,6 +1,6 @@
-import SwiftUI
 import HunterGatherersCore
 import HunterGatherersGameLoop
+import SwiftUI
 
 extension UI.GameBoard.BoardView {
     struct ShamanSelectionMenusOverlay: View {
@@ -42,7 +42,8 @@ extension UI.GameBoard.BoardView {
             guard feature.occupants.indices.contains(target.occupantIndex) else { return nil }
 
             let occupant = feature.occupants[target.occupantIndex]
-            guard let coordinate = occupant.placement?.coordinate ?? deterministicFallbackCoordinate(for: feature) else { return nil }
+            guard let coordinate = occupant.placement?.coordinate ?? deterministicFallbackCoordinate(for: feature)
+            else { return nil }
             guard let tile = board.tile(at: coordinate) else { return nil }
 
             let scaledTileSize = tileSize * zoom
@@ -54,7 +55,8 @@ extension UI.GameBoard.BoardView {
                 height: scaledTileSize
             )
 
-            let anchor = resolvedAnchor(for: occupant, featureID: target.featureID, coordinate: coordinate, tile: tile)
+            let anchor = resolvedAnchor(
+                for: occupant, featureID: target.featureID, coordinate: coordinate, tile: tile)
             return GameBoardLogic.rotatedAnchorPoint(for: anchor, in: rect, rotation: tile.instance.rotation)
         }
 
@@ -79,7 +81,8 @@ extension UI.GameBoard.BoardView {
 
             let fallbackConnectionID: Int? = {
                 guard let mapping = topology.tileFeatures[coordinate] else { return nil }
-                return mapping
+                return
+                    mapping
                     .compactMap { connectionID, mappedFeatureID in
                         mappedFeatureID == featureID ? connectionID : nil
                     }
@@ -97,7 +100,8 @@ extension UI.GameBoard.BoardView {
             }
 
             if let fallbackConnectionID,
-               let connection = tile.definition.connections.first(where: { $0.id == fallbackConnectionID }) {
+                let connection = tile.definition.connections.first(where: { $0.id == fallbackConnectionID })
+            {
                 return anchorLookup[fallbackConnectionID] ?? GameBoardLogic.fallbackVisualAnchor(for: connection)
             }
 

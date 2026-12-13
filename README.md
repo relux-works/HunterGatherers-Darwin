@@ -41,7 +41,7 @@ The [outstanding release decisions](UNRESOLVED_QUESTIONS.md) cover licensing, pu
 
 ## Native iOS and macOS
 
-The Apple app uses SwiftUI and the original Relux game loop for hot-seat and Apple-only SharePlay games. Shared tables join the same authoritative room as web and Android players, including chat, board pins and opt-in voice. The two gameplay modes are available locally and online. Для сборки и проверки Apple-версии на Mac выполните команды ниже.
+In the native camp, **Local game** starts a pass-and-play table for two to five people. **Continue saved game** resumes the original board, rules and clans. **Shared table** connects friends on Apple, web and Android. The **Field guide** explains the rules. **More ways to play** opens the original Apple-only SharePlay and relay options. [Canonical source repository](https://github.com/relux-works/HunterGatherers-Darwin)
 
 Install Xcode 26+ with the iOS Simulator runtime, Node 22+, Python 3 and Git. From the repository root:
 
@@ -57,10 +57,13 @@ Choose the `app-ios` scheme and an iPhone simulator, or `app-macos` for the desk
 
 ## 🧪 Testing
 
-Tests live in the `Modules/HunterGatherersCore` Swift package: `Tests/` covers the core engine target, and `GameLoopTests/` covers the game loop saga target. The `app-ios` scheme uses the shared plan `TundraClans.xctestplan` (linked in `TundraClans.xcodeprojless`). Run the whole suite headlessly with:
-```bash
-xcodebuild test -scheme app-ios -testPlan TundraClans -destination 'platform=iOS Simulator,name=iPhone 17' | xcbeautify
+The `Modules/HunterGatherersCore` Swift package tests the core engine in `Tests/` and the game loop in `GameLoopTests/`. The `app-ios` scheme uses the shared plan `TundraClans.xctestplan` (linked in `TundraClans.xcodeprojless`). For the original test plan and the shared-table and local-window UI checks on a disposable simulator, run the following command after installing the generators.
+
+```sh
+.scripts/apple/check-mac.sh ios-test
 ```
+
+The manual **Native Apple game** workflow also launches a local macOS game under its own test bundle identifier. Named app-window PNGs are published in the **native-apple-game-windows** artifact when captured. See the [Apple guide](Docs/11_Apple_Shared_Tables.md) for output paths, keyboard shortcuts and physical-device checks.
 
 ---
 
@@ -73,23 +76,16 @@ covering every tile definition ID in `Specs/tile_db_new.json` (97 today).
 | Skin | Namespace | Look |
 | --- | --- | --- |
 | `Living Ink` | `TILES_ILLUSTRATED` | Muted woodcut illustration |
-| `Woodcut` (default) | `TILES_RASTER` | The same illustrated art, pre-rendered to PNG at 384/768/1152 pixels |
+| `Woodcut` | `TILES_RASTER` | The same illustrated art, pre-rendered to PNG at 384/768/1152 pixels |
 | `Northern paintings` | `TILES_TUNDRA` | The project’s original northern terrain, exported from the shared portable renderer |
 | `Scout Marks` | `TILES_DEBUG_SVG1` | Flat diagram with edge-slot labels; useful for topology debugging |
 
-Players switch skins from the in-game settings gear (`Tile Art`); the choice persists via
-`GameBoardPreferenceKey.tileSkin`. `TileSkin` (`HunterGatherers-iOS/App/UI/GameBoard/TileSkin.swift`)
-owns the namespace mapping, and `GameBoardView` is the single render site that consumes it.
-
-Rendering modes are `Trail Map` (skeleton) and `Living Lands` (artwork). Tile sets are
-`Ancient Trails` (legacy database) and `New Horizons` (current database). Menu names are
-separate from persisted identifiers, so existing preferences remain readable.
+Choose **Table settings → Tile artwork** to switch skins or select the diagrammatic map. **HG Classic** can play either **Ancient Trails** (95 definitions) or **New Horizons** (97). Each save carries its original setup, and the local artwork preference is remembered for each ruleset. `TileSkin` maps stored selections to the asset catalog.
 
 ### Raster comparison and asset tools
 
-To compare scrolling on the same board, open settings using the gear, select `Living Lands`, and switch
-`Tile Art` between `Living Ink` (SVG) and `Woodcut` (PNG). Woodcut is the default for new or
-missing preferences; an explicitly saved artwork choice is preserved.
+To compare scrolling on the same board, switch **Tile artwork** between **Living Ink** (SVG)
+and **Woodcut** (PNG). The app remembers the artwork choice for each ruleset.
 Raster rendering selects a discrete resolution using tile size, zoom, and display scale; the
 maximum 1152-pixel level covers 4x zoom on a 3x screen. SVGs remain the authoring source.
 

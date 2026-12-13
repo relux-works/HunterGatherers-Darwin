@@ -145,6 +145,7 @@ extension UI.GameBoard {
         @Environment(\.colorSchemeContrast) private var contrast
 #if os(macOS)
         @Environment(\.controlActiveState) private var windowActivity
+        @FocusState private var mapHasKeyFocus: Bool
 #endif
         @Environment(\.dynamicTypeSize) private var textSize
         @ScaledMetric(relativeTo: .title3) private var turnTitleSize: CGFloat = 23
@@ -305,6 +306,12 @@ extension UI.GameBoard {
             var commands = CampBoardCommands()
             commands.history = { isLogVisible = true }
             commands.settings = { isDebugMenuVisible = true }
+            if cameraAvailable {
+                if zoom < maxZoom { commands.zoomIn = { zoomInViaHUD() } }
+                if zoom > minZoom { commands.zoomOut = { zoomOutViaHUD() } }
+                if cameraNeedsReset { commands.resetCamera = { resetCameraViaHUD() } }
+                commands.pan = { direction in panCamera(direction) }
+            }
             if canChoose {
                 commands.rotate = { rotateClockwise() }
                 if !placementCells.isEmpty { commands.nextCell = { selectNextCell() } }
@@ -321,7 +328,7 @@ extension UI.GameBoard {
 		            let stack = BoardLayerStack(
 		                boardCanvas: AnyView(ZStack {
                         CampBoardSurface(offset: boardOffset, side: tileSize * zoom, cells: canChoose ? placementCells : [], selected: dragCoordinate)
-                        boardCanvas
+                        interactiveMap
                     }),
 		                lastMovesHighlightsOverlay: AnyView(lastMovesHighlightsOverlay),
 		                gestureLayer: AnyView(gestureLayer),
@@ -533,6 +540,29 @@ extension UI.GameBoard {
 
 	            return view
 	        }
+
+        @ViewBuilder private var interactiveMap: some View {
+#if os(macOS)
+            boardCanvas
+                .focusable()
+                .focused($mapHasKeyFocus)
+                .accessibilityHint(t("When the map has keyboard focus, use the arrow keys to pan.", "Когда карта в фокусе, её можно перемещать клавишами со стрелками."))
+                .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow]) { press in
+                    guard mapHasKeyFocus, let pan = sceneCommands?.pan,
+                          press.modifiers.intersection([.command, .option, .control, .shift]).isEmpty else { return .ignored }
+                    switch press.key {
+                    case .upArrow: pan(.up)
+                    case .downArrow: pan(.down)
+                    case .leftArrow: pan(.left)
+                    case .rightArrow: pan(.right)
+                    default: return .ignored
+                    }
+                    return .handled
+                }
+#else
+            boardCanvas
+#endif
+        }
 
         private var boardCanvas: some View {
             Canvas { context, size in
@@ -1000,9 +1030,16 @@ extension UI.GameBoard {
 
         private var cameraButtons: some View {
             HStack(spacing: 0) {
-                tool(t("Zoom out", "Отдалить"), icon: "minus", id: "board.zoomOut", action: zoomOutViaHUD).disabled(zoom <= minZoom)
-                tool(t("Zoom in", "Приблизить"), icon: "plus", id: "board.zoomIn", action: zoomInViaHUD).disabled(zoom >= maxZoom)
+                tool(t("Zoom out", "Отдалить"), icon: "minus", id: "board.zoomOut", action: zoomOutViaHUD)
+                    .disabled(!cameraAvailable || zoom <= minZoom)
+                tool(t("Zoom in", "Приблизить"), icon: "plus", id: "board.zoomIn", action: zoomInViaHUD)
+                    .disabled(!cameraAvailable || zoom >= maxZoom)
+#if os(macOS)
+                    // The menu owns Command-Plus. The same key without Shift on a US keyboard also zooms in.
+                    .keyboardShortcut(zoomInAlias)
+#endif
                 tool(t("Center map", "К центру карты"), icon: "scope", id: "board.center", action: resetCameraViaHUD)
+                    .disabled(!cameraAvailable || !cameraNeedsReset)
             }
         }
 
@@ -1029,15 +1066,24 @@ extension UI.GameBoard {
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         if let active {
+                            let name = CampTablePresentation.name(active.id, overrides: playerNames, locale: locale)
+                            let announcement = CampTablePresentation.turnAnnouncement(name: name, phase: state.phase, locale: locale)
                             HStack(spacing: 7) {
                                 let emblem = isMultiplayerMatchActive ? nil : state.setupPlayers.first { $0.color == active.id }?.symbol
                                 Image(systemName: CampTablePresentation.emblem(emblem)).font(.caption.weight(.bold))
                                     .foregroundStyle(CampStyle.night).frame(width: 24, height: 24)
                                     .background(active.id.tint, in: Circle()).accessibilityHidden(true)
-                                Text(CampTablePresentation.name(active.id, overrides: playerNames, locale: locale))
+                                Text(verbatim: name)
                                     .font(CampStyle.heading(turnTitleSize)).foregroundStyle(CampStyle.paper)
-                                if state.phase != .finalScoring { Text(t("Clan turn", "Ход клана")).font(.caption).foregroundStyle(CampStyle.muted) }
-                            }.accessibilityElement(children: .combine).accessibilityIdentifier("board.turn")
+                                    .accessibilityLabel(Text(verbatim: announcement.label))
+                                    .accessibilityValue(Text(verbatim: announcement.value))
+                                    .accessibilityAddTraits(.isHeader)
+                                    .accessibilityIdentifier("board.turn")
+                                if state.phase != .finalScoring {
+                                    Text(t("Clan turn", "Ход клана")).font(.caption).foregroundStyle(CampStyle.muted)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                         }
                         if let tile = state.currentTile, state.phase == .placement {
                             Text(CampTablePresentation.landscape(tile, locale: locale))
@@ -1149,6 +1195,38 @@ extension UI.GameBoard {
             opponentFollowTask = nil
             opponentFollowReturnState = nil
         }
+
+        private var cameraAvailable: Bool {
+            !isCameraAnimating && boardSize.width > 0 && boardSize.height > 0 && state.phase != .setup
+        }
+
+        private var cameraNeedsReset: Bool {
+            let target = GameBoardCameraHUDLogic.resetTarget()
+            return abs(zoom - target.zoom) > 0.0001 || boardOffset != target.offset
+        }
+
+#if os(macOS)
+        private var zoomInAlias: KeyboardShortcut? {
+            guard sceneCommands?.zoomIn != nil else { return nil }
+            return KeyboardShortcut("=", modifiers: .command)
+        }
+
+        private func panCamera(_ direction: MoveCommandDirection) {
+            guard cameraAvailable else { return }
+            let step = tileSize * zoom
+            var target = boardOffset
+            // Moving the viewpoint north moves the map down inside the viewport.
+            switch direction {
+            case .up: target.height += step
+            case .down: target.height -= step
+            case .left: target.width += step
+            case .right: target.width -= step
+            @unknown default: return
+            }
+            cancelOpponentFollow()
+            animateCamera(to: zoom, offset: target)
+        }
+#endif
 
         private func zoomInViaHUD() {
             zoomViaHUD(factor: zoomHUDStepFactor)

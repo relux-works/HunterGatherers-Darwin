@@ -32,6 +32,7 @@ if [[ $mode == preflight ]]; then exit 0; fi
 scratch="$root/.temp/apple"
 derived="$scratch/DerivedData"
 if [[ $mode == macos-visual ]]; then derived="$scratch/MacVisualDerivedData"; fi
+if [[ $mode == ios-build ]]; then derived="$scratch/SimulatorBuild"; fi
 base=(xcodebuild -project "$root/TundraClans.xcodeproj" -configuration Debug -scmProvider system -clonedSourcePackagesDirPath "$scratch/SourcePackages" -derivedDataPath "$derived")
 window_test() {
     local group=$1 result=$2 status=0 export_status=0
@@ -52,7 +53,7 @@ case "$mode" in
    window_test macos-local "$fixture/MacWindows.xcresult" "${base[@]}" -scheme app-macos-visual \
        -destination 'platform=macOS' PROJECT_BUNDLE_ID_BASE=org.tundraclans.visual
    ;;
- ios-build) "${base[@]}" -scheme app-ios -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build ;;
+ ios-build) "${base[@]}" -scheme app-ios -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build ;;
  ios-test)
    template=${2:-}
    if [[ -n $template ]]; then [[ $template =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] || usage; fi

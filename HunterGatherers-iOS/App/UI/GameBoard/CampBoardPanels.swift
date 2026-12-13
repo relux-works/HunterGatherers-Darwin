@@ -190,17 +190,20 @@ extension UI.GameBoard {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
                         HStack(alignment: .top, spacing: 14) {
-                            Image(systemName: row.symbol).frame(width: 20).foregroundStyle(CampStyle.gold)
+                            Image(systemName: row.symbol).frame(width: 20).foregroundStyle(CampStyle.gold).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(row.title).font(.body.weight(.medium)).foregroundStyle(CampStyle.paper)
+                                Text(verbatim: row.title).font(.body.weight(.medium)).foregroundStyle(CampStyle.paper)
+                                    .accessibilityLabel(Text(verbatim: row.title))
+                                    .accessibilityValue(Text(verbatim: row.accessibilityValue(locale: locale)))
+                                    .accessibilityIdentifier("board.history.event")
                                 if !row.detail.isEmpty {
-                                    Text(row.detail).font(.subheadline).foregroundStyle(CampStyle.muted)
+                                    Text(row.detail).font(.subheadline).foregroundStyle(CampStyle.muted).accessibilityHidden(true)
                                 }
                             }
                             Spacer(minLength: 4)
                             Text(row.date, style: .time).font(.caption.monospacedDigit()).foregroundStyle(
-                                CampStyle.muted)
-                        }.padding(.vertical, 13).accessibilityElement(children: .combine)
+                                CampStyle.muted).accessibilityHidden(true)
+                        }.padding(.vertical, 13)
                         Divider().overlay(CampStyle.line)
                     }
                 }

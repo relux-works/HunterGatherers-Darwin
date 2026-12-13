@@ -81,6 +81,10 @@ struct CampBoardCommands {
     var nextCell: (() -> Void)? = nil
     var rotate: (() -> Void)? = nil
     var confirm: (() -> Void)? = nil
+    var zoomIn: (() -> Void)?
+    var zoomOut: (() -> Void)?
+    var resetCamera: (() -> Void)?
+    var pan: ((MoveCommandDirection) -> Void)?
     var history: (() -> Void)? = nil
     var settings: (() -> Void)? = nil
 }
@@ -130,6 +134,19 @@ struct CampMacCommands: Commands {
             Button(sidebarVisible ? t("Hide clans sidebar", "Скрыть панель кланов") : t("Show clans sidebar", "Показать панель кланов")) {
                 sidebarVisible.toggle()
             }.keyboardShortcut("s", modifiers: [.command, .option]).disabled(board == nil)
+            Divider()
+            Button(t("Zoom in", "Приблизить")) { board?.zoomIn?() }
+                .keyboardShortcut("+", modifiers: .command).disabled(board?.zoomIn == nil)
+            Button(t("Zoom out", "Отдалить")) { board?.zoomOut?() }
+                .keyboardShortcut("-", modifiers: .command).disabled(board?.zoomOut == nil)
+            Button(t("Reset map view", "Вернуть исходный вид карты")) { board?.resetCamera?() }
+                .keyboardShortcut("0", modifiers: .command).disabled(board?.resetCamera == nil)
+            Menu(t("Pan map", "Переместиться по карте")) {
+                Button(t("North", "На север")) { board?.pan?(.up) }
+                Button(t("East", "На восток")) { board?.pan?(.right) }
+                Button(t("South", "На юг")) { board?.pan?(.down) }
+                Button(t("West", "На запад")) { board?.pan?(.left) }
+            }.disabled(board?.pan == nil)
         }
         CommandGroup(replacing: .help) {
             Button(t("Tundra Clans field guide", "Полевой справочник Tundra Clans")) { openWindow(id: "camp.guide") }

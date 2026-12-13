@@ -23,11 +23,39 @@ jobs:
       - name: Build native macOS app and test Swift packages
         id: mac_build
         run: .scripts/apple/check-mac.sh macos
+      - name: Verify ordinary Mac app ZIP
+        id: mac_zip
+        run: |
+          zip_path=$(python3 .scripts/apple/package-app.py macos)
+          printf 'archive=%s\n' "$zip_path" >> "$GITHUB_OUTPUT"
+      - name: Retain signed Mac QA app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.mac_zip.outputs.archive }}
+          include-hidden-files: true
+          archive: false
+          if-no-files-found: error
       - name: Play a local match in an isolated native Mac window
+        if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
         run: .scripts/apple/check-mac.sh macos-visual
       - name: Exercise iOS with a real shared table on an isolated simulator
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
         run: .scripts/apple/check-mac.sh ios-test
+      - name: Build and verify standalone iPhone Simulator app ZIP
+        id: sim_zip
+        if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
+        run: |
+          .scripts/apple/check-mac.sh ios-build
+          zip_path=$(python3 .scripts/apple/package-app.py simulator)
+          printf 'archive=%s\n' "$zip_path" >> "$GITHUB_OUTPUT"
+      - name: Retain signed iPhone Simulator QA app
+        if: ${{ !cancelled() && steps.sim_zip.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.sim_zip.outputs.archive }}
+          include-hidden-files: true
+          archive: false
+          if-no-files-found: error
       - name: Retain Apple test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

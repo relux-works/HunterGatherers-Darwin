@@ -71,6 +71,19 @@ final class CampTablePresentationTests: XCTestCase {
         XCTAssertEqual(CampTablePresentation.role(.hut, terrain: .riverSystem, locale: ru), "Хижина")
     }
 
+    // The accessible turn includes the actual seat and phase. A finished game names no active seat.
+    func testTurnAnnouncementFollowsTheGamePhase() {
+        let first = CampTablePresentation.turnAnnouncement(name: "Cedar", phase: .placement, locale: en)
+        XCTAssertEqual(first.label, "Clan turn")
+        XCTAssertEqual(first.value, "Cedar · Place a land tile")
+        let claim = CampTablePresentation.turnAnnouncement(name: "Кедр", phase: .meepleAction, locale: ru)
+        XCTAssertEqual(claim.label, "Ход клана")
+        XCTAssertEqual(claim.value, "Кедр · Выбрать роль или пропустить")
+        let end = CampTablePresentation.turnAnnouncement(name: "Кедр", phase: .finalScoring, locale: ru)
+        XCTAssertEqual(end.label, "Итоги партии")
+        XCTAssertEqual(end.value, "Партия завершена")
+    }
+
     // Historical records include raw topology/debug data. Only player events and real score numbers appear.
     func testHistoricalJournalWithTiedScore() throws {
         let names: [PlayerColor: String] = [.red: "Ruby", .yellow: "Sunny"]
@@ -85,6 +98,8 @@ final class CampTablePresentationTests: XCTestCase {
         let row = try XCTUnwrap(CampTablePresentation.history(placement, names: names, locale: ru))
         XCTAssertEqual(row.title, "Выложен тайл местности")
         XCTAssertEqual(row.detail, "Ruby")
+        XCTAssertTrue(row.accessibilityValue(locale: ru).hasPrefix("Ruby · "))
+        XCTAssertFalse(row.accessibilityValue(locale: ru).contains("REG_"))
         let score = GameLogEvent(
             category: .scoring, message: "Scored 5 on riverSystem", detail: "Winners: YELLOW, RED")
         let scored = try XCTUnwrap(CampTablePresentation.history(score, names: names, locale: en))

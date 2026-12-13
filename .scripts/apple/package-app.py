@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Package an ordinary ad-hoc-signed Apple Debug build and verify the extracted app."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import plistlib
+import re
+import stat
+import subprocess
+import tempfile
+
+TARGETS = {
+    "macos": ("do.waio.hg.app-macos", "MacOSX", "macosx", "MACOS", "macOS", "DerivedData/Build/Products/Debug"),
+    "simulator": ("do.waio.hg.app-ios", "iPhoneSimulator", "iphonesimulator", "IOSSIMULATOR", "iOS-Simulator", "SimulatorBuild/Build/Products/Debug-iphonesimulator"),
+}
+PRIVATE_NAMES = {".git", ".temp", ".env", ".ssh", ".netrc", ".npmrc", "credentials.json", "seat.json", "room.json", "server-url", "xcuserdata",
+                 "id_rsa", "id_ed25519", "native-rooms-v1.xml", "native-table-v1.xml", "embedded.provisionprofile",
+                 "xctest.framework", "xctestcore.framework", "xctautomationsupport.framework",
+                 "xcuiautomation.framework", "libxctestbundleinject.dylib"}
+PRIVATE_SUFFIXES = (".xctest", ".xctestrun", ".xctestplan", ".xcresult", ".dsym", ".xcarchive", ".sqlite", ".sqlite-wal",
+                    ".sqlite-shm", ".keychain", ".keychain-db", ".p8", ".p12", ".pfx", ".pem", ".key", ".mobileprovision")
+
+
+def bundle_executable(app, target):
+    bundle_id, platform_name, sdk_name, *_ = TARGETS[target]
+    contents = app / "Contents" if target == "macos" else app
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    if (app.name != "TundraClans.app" or info.get("CFBundlePackageType") != "APPL"
+            or info.get("CFBundleIdentifier") != bundle_id or info.get("CFBundleExecutable") != "TundraClans"):
+        raise ValueError("Expected the ordinary Tundra Clans application")
+    if info.get("DTPlatformName") != sdk_name or info.get("CFBundleSupportedPlatforms") != [platform_name]:
+        raise ValueError("Application plist targets a different platform")
+    if target == "simulator" and 1 not in info.get("UIDeviceFamily", []):
+        raise ValueError("Simulator application does not support iPhone")
+    exe = contents / "MacOS/TundraClans" if target == "macos" else contents / "TundraClans"
+    if not exe.is_file() or exe.is_symlink() or not os.access(exe, os.X_OK):
+        raise ValueError("Missing or nonexecutable game binary")
+    return exe
+
+
+def inspect_files(app):
+    entries = {}
+    for entry in app.rglob("*"):
+        name = entry.name.lower()
+        if name in PRIVATE_NAMES or name.startswith(".env.") or name.endswith(PRIVATE_SUFFIXES):
+            raise ValueError("Test, signing or private-state artifact found in application")
+        mode = entry.lstat().st_mode
+        if entry.is_symlink():
+            link = os.readlink(entry)
+            if Path(link).is_absolute() or not entry.resolve(strict=True).is_relative_to(app):
+                raise ValueError("Bundle symlink points outside application")
+            content = link
+        elif stat.S_ISDIR(mode):
+            content = None
+        elif stat.S_ISREG(mode):
+            with entry.open("rb") as stream:
+                digest = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            content = digest.digest()
+        else:
+            raise ValueError("Unexpected special file in application")
+        entries[entry.relative_to(app)] = (mode, content)
+    return entries
+
+
+def inspect_signed_app(app, target):
+    binary = bundle_executable(app, target)
+    archs = subprocess.check_output(["xcrun", "lipo", "-archs", str(binary)], text=True).split()
+    if not archs or len(archs) != len(set(archs)) or not set(archs) <= {"x86_64", "arm64", "arm64e"}:
+        raise ValueError("Unexpected application architecture")
+    for arch in archs:
+        commands = subprocess.check_output(["xcrun", "vtool", "-arch", arch, "-show-build", str(binary)], text=True)
+        if re.findall(r"^\s*platform\s+(\S+)\s*$", commands, re.M) != [TARGETS[target][3]]:
+            raise ValueError("Executable does not target the expected Apple platform")
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    identity = subprocess.check_output(["codesign", "--display", "--verbose=4", str(app)], stderr=subprocess.STDOUT, text=True)
+    if not re.search(r"^Signature=adhoc$", identity, re.M):
+        raise ValueError("QA application must have an ad-hoc signature")
+    return sorted(archs), inspect_files(app)
+
+
+def package(target, scratch):
+    product = scratch / TARGETS[target][5] / "TundraClans.app"
+    app = product.resolve(strict=True)
+    if product.is_symlink() or not app.is_relative_to(scratch.resolve(strict=True)):
+        raise ValueError("Selected app must come directly from this build tree")
+    archs, original = inspect_signed_app(app, target)
+    output = scratch / "app-zips"
+    output.mkdir(exist_ok=True)
+    name = "Tundra-Clans-" + TARGETS[target][4] + "-QA-" + "-".join(archs) + ".zip"
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        temp = Path(temp)
+        archive = temp / name
+        subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(archive)], check=True)
+        extracted = temp / "readback"
+        extracted.mkdir()
+        subprocess.run(["ditto", "-x", "-k", str(archive), str(extracted)], check=True)
+        restored = extracted / app.name
+        if inspect_signed_app(restored, target) != (archs, original):
+            raise ValueError("ZIP changed game contents, executable modes or links")
+        archive.replace(output / name)
+    return output / name
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=TARGETS)
+    args = parser.parse_args()
+    print(package(args.target, Path(__file__).resolve().parents[2] / ".temp/apple"))

@@ -3,6 +3,12 @@
 > Institutional memory. Concise, factual, high-signal.
 > Newest entries first. One block per insight.
 
+## 2026-12-13 · Native camp, saves and visual checks
+
+- The Apple camp opens local and shared tables, the field guide and preserved Apple-only play modes. Local creation validates the chosen ruleset and tile edition before an explicitly confirmed replacement. Existing records keep their saved setup and moves. Newer records also retain clan names and emblems.
+- The playable board includes touch and Mac keyboard controls, artwork settings and the player-facing Chronicle. Debug capture requires a Debug build and an explicit `TUNDRA_DEVELOPER_TOOLS=1` launch setting.
+- The manual native workflow exercises isolated Mac and simulator windows and exports named PNG attachments. The macOS build and original iOS simulator checks passed at `461a0aa`. Each subsequent workflow records the screens it exercised and the revision it tested. [Apple build and acceptance guide](Docs/11_Apple_Shared_Tables.md)
+
 ## 2026-12-12 · Shared table communication
 
 - Version 0.2.0 adds authenticated, bounded chat history and an optional self-hosted voice service. Each table incarnation and seat gets a stable public identity. Chat cursors, media admission, and game revisions remain distinct.

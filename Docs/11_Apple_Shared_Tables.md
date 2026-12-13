@@ -1,12 +1,22 @@
-# Native Apple shared tables
+# Native Apple game
 
-The SwiftUI app runs on iOS 17+ and macOS 14+. **Shared table** connects Apple, web and Android players to the same authoritative Node game server. **Hot-seat** uses the original Swift rules and Relux game loop offline. **SharePlay** and the **Classic Apple relay** continue to use their original Apple multiplayer protocol.
+The SwiftUI app runs on iOS 17+ and macOS 14+. **Local game** uses the original Swift rules and Relux game loop offline. **Shared table** connects Apple, web and Android players through the same Node game server. **More ways to play** keeps the original Apple-only SharePlay and relay sessions available.
+
+## At camp and on the board
+
+Pick **Tundra Clans** for the 97-tile northern game with winter camps. **HG Classic** offers New Horizons (97) and Ancient Trails (95). Local setup lets each clan choose a name, color and emblem. **Camp** returns to the opening screen. **Continue saved game** restores the table and move history, including saves made before clan names and emblems were recorded. Starting another local game asks before replacing an existing one.
+
+On the board, choose a marked square, rotate the tile and confirm its placement. Choose an available follower or pass to finish the turn. **Chronicle** records placements and scoring. **Table settings** holds artwork, board cues, camera and turn feedback. Supported devices also offer haptics and turn alerts. Camp **Settings** selects the language. On Mac, use **File → New local game** (⌘N), **Table → Next legal square** (⌥⌘→), **Rotate tile** (⌥⌘R), **Confirm placement** (⌘Return), or **Game history** (⌘Y). These commands follow the active game window and turn. **Help** opens the field guide in its own window.
+
+For developer diagnostics, build Debug and enable the Xcode scheme environment variable `TUNDRA_DEVELOPER_TOOLS=1` before launch. The developer controls and per-match diagnostic capture are opt-in. The ordinary Chronicle and original tile artwork are available in normal play.
 
 ## First run on a Mac
 
-Install Xcode 26 or newer with Swift 6.2+, its Command Line Tools, and an iOS Simulator runtime via Xcode Settings → Components. Install Git, Python 3 and Node.js 22+. Select the intended Xcode in Settings → Locations. From the repository root:
+Install Xcode 26 or newer with Swift 6.2+, its Command Line Tools, and an iOS Simulator runtime via Xcode Settings → Components. Install Git, Python 3 and Node.js 22+. Select the intended Xcode in Settings → Locations. Start from the [canonical repository](https://github.com/relux-works/HunterGatherers-Darwin).
 
 ```sh
+git clone https://github.com/relux-works/HunterGatherers-Darwin.git
+cd HunterGatherers-Darwin
 .scripts/apple/install-tools.sh
 export PATH="$PWD/.temp/apple/tools:$PATH"
 .scripts/apple/check-mac.sh preflight
@@ -14,11 +24,11 @@ export PATH="$PWD/.temp/apple/tools:$PATH"
 open TundraClans.xcodeproj
 ```
 
-Select **app-ios**, choose an iOS simulator and press Run. The **app-macos** scheme opens the desktop app. The canonical manifest uses the in-repository Swift packages plus public remote dependencies, including the original OrderedIDSet 1.5.0 and compatible Swift Collections 1.1.4. No private vendor checkout is needed to generate a clean project. Existing `.packages-*` worktrees and the owner's prior edits stay on disk. Keep local-only library experiments in their own checkout and apply an Xcode package override there when explicitly needed. The setup script builds upstream XcodeGen 2.44.1 and xcgen 0.2.0 into project scratch. It never uses `xcgen fetch`. The build wrapper resolves the public SSH dependency declared by an older vendor package over HTTPS for that invocation.
+Select **app-ios**, choose an iOS simulator and press Run. The **app-macos** scheme runs the desktop game on My Mac. To launch the locally built Debug app from Terminal, run `.scripts/apple/check-mac.sh macos` followed by `open .temp/apple/DerivedData/Build/Products/Debug/TundraClans.app`. The canonical manifest uses the in-repository Swift packages plus public remote dependencies, including the original OrderedIDSet 1.5.0 and compatible Swift Collections 1.1.4. No private vendor checkout is needed to generate a clean project. Existing `.packages-*` worktrees and the owner's prior edits stay on disk. Keep local-only library experiments in their own checkout and apply an Xcode package override there when explicitly needed. The setup script builds upstream XcodeGen 2.44.1 and xcgen 0.2.0 into project scratch. It never uses `xcgen fetch`. The build wrapper resolves the public SSH dependency declared by an older vendor package over HTTPS for that invocation.
 
 Keep the installed `SettingPresets/` directory beside `xcodegen` when moving the tools. It supplies platform settings and the Debug and Release defaults used by Xcode.
 
-The app links LiveKit Swift 2.21.0. Its WebRTC and FFI binary frameworks download on first package resolution. A network connection is required to resolve dependencies and access online tables; an already installed local game runs offline. Full SharePlay on a physical signed device requires the project owner’s team and the Group Activities entitlement. The shared-room host, gameplay, chat and approved audio token service run independently of an Apple ID or FaceTime.
+The app links LiveKit Swift 2.21.0. Its WebRTC and FFI binary frameworks download on first package resolution. Initial dependency resolution and shared tables require a network connection. An installed local game runs offline. Full SharePlay on a physical signed device requires the project owner’s team and the Group Activities entitlement. The shared-room host, gameplay, chat and approved audio token service run independently of an Apple ID or FaceTime.
 
 ## Verify the app
 
@@ -27,7 +37,7 @@ The app links LiveKit Swift 2.21.0. Its WebRTC and FFI binary frameworks downloa
 .scripts/apple/check-mac.sh ios-test
 ```
 
-The simulator command selects an installed iPhone device type/runtime, creates a fresh simulator solely for this run and removes only that simulator at exit. An optional existing simulator UUID selects a template; its apps and data are untouched. A loopback Node fixture admits a real browser player. Its simulator-facing URL uses the unqualified `localhost` name while the server binds only to loopback. This avoids an IP-address ATS exception on iOS 17+ and macOS 14+; remote servers still require HTTPS. [Apple ATS documentation](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking). The native UI test opens the shared table through the normal menu, starts a two-player match, places a tile, passes, relaunches the app and restores the original seat at the next player's turn. The original Apple tests also run. Results live in `.temp/apple/ui.*/AppleTests.xcresult` and `RoomUI.xcresult`. The manual **Native Apple game** GitHub Actions workflow runs the same commands on a Mac runner without store credentials.
+The `preflight` command regenerates `TundraClans.xcodeproj`, writes `.temp/apple/generate.log` and runs the room and game Swift package tests. `ios-build` builds the simulator app in `.temp/apple/SimulatorBuild/` without launching it. The simulator test command selects an installed iPhone device type/runtime, creates a fresh simulator solely for this run and removes only that simulator at exit. Supply an existing simulator UUID as the template to test on the same device type and runtime. A loopback Node fixture admits a real browser player. Its simulator-facing URL uses the unqualified `localhost` name while the server binds only to loopback. The loopback fixture uses the default App Transport Security settings on iOS 17+ and macOS 14+. Remote game servers use HTTPS. [Apple ATS documentation](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking). The native UI test opens the shared table through the normal menu, starts a two-player match, places a tile, passes, relaunches the app and restores the original seat at the next player's turn. The original Apple tests also run. Each run writes `AppleTests.xcresult`, `RoomUI.xcresult` and `LocalWindows.xcresult` under its own `.temp/apple/ui.*/` directory. The manual **Native Apple game** GitHub Actions workflow runs the same commands on a Mac runner without store credentials.
 
 From a Linux or macOS checkout with Swift 6 and Node 22:
 
@@ -61,4 +71,21 @@ Voice requires the shared server's LiveKit configuration. Joining is an explicit
 
 The manual **Native Apple game** workflow also launches the real desktop game in a separate sandbox on a fresh macOS runner. Its local UI tests start a two-player game, finish one hot-seat turn and open Settings and Chronicle on both macOS and iOS. The iOS shared-table test captures setup, board and a confirmed chat message in its disposable simulator.
 
-Download the **native-apple-game-windows** artifact for named PNGs of the app windows. Captures completed before a later failure remain available. On a Mac, `.scripts/apple/check-mac.sh ios-test` retains those same iOS PNGs under `.temp/apple/ui.*/windows/`. The `macos-visual` command requires a fresh GitHub-hosted macOS runner and a dedicated QA bundle identifier.
+The workflow uploads named PNGs from `.temp/apple/ui.*/windows/` in **native-apple-game-windows**. Completed captures remain available if a later step fails.
+
+| Check | Result under its own `.temp/apple/ui.*/` directory | Named PNGs in `windows/` |
+| --- | --- | --- |
+| macOS local game | `MacWindows.xcresult` | `macos-home.png`, `macos-local-setup.png`, `macos-first-turn.png`, `macos-settings.png`, `macos-chronicle.png` |
+| iOS local game | `LocalWindows.xcresult` | `ios-home.png`, `ios-local-setup.png`, `ios-first-turn.png`, `ios-settings.png`, `ios-chronicle.png` |
+| iOS shared table | `RoomUI.xcresult` | `ios-shared-setup.png`, `ios-shared-board.png`, `ios-shared-chat.png` |
+
+On a Mac, run `.scripts/apple/check-mac.sh ios-test` to produce the simulator results and PNGs. The original iOS test plan writes `AppleTests.xcresult`. The workflow also uploads this bundle and `RoomUI.xcresult` in **native-apple-xcresults**. Its desktop command, `.scripts/apple/check-mac.sh macos-visual`, requires a fresh GitHub-hosted macOS runner and a dedicated app sandbox. For an ordinary desktop launch, build and run **app-macos** on My Mac as described above. Physical microphone routes, FaceTime invitations, App Groups on a signed device, notarization and store submission require their own checks.
+
+
+## QA app downloads
+
+The **Native Apple game** workflow produces separate QA ZIPs when each corresponding build and verification succeeds. The filenames include the architectures present in the executable. On an Apple silicon Mac, extract the archive that lists arm64, for example `Tundra-Clans-macOS-QA-arm64.zip`. The ordinary `TundraClans.app` uses its normal application identifier and can see that Mac user's existing local game. This ad-hoc-signed build has no Developer ID notarization. Xcode can run a locally built copy on My Mac.
+
+The separate iOS Simulator ZIP, for example `Tundra-Clans-iOS-Simulator-QA-arm64.zip`, contains the standalone simulator app. Select a booted iPhone simulator with a matching architecture and run `xcrun simctl install SIMULATOR_UDID /absolute/path/to/TundraClans.app`. A physical iPhone requires a device build and its own signing.
+
+To reproduce the files on a Mac, run `.scripts/apple/check-mac.sh macos` followed by `python3 .scripts/apple/package-app.py macos`. Use `.scripts/apple/check-mac.sh ios-build` and `python3 .scripts/apple/package-app.py simulator` for the iPhone Simulator ZIP. Both archives land in `.temp/apple/app-zips/`. Packaging verifies the original and extracted bundles, including code signatures, the executable's Mach-O platform, file contents, executable permissions and internal framework symlinks.

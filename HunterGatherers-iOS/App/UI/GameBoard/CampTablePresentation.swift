@@ -140,12 +140,38 @@ enum CampTablePresentation {
         }
     }
 
+    struct TurnAnnouncement {
+        let label: String
+        let value: String
+    }
+
+    static func turnAnnouncement(name: String, phase: GamePhase, locale: Locale) -> TurnAnnouncement {
+        func t(_ en: String, _ ru: String) -> String { CampLanguage.text(locale, en, ru) }
+        let step: String
+        switch phase {
+        case .setup: return .init(label: t("Table setup", "Подготовка стола"), value: t("Choose the clans", "Выберите кланы"))
+        case .draft: step = t("Draw a tile", "Взять тайл")
+        case .placement: step = t("Place a land tile", "Выложить тайл местности")
+        case .immediateAction: step = t("Resolve the tile action", "Разыграть действие тайла")
+        case .meepleAction: step = t("Choose a role or pass", "Выбрать роль или пропустить")
+        case .scoring: step = t("Count points", "Подсчитать очки")
+        case .endTurn: step = t("Finish the turn", "Завершить ход")
+        case .finalScoring: return .init(label: t("Final scores", "Итоги партии"), value: t("Match finished", "Партия завершена"))
+        }
+        return .init(label: t("Clan turn", "Ход клана"), value: name + " · " + step)
+    }
+
     struct HistoryRow: Identifiable {
         let id: UUID
         let date: Date
         let title: String
         let detail: String
         let symbol: String
+
+        func accessibilityValue(locale: Locale) -> String {
+            let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+            return detail.isEmpty ? time : detail + " · " + time
+        }
     }
 
     /// Old journals contain free-form IDs and diagnostic dumps. Only known player events and parsed values leave this boundary.

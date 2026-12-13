@@ -38,25 +38,53 @@ final class VisualLocalWindowTests: XCTestCase {
             item.tap()
             #endif
         }
+        // A macOS static text may expose its spoken content as AXValue. Match the actual
+        // human-readable text or value in a visible app window on both platforms.
+        func visibleText(_ id: String, containing terms: [String]) -> XCUIElement {
+            let text = terms.map {
+                NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", $0, $0)
+            }
+            let element = app.descendants(matching: .any).matching(identifier: id)
+                .matching(NSCompoundPredicate(andPredicateWithSubpredicates: text)).firstMatch
+            XCTAssertTrue(element.waitForExistence(timeout: 25), id + " must expose " + terms.joined(separator: " / "))
+            let window = app.windows.containing(.any, identifier: id).firstMatch
+            XCTAssertTrue(window.exists && !element.frame.isEmpty && window.frame.intersects(element.frame), id)
+            return element
+        }
         try attachWindow(app, after: "local.entry", named: platform + "-home")
         choose("local.entry")
         try attachWindow(app, after: "local.start", named: platform + "-local-setup")
         choose("local.start")
+        _ = visibleText("board.turn", containing: ["Yellow", "Place a land tile"])
         try attachWindow(app, after: "board.turn", named: platform + "-first-turn")
-        let turn = app.descendants(matching: .any)["board.turn"].firstMatch
-        let first = turn.label
-        XCTAssertFalse(first.isEmpty)
+        let place = app.buttons["board.place"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 20))
+        XCTAssertFalse(place.isEnabled, "An untouched map must have no chosen placement")
+        #if os(macOS)
+        choose("board.settings")
+        _ = visibleText("board.settings.title", containing: ["Table settings"])
+        app.typeKey(.rightArrow, modifierFlags: [.option, .command])
+        choose("board.settings.close")
+        XCTAssertFalse(place.isEnabled, "The board command must not select a cell behind Settings")
+        app.typeKey(.rightArrow, modifierFlags: [.option, .command])
+        expectation(for: NSPredicate(format: "isEnabled == true AND isHittable == true"), evaluatedWith: place)
+        waitForExpectations(timeout: 20)
+        #else
         choose("board.nextCell")
+        #endif
         choose("board.place")
+        _ = visibleText("board.turn", containing: ["Yellow", "Choose a role or pass"])
         choose("board.pass")
         // A menhir can grant an extra turn. Chronicle below verifies the confirmed placement even then.
         choose("board.settings")
         try attachWindow(app, after: "board.settings.title", named: platform + "-settings")
         choose("board.settings.close")
         choose("board.history")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Placed a land tile"))
-            .firstMatch.waitForExistence(timeout: 20))
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Debug Slot Info")).firstMatch.exists)
+        let entry = visibleText("board.history.event", containing: ["Placed a land tile", "Yellow"])
+        let spoken = entry.label + " " + (entry.value as? String ?? "")
+        XCTAssertNil(spoken.range(of: #"(?:START|TILE|MENHIR|REG|MEN)_[A-Z0-9_]+"#, options: .regularExpression))
+        let diagnostics = NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "Debug Slot Info", "Debug Slot Info")
+        XCTAssertFalse(app.staticTexts.matching(diagnostics).firstMatch.exists)
         try attachWindow(app, after: "board.history.title", named: platform + "-chronicle")
     }
 }

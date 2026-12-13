@@ -152,6 +152,7 @@ extension UI.GameBoard {
         @Environment(\.dynamicTypeSize) private var textSize
         @ScaledMetric(relativeTo: .title3) private var turnTitleSize: CGFloat = 23
         @State private var draft = CampTileDraft()
+        @State private var sitePicker = CampSiteChoices<Int>()
         @GestureState private var handDragLocation: CGPoint?
         @State private var previewDragLocation: CGPoint?
         @State private var boardDragIdentity: DraftIdentity?
@@ -278,10 +279,11 @@ extension UI.GameBoard {
         private var boardWithObservers: some View {
             boardLayout
                 .onChange(of: state.currentTile?.id, initial: true) { _, _ in refreshCells() }
-                .onChange(of: state.phase) { _, _ in refreshCells() }
-                .onChange(of: state.topologyRevision) { _, _ in refreshCells() }
+                .onChange(of: state.phase) { _, _ in sitePicker.cancel(); refreshCells() }
+                .onChange(of: state.topologyRevision) { _, _ in sitePicker.cancel(); refreshCells() }
+                .onChange(of: highlightedRole) { _, _ in sitePicker.cancel() }
                 .onChange(of: state.tiles.count) { _, _ in refreshCells() }
-                .onChange(of: isInputEnabled) { _, enabled in if !enabled { resetDrag() } }
+                .onChange(of: isInputEnabled) { _, enabled in if !enabled { sitePicker.cancel(); resetDrag() } }
                 .onChange(of: state.isHotseatRestoreInProgress) { _, restoring in if restoring { resetDrag() } }
                 .onChange(of: interactionScene) { _, phase in if phase != .active { cancelPointerDraft() } }
         }
@@ -345,7 +347,7 @@ extension UI.GameBoard {
 
 #if os(macOS)
         private var sceneCommands: CampBoardCommands? {
-            guard !isDebugMenuVisible, !isLogVisible, windowActivity != .inactive else { return nil }
+            guard sitePicker.site == nil, !isDebugMenuVisible, !isLogVisible, windowActivity != .inactive else { return nil }
             var commands = CampBoardCommands()
             commands.history = { isLogVisible = true }
             commands.settings = { isDebugMenuVisible = true }
@@ -833,6 +835,7 @@ extension UI.GameBoard {
                         .menuStyle(.button).menuIndicator(.hidden).buttonStyle(CampTilePressStyle()).disabled(!canEditPlaced)
                         .frame(width: 44, height: 44).help(t("Rotate placed tile", "Повернуть выложенный тайл")).accessibilityLabel(t("Rotate placed tile", "Повернуть выложенный тайл"))
                     }.frame(width: CampPlacementTools.size.width, height: CampPlacementTools.size.height)
+                    .disabled(sitePicker.site != nil)
                     .background(CampStyle.night, in: RoundedRectangle(cornerRadius: 11))
                     .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(CampStyle.line).allowsHitTesting(false))
                     .position(toolCenter(for: coordinate))
@@ -888,12 +891,26 @@ extension UI.GameBoard {
 	               zoom >= minZoomForMeepleMenus,
 	               !state.meepleHighlights.anchors.isEmpty,
 	               let tile = state.boardSnapshot.tile(at: state.meepleHighlights.tileCoordinate) {
+                    let revision = state.topologyRevision
+                    let player = state.activePlayerIndex
+                    let coordinate = tile.instance.coordinate
+                    let rotation = tile.instance.rotation
 	                MeepleActionMenusOverlay(
 	                    highlights: state.meepleHighlights,
                         highlightedRole: highlightedRole,
                         displayAnchors: appearance.anchors(for: tile.definition),
                         obstacles: roleObstacles(at: state.meepleHighlights.tileCoordinate),
                         paintedRegions: visiblePaintedRegions(in: CGRect(origin: .zero, size: boardSize)),
+                        revision: revision,
+                        current: { choice in
+                            guard canFinish, !state.isShamanSelectionActive, state.activePlayerIndex == player,
+                                  state.topologyRevision == revision, state.meepleHighlights.tileCoordinate == coordinate,
+                                  state.boardSnapshot.tile(at: coordinate)?.instance.rotation == rotation else { return false }
+                            guard let choice else { return true }
+                            return state.meepleHighlights.anchors.contains(where: { $0.id == choice.id })
+                                && CampFollowerMarker.available(choice, inventory: state.meepleOptions?.inventory)
+                        },
+                        sitePicker: $sitePicker,
 	                    tile: tile,
 		                    zoom: zoom,
 	                    boardOffset: boardOffset,
@@ -2334,7 +2351,7 @@ extension UI.GameBoard {
         }
 
         private func confirmMeepleAction() {
-            guard canFinish else { return }
+            guard sitePicker.site == nil, canFinish else { return }
             onPassMeepleAction()
         }
 

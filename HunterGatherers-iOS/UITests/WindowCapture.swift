@@ -1,38 +1,50 @@
 import XCTest
 
 extension XCTestCase {
+    @MainActor
+    func spokenRole(_ item: XCUIElement) -> String {
+        #if os(macOS)
+        return item.label.isEmpty ? item.title : item.label
+        #else
+        return item.label
+        #endif
+    }
+
     /// Read the real accessibility elements for the visible role sites. Each role name stands on
     /// its own; the optional site ordinal is a separate accessibility value.
     @MainActor
     func roleSites(_ app: XCUIApplication, prefix: String, russian: Bool) -> [XCUIElement] {
-        let query = app.windows.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
-        XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 12))
+        let predicate = NSPredicate(format: "identifier BEGINSWITH %@", prefix)
+        let query = app.windows.buttons.matching(predicate)
+        let appeared = query.firstMatch.waitForExistence(timeout: 12)
         let vocabulary: Set<String> = russian ? ["Собиратель", "Рыбак", "Охотник", "Хижина"]
                                               : ["Gatherer", "Fisher", "Hunter", "Hut"]
         var sites: [String: XCUIElement] = [:]
         var labels = Set<String>()
-        for item in query.allElementsBoundByIndex where item.isHittable && !item.frame.isEmpty {
-            #if os(macOS)
-            let spoken = item.label.isEmpty ? item.title : item.label
-            #else
-            let spoken = item.label
-            #endif
+        var invalidLabels = 0
+        let registered = app.windows.descendants(matching: .any).matching(predicate).allElementsBoundByIndex
+        let buttons = query.allElementsBoundByIndex
+        for item in buttons where item.isHittable && !item.frame.isEmpty {
+            let spoken = spokenRole(item)
             let parts = spoken.components(separatedBy: " / ")
-            XCTAssertTrue(!spoken.isEmpty && parts.allSatisfy(vocabulary.contains),
-                          "A site must announce the localized role names without a compass suffix")
-            if parts.allSatisfy(vocabulary.contains) { labels.insert(spoken) }
+            if !spoken.isEmpty && parts.allSatisfy(vocabulary.contains) { labels.insert(spoken) }
+            else { invalidLabels += 1 }
             sites[item.identifier] = item
         }
-        XCTAssertFalse(sites.isEmpty)
-        XCTContext.runActivity(named: "Role accessibility labels: " + labels.sorted().joined(separator: ", ")) { _ in }
+        let water = russian ? Set(["Рыбак", "Хижина"]) : Set(["Fisher", "Hut"])
+        let pairs = registered.filter { Set(spokenRole($0).components(separatedBy: " / ")) == water }
+        let waterHits = pairs.filter { $0.isHittable }.count
+        let summary = "Role sites: \(registered.count) nodes, \(buttons.count) buttons, \(sites.count) hittable; water \(pairs.count) nodes, \(waterHits) hittable; invalid labels \(invalidLabels)."
+        XCTContext.runActivity(named: summary + " Labels: " + labels.sorted().joined(separator: ", ")) { _ in }
+        XCTAssertEqual(invalidLabels, 0, "A site must announce the localized role names without a compass suffix")
+        XCTAssertTrue(appeared && !sites.isEmpty, "A visible site must be a genuine hittable button")
         return Array(sites.values)
     }
 
     /// The public first shared hand at the southern square is the forest/river deer at 270°.
     /// The points sample the authored opaque body, legs, head and antlers independently of the layout atlas.
     @MainActor
-    func assertSharedDeerClear(_ app: XCUIApplication, tile: XCUIElement) {
+    func assertSharedDeerClear(_ app: XCUIApplication, tile: XCUIElement) -> [XCUIElement] {
         let sites = roleSites(app, prefix: "shared.spot.", russian: false)
         XCTAssertEqual(sites.count, 4)
         let rect = tile.frame
@@ -47,6 +59,7 @@ extension XCTestCase {
                                             "A visible site covered the deer's painted clue")
             }
         }
+        return sites
     }
 
     /// Capture only this application's window after a real screen-specific accessibility marker appears.

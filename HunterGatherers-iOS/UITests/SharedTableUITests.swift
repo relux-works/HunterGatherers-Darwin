@@ -286,7 +286,8 @@ final class SharedTableUITests: XCTestCase {
             XCTContext.runActivity(named: "Shared portrait map \(Int(viewport.frame.height)) pt, role tile \(Int(committed.frame.width)) pt") { _ in }
         }
         #endif
-        assertSharedDeerClear(app, tile: committed)
+        let actualSites = assertSharedDeerClear(app, tile: committed)
+        try exerciseWaterChoices(app, sites: actualSites, pass: pass)
         tap("shared.nearby.pass")
         _ = visibleText("shared.turn.waiting", matching: equals("Waiting for the other clan."))
         _ = visibleText("shared.turn.name", matching: equals("Browser"))
@@ -334,5 +335,60 @@ final class SharedTableUITests: XCTestCase {
         let sharePlay = windows.descendants(matching: .any).matching(equals("Invite through SharePlay")).firstMatch
         XCTAssertFalse(sharePlay.exists)
         XCTAssertFalse(button("shared.voice.quickMute").exists)
+    }
+
+    // On the real hosted turn, a water site is a single ordinary button. Canceling is inert.
+    // Choosing Hut only stages its exact action. Clear restores the original Pass without a network move.
+    @MainActor private func exerciseWaterChoices(_ app: XCUIApplication, sites: [XCUIElement], pass: XCUIElement) throws {
+        let water = try XCTUnwrap(sites.first { Set(spokenRole($0).components(separatedBy: " / ")) == ["Fisher", "Hut"] })
+        let names = sites.map { spokenRole($0) }
+        XCTAssertEqual(names.filter { $0 == "Hunter" }.count, 2)
+        XCTAssertEqual(names.filter { $0 == "Gatherer" }.count, 1)
+        let fisher = app.buttons["shared.siteChoices.option.fisher"].firstMatch
+        let hut = app.buttons["shared.siteChoices.option.hut"].firstMatch
+        let cancel = app.buttons["shared.siteChoices.cancel"].firstMatch
+        let confirm = app.buttons["shared.confirm"].firstMatch
+        let clear = app.buttons["shared.clear-role"].firstMatch
+
+        func ready(_ item: XCUIElement, _ stage: String) {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"), object: item)
+            if XCTWaiter.wait(for: [expectation], timeout: 8) != .completed {
+                XCTContext.runActivity(named: "Water site \(stage): options \(fisher.exists)/\(hut.exists), cancel \(cancel.exists), confirm \(confirm.exists), pass \(pass.exists)") { _ in }
+                XCTFail("The expected water-site control was unavailable at \(stage)")
+            }
+        }
+        func press(_ item: XCUIElement, _ stage: String) {
+            ready(item, stage)
+            #if os(macOS)
+            item.click()
+            #else
+            item.tap()
+            #endif
+        }
+        func opened() {
+            ready(fisher, "fisher"); ready(hut, "hut"); ready(cancel, "cancel")
+            XCTAssertTrue(spokenRole(fisher) == "Fisher" && spokenRole(hut) == "Hut")
+            XCTAssertGreaterThanOrEqual(fisher.frame.height, 43)
+            XCTAssertGreaterThanOrEqual(hut.frame.height, 43)
+        }
+
+        press(water, "first open")
+        opened()
+        #if os(macOS)
+        app.typeKey(.escape, modifierFlags: [])
+        #else
+        press(cancel, "cancel action")
+        #endif
+        ready(pass, "after cancel")
+        XCTAssertFalse(confirm.exists)
+        press(water, "second open")
+        opened()
+        press(hut, "stage hut")
+        ready(confirm, "provisional hut")
+        XCTAssertTrue(spokenRole(confirm) == "Confirm action · Hut")
+        XCTAssertFalse(pass.exists)
+        press(clear, "clear provisional hut")
+        ready(pass, "after clear")
+        XCTAssertFalse(confirm.exists)
     }
 }

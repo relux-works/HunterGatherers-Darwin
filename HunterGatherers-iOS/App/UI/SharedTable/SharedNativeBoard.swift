@@ -17,6 +17,8 @@ struct SharedNativeBoard: View {
     @GestureState private var pointer: CGPoint?
     @State private var viewportFrame: CGRect = .zero
     @State private var latticeFrame: CGRect = .zero
+    @State private var mapMargins = SharedMapMargins()
+    @State private var contentSize: CGSize = .zero
     @State private var hovered: TablePoint?
     @AppStorage("autoZoomEnabled") private var autoRoleZoom = true
     @State private var selectedRole: String?
@@ -106,6 +108,7 @@ struct SharedNativeBoard: View {
             if !enabled { cancelAutomaticCamera() }
         }
         .onChange(of: room.tableId) { _, _ in
+            mapMargins = SharedMapMargins()
             clearDraft()
             dragSource = UUID()
             cancelAutomaticCamera()
@@ -114,6 +117,7 @@ struct SharedNativeBoard: View {
             preferredSide = nil
         }
         .onChange(of: room.epoch) { _, _ in
+            mapMargins = SharedMapMargins()
             cancelAutomaticCamera()
             framedTurn = nil
             preferredSide = nil
@@ -208,7 +212,10 @@ struct SharedNativeBoard: View {
                                 }
                             }
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { latticeFrame = $0 }
-                            .padding(16).frame(minWidth: geo.size.width, minHeight: geo.size.height)
+                            .padding(EdgeInsets(top: mapMargins.top, leading: mapMargins.leading,
+                                                bottom: mapMargins.bottom, trailing: mapMargins.trailing))
+                            .frame(minWidth: geo.size.width, minHeight: geo.size.height)
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { contentSize = $0 }
                         }
                         .accessibilityIdentifier("shared.canvas")
                         // Controls are ordinary sibling views. Native scroll views do not own
@@ -284,7 +291,7 @@ struct SharedNativeBoard: View {
         }
     }
 
-    private struct MapScrollRequest {
+    private struct MapScrollRequest: Equatable {
         let context: TableMoveContext
         let point: TablePoint
         let side: CGFloat
@@ -294,6 +301,8 @@ struct SharedNativeBoard: View {
     private struct MapUpdate: Equatable {
         let viewport: CGRect
         let lattice: CGRect
+        let contentSize: CGSize
+        let request: MapScrollRequest?
         let turn: TableMoveContext
         let target: TablePoint?
         let canAct: Bool
@@ -328,7 +337,8 @@ struct SharedNativeBoard: View {
     }
 
     private func mapOverlays(in viewport: CGRect, lattice: CGRect, reader: ScrollViewProxy) -> some View {
-        let update = MapUpdate(viewport: viewport, lattice: lattice, turn: turn, target: activePoint, canAct: canAct)
+        let update = MapUpdate(viewport: viewport, lattice: lattice, contentSize: contentSize,
+                               request: scrollRequest, turn: turn, target: activePoint, canAct: canAct)
         return ZStack(alignment: .topLeading) {
             if canAct, game.phase == .action { roleLayer(viewport: viewport, lattice: lattice) }
             nearbyTools(in: viewport, lattice: lattice)
@@ -346,11 +356,13 @@ struct SharedNativeBoard: View {
             view.target.map { view.viewport.insetBy(dx: 2, dy: 2).contains(tileRect($0, lattice: view.lattice)) }
             ?? true
         if shown != activeOnScreen { activeOnScreen = shown }
-        if let request = scrollRequest, request.context == turn,
-            abs(view.lattice.width - CGFloat(extent.width) * request.side) < 1
-        {
-            reader.scrollTo(request.point, anchor: request.anchor)
-            scrollRequest = nil
+        if let request = view.request, request == scrollRequest, request.context == turn {
+            let needed = mapMargins.contentSize(extent: extent, side: request.side, viewport: view.viewport.size)
+            if abs(view.lattice.width - CGFloat(extent.width) * request.side) < 1,
+               abs(view.contentSize.width - needed.width) < 1, abs(view.contentSize.height - needed.height) < 1 {
+                reader.scrollTo(request.point, anchor: request.anchor)
+                scrollRequest = nil
+            }
         }
         if !initialFraming {
             initialFraming = true
@@ -403,13 +415,12 @@ struct SharedNativeBoard: View {
         let side = layout.tile.width
         let anchor = scrollAnchor(
             center: CGPoint(x: layout.tile.midX, y: layout.tile.midY), tileSide: side, viewport: view.viewport)
-        if abs(zoom - side) <= 0.1 {
-            reader.scrollTo(point, anchor: anchor)
-        } else {
+        mapMargins = mapMargins.allowing(layout.tile, point: point, extent: extent, in: view.viewport)
+        if abs(zoom - side) > 0.1 {
             cameraReturn.remember(zoom, context: turn)
-            scrollRequest = MapScrollRequest(context: turn, point: point, side: side, anchor: anchor)
             zoom = side
         }
+        scrollRequest = MapScrollRequest(context: turn, point: point, side: side, anchor: anchor)
     }
 
     private func centerDistance(_ point: TablePoint, in view: MapUpdate) -> CGFloat {

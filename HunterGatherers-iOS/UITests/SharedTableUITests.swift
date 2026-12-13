@@ -160,15 +160,21 @@ final class SharedTableUITests: XCTestCase {
         drag(preview, to: southernCell)
         // The finger crosses the previous action strip on compact maps. The preview
         // itself must arrive on the southern cell with the original 90-degree orientation.
-        _ = visibleText("shared.preview", matching: equals("Rotation 90° · (0, -1)"))
-        XCTAssertLessThan(hypot(preview.frame.midX-southernFrame.midX, preview.frame.midY-southernFrame.midY),
-                          max(8, southernFrame.width / 4))
+        // The shipping fixture permits only 270° here. Rejection, rejection, then acceptance
+        // after two real left turns proves the retained 90° angle independently of AXValue presentation.
         try assertNearbyPlace(enabled: false)
+        XCTAssertTrue(preview.waitForExistence(timeout: 12))
+        let arrival = hypot(preview.frame.midX - southernFrame.midX, preview.frame.midY - southernFrame.midY)
+        if arrival >= max(8, southernFrame.width / 4) {
+            try attachWindow(app, after: "shared.preview", named: platform + "-shared-diagnostics")
+            XCTFail("The visible draft must land on the southern square; measured center distance \(Int(arrival.rounded())) pt")
+        }
         tap("shared.preview.left")
         try assertNearbyPlace(enabled: false)
         tap("shared.preview.left")
         try assertNearbyPlace(enabled: true)
         try attachWindow(app, after: "shared.preview", named: platform + "-shared-draft")
+        let placeCenter = CGPoint(x: place.frame.midX, y: place.frame.midY)
         tap("shared.place")
         // The real server now reports an occupied square and the same clan's role step.
         // Confirming against the wrong board must never look like a successful turn.
@@ -192,7 +198,24 @@ final class SharedTableUITests: XCTestCase {
         XCTAssertTrue(viewport.frame.contains(CGPoint(x: pass.frame.midX, y: pass.frame.midY)))
         XCTAssertLessThan(hypot(pass.frame.midX - committed.frame.midX, pass.frame.midY - committed.frame.midY),
                           max(committed.frame.width, committed.frame.height) / 2 + 150)
+        #if os(macOS)
+        if viewport.frame.width >= 600 && viewport.frame.height >= 460 {
+            func travel() -> CGFloat { hypot(pass.frame.midX - placeCenter.x, pass.frame.midY - placeCenter.y) }
+            let deadline = Date().addingTimeInterval(6)
+            while Date() < deadline && (committed.frame.width < 280 || travel() > 44) {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.10))
+            }
+            try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
+            XCTAssertGreaterThanOrEqual(committed.frame.width, 280, "Keep the available 285pt working view")
+            let distance = travel()
+            XCTAssertLessThanOrEqual(distance, 44, "The next actual click should be within one 44pt button")
+            XCTContext.runActivity(named: "Actual Place to Pass distance \(Int(distance.rounded())) pt") { _ in }
+        } else {
+            try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
+        }
+        #else
         try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
+        #endif
         tap("shared.nearby.pass")
         _ = visibleText("shared.turn.waiting", matching: equals("Waiting for the other clan."))
         _ = visibleText("shared.turn.name", matching: equals("Browser"))

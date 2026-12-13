@@ -70,6 +70,37 @@ struct SharedDropGrid {
 
 }
 
+/// Extra scroll range for automatically framing a tile at the physical edge of the map.
+/// A room starts with its usual inset. Growing a margin never displaces a manual pan
+/// by subsequently shrinking that margin while the same table is open.
+struct SharedMapMargins: Equatable {
+    private static let normal: CGFloat = 16
+    var top = normal, leading = normal, bottom = normal, trailing = normal
+
+    func allowing(_ rect: CGRect, point: TablePoint, extent: SharedMapExtent, in viewport: CGRect) -> Self {
+        guard rect.width > 0, rect.height > 0, !viewport.isEmpty else { return self }
+        let column = point.x - extent.x
+        let row = point.y - extent.y
+        guard (0..<extent.width).contains(column), (0..<extent.height).contains(row) else { return self }
+        func margin(_ current: CGFloat, need: CGFloat, limit: CGFloat) -> CGFloat {
+            guard need > current else { return current }
+            // Leave room for the native scroller chrome as well as a subpixel rounding difference.
+            return max(current, min(limit + Self.normal, ceil(need) + Self.normal))
+        }
+        var result = self
+        result.leading = margin(leading, need: rect.minX - viewport.minX - CGFloat(column) * rect.width, limit: viewport.width)
+        result.trailing = margin(trailing, need: viewport.maxX - rect.maxX - CGFloat(extent.width - column - 1) * rect.width, limit: viewport.width)
+        result.top = margin(top, need: rect.minY - viewport.minY - CGFloat(row) * rect.height, limit: viewport.height)
+        result.bottom = margin(bottom, need: viewport.maxY - rect.maxY - CGFloat(extent.height - row - 1) * rect.height, limit: viewport.height)
+        return result
+    }
+
+    func contentSize(extent: SharedMapExtent, side: CGFloat, viewport: CGSize) -> CGSize {
+        CGSize(width: max(viewport.width, CGFloat(extent.width) * side + leading + trailing),
+               height: max(viewport.height, CGFloat(extent.height) * side + top + bottom))
+    }
+}
+
 struct SharedMapExtent {
     let x, y, width, height: Int
 

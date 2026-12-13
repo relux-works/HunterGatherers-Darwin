@@ -1,4 +1,5 @@
-import { colors, drawRotated, rotatedAnchor } from './visuals/art.js';
+import { colors, drawRotated } from './visuals/art.js';
+import { PlacementUI, occupantSpot, paintOccupant } from './placement-ui.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 export class BoardView {
@@ -8,7 +9,7 @@ export class BoardView {
     this.callbacks = callbacks;
     this.cx = 0.5;
     this.cy = 0.5;
-    this.size = 72;
+    this.size = 88;
     this.fingers = new Map();
     this.frame = 0;
     this.model = null;
@@ -17,10 +18,34 @@ export class BoardView {
     this.resize.observe(canvas);
     this.listeners = new AbortController();
     const signal = this.listeners.signal;
+    this.controls = new PlacementUI(this, callbacks);
+    this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    canvas.addEventListener(
+      'contextmenu',
+      (e) => {
+        const p = this.at(e),
+          w = this.world(p.x, p.y),
+          x = Math.floor(w.x),
+          y = Math.floor(w.y);
+        if (this.model?.game.board.some((t) => t.x === x && t.y === y)) {
+          e.preventDefault();
+          clearTimeout(this.hold);
+          callbacks.inspect({ x, y });
+        }
+      },
+      { signal }
+    );
     canvas.addEventListener('pointerdown', (e) => this.down(e), { signal });
     canvas.addEventListener('pointermove', (e) => this.move(e), { signal });
     canvas.addEventListener('pointerup', (e) => this.up(e), { signal });
-    canvas.addEventListener('pointercancel', (e) => this.fingers.delete(e.pointerId), { signal });
+    canvas.addEventListener(
+      'pointercancel',
+      (e) => {
+        clearTimeout(this.hold);
+        this.fingers.delete(e.pointerId);
+      },
+      { signal }
+    );
     canvas.addEventListener(
       'wheel',
       (e) => {
@@ -32,10 +57,14 @@ export class BoardView {
     canvas.addEventListener(
       'keydown',
       (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
         if (e.key === '+' || e.key === '=') this.zoom(1.25);
         else if (e.key === '-') this.zoom(0.8);
         else if (e.key === 'Home') this.fit();
-        else if (e.key === 'r' || e.key === 'R' || e.key === 'к') callbacks.rotate();
+        else if (e.key === 'End') callbacks.center();
+        else if (e.key === 'Escape' && this.model?.preview) callbacks.unstage();
+        else if (e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 'к')
+          callbacks.rotate(e.shiftKey ? -1 : 1);
         else if (e.key === 'Enter' || e.key === ' ') callbacks.confirm();
         else if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(e.key))
           callbacks.step(e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1);
@@ -46,19 +75,93 @@ export class BoardView {
     );
   }
   destroy() {
+    this.controls.cancel();
+    clearTimeout(this.hold);
     this.listeners.abort();
     this.resize.disconnect();
     cancelAnimationFrame(this.frame);
     clearTimeout(this.pinTimer);
   }
   update(model) {
+    const previous = this.model;
+    if (
+      previous &&
+      model.game.board.length === previous.game.board.length + 1 &&
+      !this.reducedMotion.matches
+    )
+      this.settle = { tile: model.game.board.at(-1), start: performance.now() };
+
+    if (model.game.phase !== 'action') {
+      if (this.roleCamera && !this.roleCamera.adjusted) {
+        this.cx = this.roleCamera.x;
+        this.cy = this.roleCamera.y;
+        this.size = this.roleCamera.size;
+      }
+      this.roleCamera = null;
+      this.roleOrigin = null;
+      this.controls.roleBox = null;
+    } else if (previous?.game.phase === 'place') {
+      const tile = model.game.board.at(-1);
+      const staged =
+        previous.preview && tile && previous.preview.x === tile.x && previous.preview.y === tile.y;
+      this.roleOrigin = staged ? this.controls.lastBox?.rect : null;
+    }
     this.model = model;
+    if (model.game.phase === 'action' && model.canAct && !this.roleCamera) this.expandForRoles();
+    this.controls.update(model);
+    this.invalidate();
+  }
+
+  expandForRoles() {
+    const m = this.model,
+      tile = m?.game.board.at(-1);
+    if (!tile || !m.canAct || m.game.phase !== 'action') return;
+    this.roleCamera = { x: this.cx, y: this.cy, size: this.size, adjusted: false };
+    const [left, top] = this.screen(tile.x, tile.y);
+    const w = this.canvas.clientWidth,
+      h = this.canvas.clientHeight;
+    const rect = { x: left, y: top, w: this.size, h: this.size * this.tilt };
+    const spotCount = new Set(
+      m.actions.filter((a) => a.anchor).map((a) => a.x + ',' + a.y + '/' + a.connection)
+    ).size;
+    const working = Math.min(spotCount > 3 ? 230 : 190, w * 0.69, (h * 0.69) / this.tilt);
+    if (working <= this.size) return;
+    let pivot = { x: left + rect.w / 2, y: top + rect.h / 2 };
+    const tools = this.roleOrigin;
+    if (tools) {
+      // Zoom from the tile edge beside the controls so it stays under the player's pointer.
+      if (tools.y >= top + rect.h - 1) pivot.y = top + rect.h;
+      else if (tools.y + tools.h <= top + 1) pivot.y = top;
+      else if (tools.x >= left + rect.w - 1) pivot.x = left + rect.w;
+      else if (tools.x + tools.w <= left + 1) pivot.x = left;
+      this.controls.roleBox = tools;
+    }
+    this.zoom(working / this.size, pivot, false);
+    const [x, y] = this.screen(tile.x, tile.y);
+    const dx = x < 3 ? 3 - x : x + this.size > w - 3 ? w - 3 - x - this.size : 0;
+    const dy =
+      y < 3 ? 3 - y : y + this.size * this.tilt > h - 3 ? h - 3 - y - this.size * this.tilt : 0;
+    this.cx -= dx / this.size;
+    this.cy -= dy / (this.size * this.tilt);
+  }
+
+  manualCamera() {
+    if (this.roleCamera) this.roleCamera.adjusted = true;
+    if (this.controls) this.controls.roleBox = null;
+  }
+
+  centerAt(p) {
+    if (!p) return;
+    this.manualCamera();
+    this.cx = p.x + 0.5;
+    this.cy = p.y + 0.5;
     this.invalidate();
   }
   get tilt() {
     return this.model?.tilt ? 0.79 : 1;
   }
   fit() {
+    this.manualCamera();
     if (!this.model) return;
     const tiles = [...this.model.game.board, ...this.model.placements];
     if (!tiles.length) return;
@@ -76,7 +179,7 @@ export class BoardView {
         (this.canvas.clientHeight - 54) / ((maxY - minY + 1.6) * this.tilt)
       ),
       16,
-      99
+      116
     );
     this.invalidate();
   }
@@ -121,10 +224,11 @@ export class BoardView {
       (y - this.cy) * this.size * this.tilt + this.canvas.clientHeight / 2
     ];
   }
-  zoom(factor, point) {
+  zoom(factor, point, manual = true) {
+    if (manual) this.manualCamera();
     const p = point || { x: this.canvas.clientWidth / 2, y: this.canvas.clientHeight / 2 };
     const a = this.world(p.x, p.y);
-    this.size = clamp(this.size * factor, 14, 174);
+    this.size = clamp(this.size * factor, 14, 280);
     const b = this.world(p.x, p.y);
     this.cx += a.x - b.x;
     this.cy += a.y - b.y;
@@ -132,8 +236,32 @@ export class BoardView {
   }
   down(e) {
     if (e.button !== 0) return;
+    clearTimeout(this.hold);
+    const p = this.at(e),
+      w = this.world(p.x, p.y),
+      x = Math.floor(w.x),
+      y = Math.floor(w.y);
+    if (this.controls.drag && this.controls.drag.id !== e.pointerId) this.controls.cancel();
+    if (
+      this.fingers.size === 0 &&
+      this.model?.preview?.x === x &&
+      this.model?.preview?.y === y &&
+      this.controls.begin(e, 'board')
+    )
+      return;
+    if (
+      e.pointerType === 'touch' &&
+      this.fingers.size === 0 &&
+      this.model?.game.board.some((t) => t.x === x && t.y === y)
+    ) {
+      this.hold = setTimeout(() => {
+        if (this.fingers.has(e.pointerId) && !this.dragged) {
+          this.dragged = true;
+          this.callbacks.inspect({ x, y });
+        }
+      }, 550);
+    }
     this.canvas.setPointerCapture(e.pointerId);
-    const p = this.at(e);
     this.fingers.set(e.pointerId, p);
     this.start = p;
     this.dragged = this.fingers.size > 1;
@@ -144,6 +272,7 @@ export class BoardView {
     const p = this.at(e);
     const other = [...this.fingers.entries()].find(([id]) => id !== e.pointerId)?.[1];
     this.fingers.set(e.pointerId, p);
+    if (other || Math.hypot(p.x - this.start.x, p.y - this.start.y) >= 5) clearTimeout(this.hold);
     if (other) {
       const a = Math.hypot(old.x - other.x, old.y - other.y),
         b = Math.hypot(p.x - other.x, p.y - other.y);
@@ -152,6 +281,7 @@ export class BoardView {
     } else {
       if (!this.dragged && Math.hypot(p.x - this.start.x, p.y - this.start.y) < 5) return;
       this.dragged = true;
+      this.manualCamera();
       this.cx -= (p.x - old.x) / this.size;
       this.cy -= (p.y - old.y) / (this.size * this.tilt);
       this.invalidate();
@@ -159,6 +289,7 @@ export class BoardView {
   }
   up(e) {
     if (!this.fingers.has(e.pointerId)) return;
+    clearTimeout(this.hold);
     this.fingers.delete(e.pointerId);
     if (this.dragged || !this.model) return;
     const p = this.at(e),
@@ -237,13 +368,25 @@ export class BoardView {
       c.lineTo(p.x + 0.5, p.y + 0.58);
       c.stroke();
     }
+    // The projected shadows sit below the entire board, including tiles placed later above a river.
+    c.fillStyle = m.tilt ? '#16241c' : '#26362a';
+    for (const t of m.game.board) {
+      if (visible(t)) c.fillRect(t.x + 0.019, t.y + 0.035, 0.98, m.tilt ? 1.06 : 0.98);
+    }
     for (const t of m.game.board) {
       if (!visible(t)) continue;
-      c.fillStyle = m.tilt ? '#16241c' : '#26362a';
-      c.fillRect(t.x + 0.019, t.y + 0.035, 0.98, m.tilt ? 1.06 : 0.98);
       const def = this.definitions.get(t.id);
       if (!def) continue;
+      c.save();
+      if (this.settle?.tile === t) {
+        const elapsed = (performance.now() - this.settle.start) / 180;
+        if (elapsed < 1) {
+          c.globalAlpha = 0.84 + 0.16 * elapsed;
+          this.invalidate();
+        } else this.settle = null;
+      }
       drawRotated(c, m.artwork(def, this.size * dpr), t.x + 0.008, t.y + 0.008, 0.984, t.rotation);
+      c.restore();
       if (t.winterCamp) {
         c.strokeStyle = '#ffd98b';
         c.lineWidth = 0.035;
@@ -258,8 +401,25 @@ export class BoardView {
         c.strokeRect(t.x + 0.05, t.y + 0.05, 0.9, 0.9);
       }
       if (t.occupant) {
-        const a = rotatedAnchor(t.occupant.anchor, t.rotation);
-        this.piece(c, t.x + a.x, t.y + a.y, t.occupant);
+        const { actual, marker } = occupantSpot(def, t.occupant, t.rotation);
+        if (marker !== actual) {
+          c.beginPath();
+          c.moveTo(t.x + actual.x, t.y + actual.y);
+          c.lineTo(t.x + marker.x, t.y + marker.y);
+          c.lineWidth = 0.03;
+          c.strokeStyle = '#162b23';
+          c.stroke();
+          c.lineWidth = 0.013;
+          c.strokeStyle = '#ffe2ab';
+          c.stroke();
+        }
+        paintOccupant(
+          c,
+          t.x + marker.x,
+          t.y + marker.y,
+          t.occupant.role,
+          colors[t.occupant.player] || colors[0]
+        );
       }
     }
     if (m.preview && m.game.hand) {
@@ -275,41 +435,57 @@ export class BoardView {
         c.strokeRect(p.x + 0.025, p.y + 0.025, 0.95, 0.95);
       }
     }
-    m.actions.forEach((action, i) => {
-      if (!action.anchor) return;
-      const t = m.game.board.find((t) => t.x === action.x && t.y === action.y);
-      if (!t) return;
-      const a = rotatedAnchor(action.anchor, t.rotation);
-      const x = t.x + a.x,
-        y = t.y + a.y;
+    if (this.controls.target) {
+      const p = this.controls.target;
+      c.strokeStyle = '#ffe0a2';
+      c.lineWidth = 3 / this.size;
+      c.setLineDash([0.09, 0.04]);
+      c.strokeRect(p.x + 0.04, p.y + 0.04, 0.92, 0.92);
+      c.setLineDash([]);
+    }
+    this.controls.position();
+    for (const site of this.controls.groups || []) {
+      if (!site.draw) continue;
+      const x = site.x + site.anchor.x,
+        y = site.y + site.anchor.y,
+        point = this.world(site.draw.x, site.draw.y);
+      if (Math.hypot((point.x - x) * this.size, (point.y - y) * this.size * this.tilt) < 5)
+        continue;
       c.beginPath();
-      c.arc(x, y, 0.1, 0, Math.PI * 2);
-      c.fillStyle = action.id === m.action ? '#edb974' : '#203d32';
-      c.fill();
-      c.lineWidth = 0.018;
-      c.strokeStyle = '#efcf94';
+      c.moveTo(x, y);
+      c.lineTo(point.x, point.y);
+      c.strokeStyle = '#102720';
+      c.lineWidth = 3.5 / this.size;
       c.stroke();
-      c.fillStyle = action.id === m.action ? '#18291e' : '#f3d9aa';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.font = 'bold .135px sans-serif';
-      c.fillText(String(i + 1), x, y + 0.006);
-    });
-    c.restore();
-  }
-  piece(c, x, y, occupant) {
-    c.save();
-    c.translate(x, y);
-    const shape = new Path2D(
-      occupant.role === 'hut'
-        ? 'M-.15 .11 0-.17 .15 .11 Z'
-        : 'M-.11 .12-.07 0-.14-.035-.1-.09-.035-.065Q-.10-.2 0-.20Q.10-.2 .035-.065L.1-.09 .14-.035 .07 0 .11 .12 .035 .12 0 .045-.035 .12Z'
-    );
-    c.strokeStyle = '#29352c';
-    c.lineWidth = 0.055;
-    c.stroke(shape);
-    c.fillStyle = colors[occupant.player] || colors[0];
-    c.fill(shape);
+      c.strokeStyle = '#e2cb94';
+      c.lineWidth = 1.5 / this.size;
+      c.stroke();
+      c.beginPath();
+      c.arc(x, y, 2.4 / this.size, 0, Math.PI * 2);
+      c.fillStyle = '#ffe5ad';
+      c.fill();
+    }
+    const spot =
+      this.controls.groups?.find((s) => s.id === this.controls.hoverSpot) ||
+      this.controls.groups?.find((s) => s.choices.some((a) => a.id === m.action));
+    if (spot) {
+      const x = spot.x + spot.anchor.x,
+        y = spot.y + spot.anchor.y;
+      c.beginPath();
+      c.arc(x, y, 0.23, 0, Math.PI * 2);
+      c.fillStyle = '#ffda752f';
+      c.fill();
+      c.strokeStyle = '#ffda75';
+      c.lineWidth = 3 / this.size;
+      c.stroke();
+      if (spot.draw) {
+        const target = this.world(spot.draw.x, spot.draw.y);
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(target.x, target.y);
+        c.stroke();
+      }
+    }
     c.restore();
   }
 }

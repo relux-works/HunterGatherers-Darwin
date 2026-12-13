@@ -8,6 +8,8 @@ Run Gradle from `Portable/android`. Build output and screenshot paths below are 
 ./gradlew :app:testDebugUnitTest
 ```
 
+Gradle resolves Robolectric 4.18.1’s Android 15 (API 35) framework from Maven Central before it starts a host test. To prefetch just that framework, run `./gradlew :app:prepareRobolectricSdks`. The test worker loads the file from `app/build/robolectric/sdks/` in Robolectric's offline mode. Keep the framework coordinate in `app/build.gradle` in sync when upgrading Robolectric or changing the tested API. Once all Gradle dependencies are cached, `./gradlew --offline :app:testDebugUnitTest` runs the host suite.
+
 The suite runs the actual QuickJS JVM binary on the shared rules, exercises classic/variant and catalog replay with invalid placement controls, and connects two Kotlin room clients to the real Node service for turn authorization, chat, reactions, tile pins and durable seat restoration. Native graphics tests use Robolectric/Skia to render the Compose application at phone and tablet sizes. They check that the board has loaded its artwork and that tablet controls sit beside the board. Images are written to `app/build/reports/native-screens/`.
 
 ## Offline native match on an emulator or device
@@ -22,6 +24,33 @@ adb -s SERIAL shell am instrument -w -e class 'org.tundraclans.game.NativeTableT
 ```
 
 The `.smoke` manifest omits Internet permission. Phase one verifies that the view hierarchy contains no WebView, checks that placement is disabled without a selected legal cell, then plays a native turn. Phase two requires a different process and restores the exact record. With a normal display, screenshots can be retrieved with `adb -s SERIAL exec-out run-as org.tundraclans.game.smoke cat files/native-table.png > native-table.png`. Some automated test device images capture solid black surfaces; a black image does not verify how the game looks.
+
+### On-device placement gestures
+
+After the offline smoke has prepared a saved table in the private `.smoke` emulator package, the optional test below performs a real drag from the held tile, clockwise rotation, a second drag from the board preview, and counterclockwise rotation. It checks the resulting legal/illegal confirmation state and leaves the original move record intact. A fresh drawing of the staged tile is saved as `files/native-staged.png`. The test requires the explicit argument and rejects other package IDs and physical devices. Use the same emulator serial and offline APK/test APK as above.
+
+```sh
+adb -s SERIAL shell am instrument -w \
+  -e class 'org.tundraclans.game.NativeTableTest#dragAndMoveDraftWithoutCommitting' \
+  -e checkDraftGestures yes \
+  org.tundraclans.game.smoke.test/androidx.test.runner.AndroidJUnitRunner
+adb -s SERIAL exec-out run-as org.tundraclans.game.smoke cat files/native-staged.png > native-staged.png
+```
+
+The native device table runner uses the AndroidX v2 Compose rule and its standard test dispatcher. It keeps recomposition on the test UI scheduler when real sprite decoding resumes from a worker. For a strict runner result use `am instrument -w -r` and verify the actual JUnit result plus the before/after record; a test code alone does not establish a successful drag.
+
+The three-arm lake+tiger host fixture `android-water-162` exercises all eight real map touch targets, automatic focus pinned to the preceding Place/Pass control, per-turn zoom restoration, manual reframing and the non-ambiguous Role chooser at small scales. The user's Enlarge crowded role choices setting and system motion choice are honored. The screenshots and actual projected hit regions are checked with native Compose controls; root-space and window-space coordinates are translated at the board itself.
+
+For the actual crowded role fixture, use a **separate disposable emulator profile with no saved local game**. The optional test refuses to replace any other save, including the primary turn/restore smoke match. Its only repeatable record is its own named QA fixture. It imports the genuine seeded 97-tile record, confirms the three-arm river tile, taps all eight separate marked sites, checks the pinned Pass location and then confirms the action. It captures the actual focused map as `files/native-three-arm-roles.png`.
+
+```sh
+adb -s SERIAL shell am instrument -w -r \
+  -e class 'org.tundraclans.game.NativeTableTest#threeArmLakeFocusOnFreshEmulator' \
+  -e crowdedRoleFixture yes \
+  org.tundraclans.game.smoke.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The host suite additionally exercises camera pinch, canceled/outside/occupied drops, a square that cannot fit in any orientation, lost seat authority, and explicit Piece/Pass confirmation on both normal phone and tablet layouts. On the board, N selects an adjacent square, R turns the draft, and Shift reverses direction. Touch and keyboard staging preserve orientation and never send a move by themselves.
 
 ## Online Android to browser
 

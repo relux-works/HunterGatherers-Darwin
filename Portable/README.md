@@ -2,6 +2,18 @@
 
 Tundra Clans is a tile-laying game for two to five people. Play around one screen or invite each player to an online room. This directory contains the browser/PWA client, authoritative game and communication server, and the Android project. The room API uses versioned replay records so clients can share one match across platforms.
 
+## Board accessibility in 0.2.1
+
+On the web, use the arrow keys to select a square or role and Enter to confirm. Keyboard focus follows the next turn action and returns to the saved game when you leave the board. Selected actions and rulesets follow your system palette in forced-colors mode.
+
+On Android, the board’s accessibility actions let you choose the next legal cell, rotate a tile and read the next or previous placed tile. The board announces the current selection so you can inspect it before committing a move.
+
+## Place a tile
+
+Drag the hand tile to an empty square next to the board, or click or tap the square. You can pick up the draft again. Rotate either way beside the hand or staged tile. The checkmark beside the tile becomes available only when all adjoining edges match. The X returns the draft to your hand. A staged tile stays on this device until you confirm.
+
+On the action step, select the hunter, gatherer, fisher or hut at the feature you want. A shared water site offers **Fisher** and **Hut**. Point to or focus an available site to highlight its location, then confirm by the tile or choose **Pass**. **Show active tile** brings the camera back to your current draft or the latest placement. On a focused board, arrows cycle choices, R turns clockwise, Shift+R turns counterclockwise, Enter confirms and Escape returns the draft. Home fits the board. End centers the active tile.
+
 ## Play and host
 
 From this directory, with Node.js 22 or later:

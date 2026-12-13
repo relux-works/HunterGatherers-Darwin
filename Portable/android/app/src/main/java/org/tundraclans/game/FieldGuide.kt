@@ -28,13 +28,13 @@ internal fun Guide(close: () -> Unit) {
             listOf(
                 w("1 · Join the land", "1 · Соедините земли") to
                     w(
-                        "Tap a plus beside the board. Rotate the tile until every touching edge matches: river to river, forest to forest and meadow to meadow. Confirm placement.",
-                        "Нажмите свободную клетку рядом с полем. Поверните тайл, чтобы все прилегающие стороны совпали: река с рекой, лес с лесом, луг с лугом. Подтвердите размещение.",
+                        "Tap a plus next to the board or drag your tile there. Drag the preview again to move it. Rotate either way until each edge matches, then confirm by the tile or below it.",
+                        "Нажмите + рядом с полем или перетащите туда тайл. Потяните его снова, чтобы передвинуть. Совместите все края поворотом вправо или влево и подтвердите ход у тайла или под полем.",
                     ),
                 w("2 · Choose a feature", "2 · Выберите занятие") to
                     w(
-                        "A number marks each available site on the new tile. Place one figure or leave the tile empty. Gatherers collect from forests, fishers from rivers, hunters from meadows. A hut lays claim to a water system.",
-                        "Числа обозначают доступные участки на новом тайле. Оставьте фигуру или пропустите действие. Собиратели осваивают леса, рыбаки — реки, охотники — луга. Хижина осваивает целую водную систему.",
+                        "Tap a marked site on the tile, or open its Role menu. Gatherers claim forests, fishers rivers, hunters meadows, and huts entire water systems. You can also pass. Crowded sites enlarge around the confirmation control. Manual zoom or the setting for crowded role choices keeps your chosen view.",
+                        "Выберите знак на тайле или откройте меню ролей. Собиратели осваивают леса, рыбаки — реки, охотники — луга, а хижины — целые водные системы. Действие можно пропустить. Если участки рядом, поле увеличится у кнопки подтверждения. Сохраните свой масштаб вручную или отключите увеличение в настройках.",
                     ),
                 w("3 · Score the valley", "3 · Освойте долину") to
                     w(
@@ -60,6 +60,17 @@ internal fun Guide(close: () -> Unit) {
             Text(title, color = Ember, fontWeight = FontWeight.Bold)
             Detail(body)
         }
+        Text(
+            w("Keyboard and TalkBack", "Клавиатура и TalkBack"),
+            color = Ember,
+            fontWeight = FontWeight.Bold,
+        )
+        Detail(
+            w(
+                "Focus the board. N selects the next adjacent cell, R rotates, and I reads a placed tile. Shift reverses each direction. Tab to the confirmation button to play. TalkBack offers the same choices in the board’s Actions menu.",
+                "Переведите фокус на поле. N выбирает следующую соседнюю клетку, R поворачивает тайл, I читает выложенный тайл. Shift меняет направление. Для хода перейдите клавишей Tab к кнопке подтверждения. Эти же действия доступны в меню действий поля TalkBack.",
+            )
+        )
     }
 }
 
@@ -94,6 +105,12 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
         }
         Toggle(w("Tabletop perspective", "Наклон игрового стола"), prefs.tilt) {
             model.updatePrefs(prefs.copy(tilt = it))
+        }
+        Toggle(
+            w("Enlarge crowded role choices", "Увеличивать тесные участки для фигур"),
+            prefs.roleZoom,
+        ) {
+            model.updatePrefs(prefs.copy(roleZoom = it))
         }
         Toggle(w("Turn hints", "Подсказки хода"), prefs.hints) {
             model.updatePrefs(prefs.copy(hints = it))

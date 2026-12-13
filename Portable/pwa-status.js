@@ -41,6 +41,10 @@ function setStatus(value) {
 }
 
 function observeRegistration(registration) {
+  if (!registration || typeof registration.addEventListener !== 'function') {
+    setStatus('unavailable');
+    return;
+  }
   const active = () => registration.active?.scriptURL === workerURL.href;
   if (active()) setStatus('ready');
   function watch() {

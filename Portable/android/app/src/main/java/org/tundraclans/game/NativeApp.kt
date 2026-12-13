@@ -124,39 +124,46 @@ internal fun NativeApp(model: TableModel, openArchive: () -> Unit, askMic: (Bool
         modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = {
-                        panel = null
-                        model.camp()
-                    },
-                    modifier = Modifier.testTag("camp"),
+            val tableHasToolbar =
+                game != null && (model.page == Page.LOCAL_TABLE || model.page == Page.ONLINE_TABLE)
+            if (!tableHasToolbar) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("△", fontSize = 28.sp, color = Ember)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "Tundra Clans",
-                        color = Paper,
-                        fontFamily = DisplayFace,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    TextButton(
+                        onClick = {
+                            panel = null
+                            model.camp()
+                        },
+                        modifier = Modifier.testTag("camp"),
+                    ) {
+                        Text("△", fontSize = 28.sp, color = Ember)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Tundra Clans",
+                            color = Paper,
+                            fontFamily = DisplayFace,
+                            fontSize = 25.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = { panel = "guide" },
+                        modifier = Modifier.testTag("guide"),
+                    ) {
+                        Text(w("Guide", "Правила"))
+                    }
+                    TextButton(
+                        onClick = { panel = "settings" },
+                        modifier = Modifier.testTag("settings"),
+                    ) {
+                        Text(w("Settings", "Настройки"))
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { panel = "guide" }, modifier = Modifier.testTag("guide")) {
-                    Text(w("Guide", "Правила"))
-                }
-                TextButton(
-                    onClick = { panel = "settings" },
-                    modifier = Modifier.testTag("settings"),
-                ) {
-                    Text(w("Settings", "Настройки"))
-                }
+                HorizontalDivider(color = Soft.copy(alpha = .17f))
             }
-            HorizontalDivider(color = Soft.copy(alpha = .17f))
             if (
                 panel == null &&
                     room?.connected == true &&
@@ -174,7 +181,8 @@ internal fun NativeApp(model: TableModel, openArchive: () -> Unit, askMic: (Bool
                         color = Ember,
                     )
                 }
-            if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ember)
+            if (model.busy && !tableHasToolbar)
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ember)
             when (model.page) {
                 Page.CAMP -> Camp(model, room, { panel = it }, openArchive)
                 Page.LOCAL_SETUP -> ReadablePane { LocalSetup(model) }

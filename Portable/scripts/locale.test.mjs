@@ -9,6 +9,16 @@ import { createRoomServer } from './server.mjs';
 import { countLabel, preferredLanguage, setLanguage, t } from '../locale.js';
 import { messages } from '../messages.js';
 
+// A chosen square is preserved at the player's angle even when the edges need rotation.
+async function fitSelectedTile(page) {
+  const confirm = page.locator('.tile-tools [data-do=confirm]');
+  await confirm.waitFor();
+  for (let quarter = 0; quarter < 4 && !(await confirm.isEnabled()); quarter++)
+    await page.locator('.tile-tools [data-do=rotate]').press('Enter');
+  assert.equal(await confirm.isEnabled(), true);
+  return confirm;
+}
+
 test('language negotiation and count labels follow player preferences and Russian plural forms', () => {
   assert.equal(preferredLanguage(['de-DE', 'ru-RU', 'en-US']), 'ru');
   assert.equal(preferredLanguage(['fr-CA']), 'en');
@@ -192,6 +202,67 @@ test(
       );
       assert.match(await ru.locator('#game-screen').innerText(), /Сова/);
       assert.match(await en.locator('#game-screen').innerText(), /Heron/);
+      // A real remote turn lands while the Russian guest is typing. Updating the board must
+      // keep the composer focused and preserve its unsent message.
+      await ru.locator('[data-table-open]:visible').first().press('Enter');
+      const draft = ru.locator('#table-message');
+      await draft.fill('Черновик у костра');
+      assert.equal(await ru.locator('#board').getAttribute('data-i18n-aria-label'), 'board.browse');
+      const previousPhase = await ru.locator('#board-caption').textContent();
+      await button(en, 'step').press('Enter');
+      await (await fitSelectedTile(en)).press('Enter');
+      await ru.waitForFunction(old => document.querySelector('#board-caption')?.textContent !== old, previousPhase);
+      assert.equal(await draft.evaluate(el => el === document.activeElement), true);
+      assert.equal(await draft.inputValue(), 'Черновик у костра');
+
+      // Real confirmed messages arrive once in the live region. The navigable list keeps
+      // its complete history, including after switching tabs, without announcing it again.
+      await en.locator('[data-table-open]:visible').first().press('Enter');
+      const live = ru.getByRole('log', { name: 'Разговор' });
+      const transcript = ru.locator('.talk-log');
+      assert.equal(await live.textContent(), '');
+      assert.equal(await transcript.getAttribute('role'), 'list');
+      await live.evaluate(node => {
+        window.spokenAdditions = [];
+        new MutationObserver(records => {
+          for (const change of records) {
+            for (const row of change.addedNodes) window.spokenAdditions.push(row.textContent);
+          }
+        }).observe(node, { childList: true });
+      });
+      for (const text of ['Across the ford', 'Beside the pine']) {
+        await en.locator('#table-message').fill(text);
+        await en.locator('[data-talk=send]').press('Enter');
+        await transcript.getByRole('listitem').filter({ hasText: text }).waitFor();
+        await ru.waitForFunction(value => window.spokenAdditions.some(line => line.includes(value)), text);
+        assert.equal(await draft.evaluate(el => el === document.activeElement), true);
+      }
+      assert.equal(await transcript.getByRole('listitem').count(), 2);
+      assert.deepEqual(await ru.evaluate(() => window.spokenAdditions), ['Heron · Across the ford', 'Heron · Beside the pine']);
+      // Hiding the last speaker removes their words from both accessibility surfaces
+      // at the same confirmed head. Showing them again restores history silently.
+      await ru.locator('.talk-options summary').press('Enter');
+      const hideSpeaker = ru.locator('.talk-options [data-hide-member]').first();
+      await hideSpeaker.press('Enter');
+      assert.equal(await hideSpeaker.getAttribute('aria-pressed'), 'true');
+      assert.equal(await transcript.getByRole('listitem').count(), 0);
+      assert.equal(await live.textContent(), '');
+      await hideSpeaker.press('Enter');
+      assert.equal(await hideSpeaker.getAttribute('aria-pressed'), 'false');
+      assert.equal(await transcript.getByRole('listitem').count(), 2);
+      assert.equal(await live.textContent(), '');
+      assert.equal(await ru.evaluate(() => window.spokenAdditions.length), 2);
+      await ru.getByRole('tab', { name: 'Разговор' }).press('ArrowRight');
+      await en.locator('#table-message').fill('While you were listening');
+      await en.locator('[data-talk=send]').press('Enter');
+      await transcript.locator('li').filter({ hasText: 'While you were listening' }).waitFor({ state: 'attached' });
+      await ru.locator('[data-talk=voice]').press('ArrowLeft');
+      assert.equal(await transcript.getByRole('listitem').count(), 3);
+      assert.equal(await live.textContent(), '');
+      assert.equal(await ru.evaluate(() => window.spokenAdditions.length), 2);
+      await en.keyboard.press('Escape');
+      await ru.keyboard.press('Escape');
+
       await button(en, 'game-menu').click();
       // Returning to camp during a match preserves the only credential for this seat.
       assert.equal(await en.locator('#panel [data-do=leave-room]').count(), 0);
@@ -266,3 +337,75 @@ test(
     }
   }
 );
+
+// Keyboard-only players keep a usable target at screen and phase boundaries in both languages.
+// The second tab's turn update must leave an unrelated camera control focused.
+test('keyboard turns preserve focus across screens, role selection and a background save', { timeout: 60000 }, async () => {
+  const dist = process.env.TUNDRA_TEST_DIST;
+  assert.ok(dist, 'Provide the built directory in TUNDRA_TEST_DIST');
+  const rooms = await fs.mkdtemp(path.join(os.tmpdir(), 'tundra-keyboard-'));
+  const server = createRoomServer({ dist, dataDir: rooms, pollMs: 100 });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port + '/';
+  let browser;
+  try {
+    browser = await chromium.launch();
+    for (const [locale, clans] of [['en-GB', 'Clans'], ['ru-RU', 'Кланы']]) {
+      const context = await browser.newContext({ locale, forcedColors: 'active' });
+      try {
+        const first = await context.newPage();
+        await first.goto(base);
+        await first.locator('#home-screen [data-do=setup]').press('Enter');
+        await first.locator('#setup-form button[type=submit]').press('Enter');
+        await first.locator('#board').waitFor();
+        assert.equal(await first.locator('#board').evaluate(el => el === document.activeElement), true);
+        assert.equal(await first.getByRole('heading', { name: clans, level: 2 }).count(), 1);
+        const other = await context.newPage();
+        await other.goto(base);
+        await other.locator('[data-do=resume]').press('Enter');
+        const zoom = other.locator('[data-do=zoom-in]');
+        await zoom.focus();
+        const hand = other.locator('#hand');
+        await hand.waitFor();
+        await first.keyboard.press('ArrowRight');
+        await (await fitSelectedTile(first)).press('Enter');
+        const pass = first.locator('[data-action=pass]');
+        await pass.waitFor();
+        assert.equal(await first.locator('#board').getAttribute('data-i18n-aria-label'), 'board.chooseRole');
+        assert.equal(await first.locator('#turn-panel :focus').count(), 1);
+        await other.waitForFunction(() => !document.querySelector('#hand'));
+        assert.equal(await zoom.evaluate(el => el === document.activeElement), true);
+        await pass.press('Space');
+        assert.equal(await pass.getAttribute('aria-pressed'), 'true');
+        assert.equal(await pass.evaluate(el => {
+          const palette = document.createElement('span');
+          palette.style.cssText = 'forced-color-adjust:none;background:Highlight;color:HighlightText';
+          el.append(palette);
+          const selected = getComputedStyle(el);
+          const correct = selected.backgroundColor === getComputedStyle(palette).backgroundColor
+            && selected.color === getComputedStyle(palette).color;
+          palette.remove();
+          return correct;
+        }), true);
+        await first.locator('.tile-tools [data-do=confirm]').press('Enter');
+        await first.locator('[data-do=step]').waitFor();
+        assert.equal(await first.locator('[data-do=step]').evaluate(el => el === document.activeElement), true);
+        await first.locator('[data-do=game-menu]').press('Enter');
+        await first.locator('#panel [data-do=home]').press('Enter');
+        await first.locator('[data-do=resume]').waitFor();
+        assert.equal(await first.locator('[data-do=resume]').evaluate(el => el === document.activeElement), true);
+        await first.keyboard.press('Enter');
+        await first.locator('#board').waitFor();
+        assert.equal(await first.locator('#board').evaluate(el => el === document.activeElement), true);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    await browser?.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(rooms, { recursive: true, force: true });
+  }
+});

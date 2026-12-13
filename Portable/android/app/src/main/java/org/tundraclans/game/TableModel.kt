@@ -38,6 +38,7 @@ internal data class NativePrefs(
     val endpoint: String,
     val tundraMap: Boolean,
     val atmosphere: Boolean,
+    val roleZoom: Boolean = true,
 )
 
 internal class TableModel(app: Application) : AndroidViewModel(app) {
@@ -63,6 +64,7 @@ internal class TableModel(app: Application) : AndroidViewModel(app) {
                 store.getString("endpoint", "") ?: "",
                 store.getBoolean("tundraMap", false),
                 store.getBoolean("atmosphere", true),
+                store.getBoolean("roleZoom", true),
             )
         )
         private set
@@ -147,6 +149,7 @@ internal class TableModel(app: Application) : AndroidViewModel(app) {
             .putString("endpoint", next.endpoint)
             .putBoolean("tundraMap", next.tundraMap)
             .putBoolean("atmosphere", next.atmosphere)
+            .putBoolean("roleZoom", next.roleZoom)
             .apply()
     }
 

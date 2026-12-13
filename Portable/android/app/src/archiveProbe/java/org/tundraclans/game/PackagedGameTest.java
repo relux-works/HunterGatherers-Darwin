@@ -72,9 +72,13 @@ public final class PackagedGameTest {
             }
             waitFor(activity, "!!document.querySelector('#turn-panel [data-do=step]')", "legal placement selector");
             click(activity, "#turn-panel [data-do=step]");
-            click(activity, "#turn-panel [data-do=confirm]");
+            for (int angle = 0; angle < 4 && !"true".equals(evaluate(activity,
+                    "!!document.querySelector('.tile-tools [data-do=confirm]:enabled')")); angle++) {
+                click(activity, ".tile-tools [data-do=rotate]");
+            }
+            click(activity, ".tile-tools [data-do=confirm]");
             click(activity, "#turn-panel [data-action=pass]");
-            click(activity, "#turn-panel [data-do=confirm]");
+            click(activity, ".tile-tools [data-do=confirm]");
             waitFor(activity, "JSON.parse(" + SAVE + ")?.moves?.length === 2", "durable complete turn");
             String record = stringValue(evaluate(activity, SAVE));
             JSONObject data = new JSONObject(record);

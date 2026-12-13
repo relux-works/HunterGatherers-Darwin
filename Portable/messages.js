@@ -99,8 +99,16 @@ export const messages = Object.freeze({
   'asset.menhir': ['menhir', 'менгир'],
   'board.square': ['Square', 'Клетка'],
   'board.access': [
-    'Game board. Use the arrow keys to select a space, R to rotate and Enter to confirm.',
-    'Поле. Стрелки выбирают позиции, R поворачивает тайл, Enter подтверждает ход.'
+    'Game board. Arrows select a square. R rotates right, Shift+R rotates left, and Enter confirms. End centers the active tile.',
+    'Поле. Стрелки выбирают клетку. R поворачивает вправо, Shift+R влево, Enter подтверждает. End показывает активный тайл.'
+  ],
+  'board.chooseRole': [
+    'Game board. Use the arrow keys to select a role or pass, and Enter to confirm.',
+    'Поле. Стрелками выберите роль или пропуск, затем нажмите Enter для подтверждения.'
+  ],
+  'board.browse': [
+    'Game board. Use plus or minus to zoom and Home to fit the board.',
+    'Поле. Плюс и минус меняют масштаб. Клавиша Home показывает всё поле.'
   ],
   'board.clans': ['Clans', 'Кланы'],
   'action.guide': ['Guide', 'Справочник'],
@@ -130,6 +138,17 @@ export const messages = Object.freeze({
     'Another clan is playing. You can explore the board.',
     'Сейчас действует другой игрок. Поле можно осматривать.'
   ],
+  'tile.left': ['Rotate 90° left', 'Повернуть влево на 90°'],
+  'tile.right': ['Rotate 90° right', 'Повернуть вправо на 90°'],
+  'tile.return': ['Return tile to hand', 'Вернуть тайл в руку'],
+  'tile.roles': ['Roles', 'Роли'],
+  'tile.pass': ['Pass', 'Пропуск'],
+  'tile.done': ['Confirm', 'Готово'],
+  'tile.fits': ['The edges match.', 'Стороны совпадают.'],
+  'tile.neverFits': ['This tile cannot fit here. Try another square.', 'Этот тайл не подходит сюда. Выберите другую клетку.'],
+  'tile.position': ['Selected square', 'Выбранная клетка'],
+  'tile.showActive': ['Show active tile', 'Показать активный тайл'],
+  'tile.dragHint': ['Drag the tile or choose an adjacent square. Rotate to match the edges, then confirm by the tile.', 'Перетащите тайл или выберите соседнюю клетку. Совместите стороны и подтвердите ход рядом с тайлом.'],
   'tile.inspect': ['Inspect the tile in hand', 'Подробности тайла в руке'],
   'turn.remaining': ['Left in the deck:', 'Осталось в колоде:'],
   'turn.placeHint': [

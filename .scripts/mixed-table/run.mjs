@@ -254,7 +254,11 @@ export async function run(serial) {
     stage = 'three confirmed player turns';
     await button(page, '[data-do=start-room]');
     await button(page, '[data-do=step]');
-    await button(page, '[data-do=confirm]');
+    const placement = page.locator('.tile-tools [data-do=confirm]');
+    await placement.waitFor();
+    for (let angle = 0; angle < 4 && !(await placement.isEnabled()); angle++)
+      await button(page, '.tile-tools [data-do=rotate]');
+    await button(page, '.tile-tools [data-do=confirm]');
     await button(page, '[data-action=pass]');
     await button(page, '[data-do=confirm]');
     await button(page, '#game-screen [data-table-open]');

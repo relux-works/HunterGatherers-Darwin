@@ -48,6 +48,9 @@ jobs:
       - run: node --test engine/tests/*.test.mjs scripts/rooms.test.mjs scripts/table.test.mjs scripts/locale.test.mjs
         env:
           TUNDRA_TEST_DIST: ${{ github.workspace }}/.temp/portable-dist
+      - run: npm run test:placement
+        env:
+          TUNDRA_TEST_DIST: ${{ github.workspace }}/.temp/portable-dist
       - run: npm run test:offline
       - name: Exercise voice and chat with the real local SFU
         run: |

@@ -8,28 +8,40 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.*
@@ -78,8 +90,8 @@ internal fun frame(cells: List<Cell>, w: Int, h: Int, density: Float, tilt: Floa
     val y0 = cells.minOf { it.y }
     val y1 = cells.maxOf { it.y }
     val size =
-        min(w / (x1 - x0 + 1.65f), h / ((y1 - y0 + 1.9f) * tilt))
-            .coerceIn(12f * density, 94f * density)
+        min(w / (x1 - x0 + 1.40f), h / ((y1 - y0 + 1.60f) * tilt))
+            .coerceIn(12f * density, 128f * density)
     return Camera((x0 + x1 + 1) / 2f, (y0 + y1 + 1) / 2f, size)
 }
 
@@ -92,7 +104,7 @@ internal fun zoomCamera(
     density: Float,
     tilt: Float,
 ): Camera {
-    val next = (c.unit * factor).coerceIn(12 * density, 158 * density)
+    val next = (c.unit * factor).coerceIn(12 * density, 240 * density)
     val dx = at.x - window.width * .5f
     val dy = at.y - window.height * .5f
     return Camera(
@@ -128,7 +140,13 @@ internal fun BoardCanvas(
     legal: Boolean,
     focusCell: Cell?,
     onPick: (Cell, Anchor) -> Unit,
+    rotation: Int,
+    stepDraft: ((Int) -> Unit)?,
+    rotateDraft: ((Int) -> Unit)?,
+    roomStatus: String?,
     modifier: Modifier = Modifier,
+    draftDrag: DraftDrag? = null,
+    onStage: (Cell) -> Unit = {},
 ) {
     val words = LocalWords.current
     val density = LocalDensity.current.density
@@ -136,12 +154,59 @@ internal fun BoardCanvas(
     var window by remember { mutableStateOf(IntSize.Zero) }
     val seed = game.record.optString("seed")
     var camera by remember(seed) { mutableStateOf(Camera(unit = 80 * density)) }
-    val positions = remember(game.placements) { game.placements.map { it.cell }.distinct() }
+    val drag = draftDrag ?: remember { DraftDrag() }
+    var keyboardFocus by remember { mutableStateOf(false) }
+    var inspected by
+        remember(seed, game.board.size, selected, rotation, action) { mutableIntStateOf(-1) }
+    fun inspectPlaced(step: Int): Boolean {
+        if (game.board.isEmpty()) return false
+        inspected =
+            if (inspected < 0 && step < 0) game.board.lastIndex
+            else (inspected + step).mod(game.board.size)
+        val cell = game.board[inspected].cell
+        drag.useCamera()
+        camera = camera.copy(x = cell.x + .5f, y = cell.y + .5f)
+        return true
+    }
+    val positions =
+        remember(game.board, game.phase) {
+            if (game.phase == "place") placementBorder(game.board) else emptyList()
+        }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val viewport = BoardViewport(origin, window, camera, tilt)
+    SideEffect { drag.viewport = viewport }
+    DisposableEffect(drag) {
+        onDispose {
+            drag.viewport = null
+            drag.cameraTools = null
+        }
+    }
     val all = remember(game.board, positions) { game.board.map { it.cell } + positions }
     fun fit() {
         camera = frame(all, window.width, window.height, density, tilt)
     }
-    LaunchedEffect(seed, window) { if (window != IntSize.Zero) fit() }
+    fun cameraControl(factor: Float) {
+        drag.useCamera(automatic = factor == 0f)
+        if (factor == 0f) fit()
+        else
+            camera =
+                zoomCamera(
+                    camera,
+                    Offset(window.width * .5f, window.height * .5f),
+                    Offset.Zero,
+                    factor,
+                    window,
+                    density,
+                    tilt,
+                )
+    }
+    var hasInitialFrame by remember(seed) { mutableStateOf(false) }
+    LaunchedEffect(seed, window) {
+        if (!hasInitialFrame && window != IntSize.Zero) {
+            fit()
+            hasInitialFrame = true
+        }
+    }
     LaunchedEffect(focusCell) {
         focusCell?.let {
             val dx = abs(it.x + .5f - camera.x) * camera.unit
@@ -150,15 +215,24 @@ internal fun BoardCanvas(
                 camera = camera.copy(x = it.x + .5f, y = it.y + .5f)
         }
     }
-    val arrival = remember(seed) { Animatable(1f) }
-    var previousCount by remember(seed) { mutableIntStateOf(game.board.size) }
-    LaunchedEffect(game.board.size) {
-        val placed = game.board.size == previousCount + 1
-        previousCount = game.board.size
-        if (placed) {
-            arrival.snapTo(0f)
-            arrival.animateTo(1f, tween(200))
-        } else arrival.snapTo(1f)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settling = remember(seed) { Animatable(0f) }
+    var previousMoves by
+        remember(seed) { mutableIntStateOf((game.record.optJSONArray("moves")?.length() ?: 0)) }
+    LaunchedEffect(seed, game.current, game.phase, game.board.size) {
+        val moves = (game.record.optJSONArray("moves")?.length() ?: 0)
+        val completedTurn = moves > previousMoves && (game.phase == "place" || game.finished)
+        previousMoves = moves
+        val motion =
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+        if (completedTurn && motion && prefs.atmosphere) {
+            settling.snapTo(.52f)
+            settling.animateTo(0f, tween(460))
+        } else settling.snapTo(0f)
     }
     val currentPick by rememberUpdatedState(onPick)
     val bounds =
@@ -180,18 +254,56 @@ internal fun BoardCanvas(
         remember(ids, game.deck, skin, side, revision) {
             ids.isNotEmpty() && ids.all { art.cached(Sprite(game.deck, skin, it, side)) != null }
         }
-    val markerLayout = remember(game.actions, game.board) { markers(game) }
+    val allMarkers = remember(game.actions, game.board) { markers(game) }
+    val targets =
+        remember(allMarkers, camera.unit, tilt, density) {
+            roleTargets(allMarkers, camera.unit, tilt, density)
+        }
+    val markerLayout = targets.sites
+    LaunchedEffect(seed, game.phase, game.current, legal, prefs.roleZoom) {
+        val currentFocus = drag.roleFocus
+        if (game.phase != "action" || !prefs.roleZoom) {
+            if (currentFocus != null) {
+                camera = currentFocus.anchor.viewport.camera
+                drag.roleFocus = null
+            }
+            return@LaunchedEffect
+        }
+        if (!legal || drag.manualCamera) return@LaunchedEffect
+        val anchor = drag.pendingRole ?: return@LaunchedEffect
+        drag.pendingRole = null
+        if (anchor.cell != game.latest.cell || anchor.viewport.bounds != viewport.bounds)
+            return@LaunchedEffect
+        val plan = focusForRoleSites(anchor, allMarkers, density) ?: return@LaunchedEffect
+        drag.roleFocus = plan
+        val motion =
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+        if (!motion || !prefs.atmosphere) camera = plan.camera
+        else
+            Animatable(anchor.viewport.camera.unit).animateTo(plan.camera.unit, tween(180)) {
+                if (drag.roleFocus === plan) cameraForPinnedEdge(anchor, value)?.let { camera = it }
+            }
+    }
+    val repeatedRoles =
+        remember(markerLayout) { markerLayout.groupingBy { it.option.role }.eachCount() }
     LaunchedEffect(ids, skin, side, lands, game.deck) {
         for (id in ids) {
             val land = lands[id] ?: continue
             val key = Sprite(game.deck, skin, id, side)
-            if (art.cached(key) == null) {
-                art.sprite(key, land)
-                revision++
-            }
+            if (art.cached(key) == null) art.sprite(key, land)
+            // The held preview may have populated the cache between composition
+            // and this effect. Invalidate the observable map in either case.
+            revision++
         }
     }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    val mismatchOutline = remember {
+        android.graphics.DashPathEffect(floatArrayOf(.095f, .052f), 0f)
+    }
     val surface =
         remember(window) {
             Brush.radialGradient(
@@ -200,33 +312,178 @@ internal fun BoardCanvas(
                 radius = max(1f, max(window.width, window.height) * .72f),
             )
         }
+    val reading = game.board.getOrNull(inspected)
+    val turnDescription =
+        if (game.finished) words("Final board", "Партия завершена")
+        else words("Clan turn", "Ход клана") + " · " + game.players[game.current].name
+    val boardDescription =
+        when {
+            reading != null -> words.placedTile(reading, lands[reading.id], game.players)
+            game.finished || !legal -> turnDescription
+            game.phase == "place" ->
+                listOf(
+                        turnDescription,
+                        words.placement(selected, rotation, game.placements),
+                        words.edges(lands[game.hand], rotation),
+                    )
+                    .filter { it.isNotEmpty() }
+                    .joinToString(". ")
+            action != null ->
+                turnDescription +
+                    ". " +
+                    words.site(action, markers(game).firstOrNull { it.option.id == action.id })
+            else ->
+                turnDescription +
+                    ". " +
+                    words(
+                        "Choose a site or leave the tile empty",
+                        "Выберите участок или оставьте тайл пустым",
+                    )
+        }
     Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xff294237))) {
         Canvas(
             Modifier.fillMaxSize()
                 .testTag("native-board")
+                .then(
+                    if (keyboardFocus) Modifier.border(2.dp, Ember, RoundedCornerShape(14.dp))
+                    else Modifier
+                )
+                .onFocusChanged { keyboardFocus = it.isFocused }
+                .onKeyEvent { event ->
+                    if (
+                        event.type != KeyEventType.KeyDown ||
+                            event.isCtrlPressed ||
+                            event.isMetaPressed ||
+                            event.isAltPressed
+                    )
+                        return@onKeyEvent false
+                    val delta = if (event.isShiftPressed) -1 else 1
+                    when (event.key) {
+                        Key.N ->
+                            stepDraft?.let {
+                                it(delta)
+                                true
+                            } ?: false
+                        Key.R ->
+                            rotateDraft?.let {
+                                it(delta)
+                                true
+                            } ?: false
+                        Key.I -> inspectPlaced(delta)
+                        else -> false
+                    }
+                }
+                .focusable()
                 .semantics {
                     contentDescription =
                         words(
-                            "Board, ${game.board.size} tiles. Use the controls below to select a cell.",
-                            "Поле, тайлов: ${game.board.size}. Клетку можно выбрать кнопкой под полем.",
+                            "Board, placed tiles: ${game.board.size}",
+                            "Поле, выложено тайлов: ${game.board.size}",
                         )
                     stateDescription =
-                        if (available) words("Map artwork ready", "Карта отрисована")
-                        else words("Loading tile artwork", "Загрузка рисунков тайлов")
+                        listOfNotNull(roomStatus, boardDescription).joinToString(". ")
+                    this[MapArtworkReady] = available
+                    this[MapViewportGeometry] = viewport
+                    customActions = buildList {
+                        add(
+                            CustomAccessibilityAction(words("Zoom in", "Увеличить")) {
+                                cameraControl(1.25f)
+                                true
+                            }
+                        )
+                        add(
+                            CustomAccessibilityAction(words("Zoom out", "Уменьшить")) {
+                                cameraControl(.8f)
+                                true
+                            }
+                        )
+                        add(
+                            CustomAccessibilityAction(words("Fit board", "Всё поле")) {
+                                cameraControl(0f)
+                                true
+                            }
+                        )
+                        if (stepDraft != null)
+                            add(
+                                CustomAccessibilityAction(
+                                    words("Next adjacent cell", "Следующая соседняя клетка")
+                                ) {
+                                    stepDraft(1)
+                                    true
+                                }
+                            )
+                        if (rotateDraft != null)
+                            add(
+                                CustomAccessibilityAction(
+                                    words(
+                                        "Rotate tile clockwise",
+                                        "Повернуть тайл по часовой стрелке",
+                                    )
+                                ) {
+                                    rotateDraft(1)
+                                    true
+                                }
+                            )
+                        if (rotateDraft != null)
+                            add(
+                                CustomAccessibilityAction(
+                                    words(
+                                        "Rotate tile counterclockwise",
+                                        "Повернуть тайл против часовой стрелки",
+                                    )
+                                ) {
+                                    rotateDraft(-1)
+                                    true
+                                }
+                            )
+                        if (game.board.isNotEmpty()) {
+                            add(
+                                CustomAccessibilityAction(
+                                    words(
+                                        "Read next placed tile",
+                                        "Прочитать следующий выложенный тайл",
+                                    )
+                                ) {
+                                    inspectPlaced(1)
+                                }
+                            )
+                            add(
+                                CustomAccessibilityAction(
+                                    words(
+                                        "Read previous placed tile",
+                                        "Прочитать предыдущий выложенный тайл",
+                                    )
+                                ) {
+                                    inspectPlaced(-1)
+                                }
+                            )
+                        }
+                    }
                 }
                 .onSizeChanged { window = it }
+                .onGloballyPositioned { origin = it.positionInWindow() }
+                .dragPlacement(
+                    drag,
+                    legal && game.phase == "place" && selected != null,
+                    canStart = { at -> drag.viewport?.hit(at)?.first == selected?.cell },
+                    onDrop = onStage,
+                    generation = game.board,
+                    afterDragPinch = { at, pan, z ->
+                        drag.useCamera()
+                        camera = zoomCamera(camera, at, pan, z, window, density, tilt)
+                    },
+                )
                 .pointerInput(seed, window, tilt) {
                     detectTransformGestures { at, pan, z, _ ->
+                        drag.useCamera()
                         camera = zoomCamera(camera, at, pan, z, window, density, tilt)
                     }
                 }
-                .pointerInput(seed, window, tilt) {
+                .pointerInput(seed, window, tilt, game.phase, game.current, legal) {
                     detectTapGestures { p ->
-                        val wx = (p.x - window.width / 2f) / camera.unit + camera.x
-                        val wy = (p.y - window.height / 2f) / (camera.unit * tilt) + camera.y
-                        val x = floor(wx).toInt()
-                        val y = floor(wy).toInt()
-                        currentPick(Cell(x, y), Anchor(wx - x, wy - y))
+                        drag.viewport?.hit(origin + p)?.let { (cell, anchor) ->
+                            currentPick(cell, anchor)
+                        }
                     }
                 }
         ) {
@@ -264,11 +521,23 @@ internal fun BoardCanvas(
                         val x = cell.x.toFloat()
                         val y = cell.y.toFloat()
                         paint.style = Paint.Style.FILL
-                        paint.color = 0x275cb685
+                        val hovering = drag.pointer != null && drag.target == cell
+                        val mismatch = hovering && Position(cell, rotation) !in game.placements
+                        paint.color =
+                            when {
+                                mismatch -> 0x668d4d3e
+                                hovering -> 0x88daa15b.toInt()
+                                else -> 0x275cb685
+                            }
                         c.drawRect(x + .03f, y + .03f, x + .97f, y + .97f, paint)
                         paint.style = Paint.Style.STROKE
                         paint.strokeWidth = .017f
-                        paint.color = 0xff87a78e.toInt()
+                        paint.color =
+                            when {
+                                mismatch -> 0xffed9980.toInt()
+                                hovering -> Ember.toArgb()
+                                else -> 0xff87a78e.toInt()
+                            }
                         c.drawRoundRect(
                             x + .045f,
                             y + .045f,
@@ -307,13 +576,6 @@ internal fun BoardCanvas(
                     c.restore()
                 }
                 for (t in visibleTiles) {
-                    val animate = t == game.latest && arrival.value < 1f
-                    if (animate) {
-                        c.save()
-                        val scale = .94f + .06f * arrival.value
-                        c.translate(0f, -.08f * (1 - arrival.value))
-                        c.scale(scale, scale, t.cell.x + .5f, t.cell.y + .5f)
-                    }
                     tile(t.id, t.cell, t.rotation)
                     if (t.camp) {
                         paint.style = Paint.Style.STROKE
@@ -357,14 +619,28 @@ internal fun BoardCanvas(
                         c.drawPath(shape, paint)
                         c.restore()
                     }
-                    if (animate) c.restore()
+                    if (t == game.latest && settling.value > 0f) {
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = .045f
+                        paint.color = Ember.copy(alpha = settling.value).toArgb()
+                        c.drawRoundRect(
+                            t.cell.x + .024f,
+                            t.cell.y + .024f,
+                            t.cell.x + .976f,
+                            t.cell.y + .976f,
+                            .04f,
+                            .04f,
+                            paint,
+                        )
+                    }
                 }
                 if (selected != null && game.hand != null) {
                     tile(game.hand, selected.cell, selected.rotation)
+                    val fits = selected in game.placements
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = .055f
-                    paint.color =
-                        if (selected in game.placements) Ember.toArgb() else 0xffed9980.toInt()
+                    paint.color = if (fits) Ember.toArgb() else 0xffed9980.toInt()
+                    paint.pathEffect = if (fits) null else mismatchOutline
                     c.drawRect(
                         selected.cell.x + .025f,
                         selected.cell.y + .025f,
@@ -372,7 +648,18 @@ internal fun BoardCanvas(
                         selected.cell.y + .975f,
                         paint,
                     )
+                    paint.pathEffect = null
                 }
+                if (legal)
+                    for (cell in targets.chooser) {
+                        val x = cell.x + .5f
+                        val y = cell.y + .5f
+                        paint.style = Paint.Style.FILL
+                        paint.color = Ink.toArgb()
+                        c.drawCircle(x, y, .23f, paint)
+                        paint.color = Ember.toArgb()
+                        for (dx in listOf(-.11f, 0f, .11f)) c.drawCircle(x + dx, y, .038f, paint)
+                    }
                 if (legal)
                     for (m in markerLayout) {
                         val x = m.cell.x + m.point.x
@@ -382,60 +669,109 @@ internal fun BoardCanvas(
                             paint.strokeWidth = .024f
                             c.drawLine(m.cell.x + m.origin.x, m.cell.y + m.origin.y, x, y, paint)
                         }
-                        paint.style = Paint.Style.FILL
-                        paint.color = if (action == m.option) Ember.toArgb() else 0xff263c30.toInt()
-                        c.drawCircle(x, y, .093f, paint)
-                        paint.color = if (action == m.option) Ink.toArgb() else Paper.toArgb()
-                        paint.textSize = .13f
-                        paint.textAlign = Paint.Align.CENTER
-                        paint.isFakeBoldText = true
-                        c.drawText(m.number.toString(), x, y + .045f, paint)
+                        drawRoleMarker(
+                            c,
+                            paint,
+                            x,
+                            y,
+                            (16f * density / camera.unit).coerceIn(.065f, .22f),
+                            m.option.role,
+                            action == m.option,
+                            m.number.takeIf { (repeatedRoles[m.option.role] ?: 0) > 1 },
+                        )
                     }
                 c.restore()
             }
         }
-        Surface(
-            Modifier.align(Alignment.BottomStart).padding(8.dp),
-            shape = RoundedCornerShape(10.dp),
-            color = Night.copy(alpha = .94f),
-        ) {
-            Row {
-                for ((label, tag, factor) in
-                    listOf(
-                        Triple("−", "zoom-out", .8f),
-                        Triple("+", "zoom-in", 1.25f),
-                        Triple("⌖", "fit-board", 0f),
-                    )) {
-                    IconButton(
-                        onClick = {
-                            if (factor == 0f) fit()
-                            else
-                                camera =
-                                    zoomCamera(
-                                        camera,
-                                        Offset(window.width * .5f, window.height * .5f),
-                                        Offset.Zero,
-                                        factor,
-                                        window,
-                                        density,
-                                        tilt,
-                                    )
-                        },
-                        modifier =
-                            Modifier.testTag(tag).semantics {
-                                contentDescription =
-                                    when (tag) {
-                                        "zoom-in" -> words("Zoom in", "Увеличить")
-                                        "zoom-out" -> words("Zoom out", "Уменьшить")
-                                        else -> words("Fit board", "Всё поле")
-                                    }
-                            },
-                    ) {
-                        Text(label, color = Paper)
+        if (legal)
+            for (marker in markerLayout) {
+                val tileRect = viewport.rect(marker.cell)
+                val at =
+                    Offset(
+                        tileRect.left + marker.point.x * tileRect.width,
+                        tileRect.top + marker.point.y * tileRect.height,
+                    )
+                if (viewport.bounds.contains(at)) {
+                    val side = 48.dp
+                    Box(
+                        Modifier.absoluteOffset {
+                                IntOffset(
+                                    (at.x - origin.x - side.toPx() / 2f).roundToInt(),
+                                    (at.y - origin.y - side.toPx() / 2f).roundToInt(),
+                                )
+                            }
+                            .size(side)
+                            .testTag("map-role-${marker.option.id}")
+                            .semantics {
+                                role = androidx.compose.ui.semantics.Role.RadioButton
+                                this.selected = action?.id == marker.option.id
+                                contentDescription = words.site(marker.option, marker)
+                                onClick {
+                                    currentPick(marker.cell, marker.point)
+                                    true
+                                }
+                            }
+                    )
+                }
+            }
+        val protectedCell =
+            drag.target?.takeIf { it in positions }
+                ?: selected?.cell
+                ?: game.latest.cell.takeIf { legal && game.phase == "action" }
+        val protected = protectedCell?.let(viewport::rect)
+        val dock =
+            cameraCorner(
+                viewport.bounds,
+                androidx.compose.ui.geometry.Size(144f * density, 48f * density),
+                8f * density,
+                protected,
+                drag.roleFocus?.anchor?.controls,
+            )
+        if (dock == null) SideEffect { drag.cameraTools = null }
+        if (dock != null)
+            Surface(
+                Modifier.align(
+                        when (dock) {
+                            CameraCorner.LowerLeft ->
+                                androidx.compose.ui.AbsoluteAlignment.BottomLeft
+                            CameraCorner.LowerRight ->
+                                androidx.compose.ui.AbsoluteAlignment.BottomRight
+                            CameraCorner.UpperLeft -> androidx.compose.ui.AbsoluteAlignment.TopLeft
+                            CameraCorner.UpperRight ->
+                                androidx.compose.ui.AbsoluteAlignment.TopRight
+                        }
+                    )
+                    .padding(8.dp)
+                    .onGloballyPositioned { drag.cameraTools = it.boundsInWindow() },
+                shape = RoundedCornerShape(10.dp),
+                color = Night.copy(alpha = .94f),
+            ) {
+                Row {
+                    for ((label, tag, factor) in
+                        listOf(
+                            Triple("−", "zoom-out", .8f),
+                            Triple("+", "zoom-in", 1.25f),
+                            Triple("⌖", "fit-board", 0f),
+                        )) {
+                        IconButton(
+                            onClick = { cameraControl(factor) },
+                            modifier =
+                                Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .testTag(tag)
+                                    .semantics {
+                                        contentDescription =
+                                            when (tag) {
+                                                "zoom-in" -> words("Zoom in", "Увеличить")
+                                                "zoom-out" -> words("Zoom out", "Уменьшить")
+                                                else -> words("Fit board", "Всё поле")
+                                            }
+                                    },
+                        ) {
+                            Text(label, color = Paper)
+                        }
                     }
                 }
             }
-        }
     }
 }
 
@@ -449,12 +785,18 @@ internal fun HandTile(
     modifier: Modifier = Modifier,
 ) {
     val id = game.hand ?: return
-    val key = Sprite(game.deck, skinFor(game, prefs), id, 160)
+    var pixels by remember { mutableIntStateOf(160) }
+    val key = Sprite(game.deck, skinFor(game, prefs), id, pixels)
     val bitmap by
         produceState<Bitmap?>(art.cached(key), key, land) {
             if (land != null) value = art.sprite(key, land)
         }
-    Canvas(modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xff9ca178))) {
+    Canvas(
+        modifier
+            .onSizeChanged { pixels = spriteSize(it.width.toFloat()) }
+            .clip(RoundedCornerShape(5.dp))
+            .background(Color(0xff9ca178))
+    ) {
         bitmap?.let { b ->
             drawIntoCanvas { target ->
                 val c = target.nativeCanvas

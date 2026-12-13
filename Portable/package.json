@@ -1,6 +1,6 @@
 {
   "name": "tundra-clans",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,6 +9,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node scripts/server.mjs",
+    "test:placement": "node --test scripts/placement.test.mjs",
     "test:rooms": "node --test scripts/rooms.test.mjs",
     "test:offline": "node --test scripts/offline.test.mjs",
     "test:table": "node --test scripts/table.test.mjs",

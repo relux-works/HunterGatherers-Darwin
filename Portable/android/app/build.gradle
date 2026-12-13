@@ -43,6 +43,16 @@ abstract class BundleNativeTiles extends DefaultTask {
     }
 }
 
+// The @Config(sdk = 35) tests run Android 15, using Robolectric 4.18.1's
+// preinstrumented framework. This artifact belongs only to Gradle's Test tasks.
+def testFramework = configurations.detachedConfiguration(dependencies.create(
+        'org.robolectric:android-all-instrumented:15-robolectric-14663667-2-i7@jar'))
+def testFrameworkDir = layout.buildDirectory.dir('robolectric/sdks')
+def prepareTestFrameworks = tasks.register('prepareRobolectricSdks', Sync) {
+    from(testFramework)
+    into(testFrameworkDir)
+}
+
 android {
     namespace 'org.tundraclans.game'
     compileSdk {
@@ -73,7 +83,10 @@ android {
         unitTests.includeAndroidResources = true
         unitTests.all {
             maxHeapSize = '1400m'
-            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+            dependsOn prepareTestFrameworks
+            inputs.dir(testFrameworkDir)
+            systemProperty 'robolectric.offline', 'true'
+            systemProperty 'robolectric.dependency.dir', testFrameworkDir.get().asFile.absolutePath
         }
     }
 
@@ -81,8 +94,8 @@ android {
         applicationId 'org.tundraclans.game'
         minSdk 24
         targetSdk 36
-        versionCode 2
-        versionName '0.2.0'
+        versionCode 3
+        versionName '0.2.1'
         testInstrumentationRunner(archiveProbe ? 'org.tundraclans.game.ArchiveTestRunner' : 'androidx.test.runner.AndroidJUnitRunner')
         buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'false'
         // The native rules, LiveKit FFI and WebRTC libraries all ship these ABIs.

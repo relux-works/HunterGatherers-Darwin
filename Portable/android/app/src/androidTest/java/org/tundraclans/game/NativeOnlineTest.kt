@@ -55,7 +55,7 @@ class NativeOnlineTest {
         ui.waitUntil(timeout) {
             ui.onAllNodesWithTag("next-cell").fetchSemanticsNodes().isNotEmpty()
         }
-        ui.onNodeWithTag("next-cell").performScrollTo().performClick()
+        ui.findFittingEarlyDraft()
         ui.onNodeWithTag("place").performClick()
         ui.waitUntil(timeout) {
             ui.onAllNodesWithTag("action-pass").fetchSemanticsNodes().isNotEmpty()

@@ -23,7 +23,7 @@ export class TableTalk {
     this.dialog.setAttribute('aria-labelledby', 'table-talk-title');
     this.dialog.innerHTML = `<header class="talk-head"><div><span class="talk-code"></span><h2 id="table-talk-title"></h2></div><button type="button" class="talk-x" data-talk="close">×</button></header>
       <nav class="talk-tabs" role="tablist"><button type="button" data-talk="chat"></button><button type="button" data-talk="voice"></button></nav>
-      <section class="talk-messages" role="tabpanel" id="talk-chat-pane"><p class="talk-status" role="status"></p><ol class="talk-log" role="log" aria-live="polite" aria-relevant="additions"></ol><p class="talk-empty"></p>
+      <section class="talk-messages" role="tabpanel" id="talk-chat-pane"><p class="talk-status" role="status"></p><ol class="talk-log" role="list"></ol><div class="talk-announcements" role="log" aria-live="polite" aria-atomic="false" aria-relevant="additions"></div><p class="talk-empty"></p>
         <div class="talk-quick"></div><div class="talk-replying"><span></span><button type="button" data-talk="clear-reply"></button></div><form class="talk-form"><label class="talk-pin"><span></span><select id="table-pin"></select></label>
         <div class="talk-compose"><input id="table-message" type="text" maxlength="560" autocomplete="off"><button type="submit" class="primary" data-talk="send"></button></div></form>
         <p class="talk-cache-note"></p><div class="talk-pending"><span></span><button data-talk="retry"></button><button data-talk="discard"></button></div><details class="talk-options"><summary></summary><ul></ul></details></section>
@@ -132,6 +132,7 @@ export class TableTalk {
       this.voice.leave();
       this.notice = '';
       this.read = null;
+      this.resetAnnouncements();
       this.logKey = null;
       this.prefsKey = null;
       this.editRevision++;
@@ -194,6 +195,7 @@ export class TableTalk {
 
   open(tab = 'chat') {
     if (!this.view?.tableId) return;
+    if (!this.dialog.open || this.tab !== tab) this.resetAnnouncements();
     if (this.tab === 'voice' && tab === 'chat') this.voice.endHold();
     this.tab = tab;
     this.notice = '';
@@ -243,6 +245,7 @@ export class TableTalk {
       else this.hidden.add(id);
       this.logKey = null;
       this.prefsKey = null;
+      this.resetAnnouncements();
       this.savePrefs();
       this.render();
       return;
@@ -425,6 +428,7 @@ export class TableTalk {
             : 'table.offline';
     label(status, t(statusKey));
     this.timeline(lang);
+    if (this.tab === 'chat') this.announceNewMessages();
     const empty = this.q('.talk-empty');
     empty.hidden = this.channel.events.some((e) => !this.hidden.has(e.memberId));
     label(empty, t('table.empty'));
@@ -474,6 +478,37 @@ export class TableTalk {
     const reason = this.tab === 'voice' ? this.voice.error : this.notice;
     this.q('.talk-error').hidden = !reason;
     label(this.q('.talk-error'), reason ? t(reason) : '');
+  }
+
+  resetAnnouncements() {
+    this.announcementCursor = null;
+    this.q('.talk-announcements').replaceChildren();
+  }
+
+  // The visible list may be rebuilt for history recovery, translations or muted players.
+  // Announce only newly confirmed, contiguous messages while the conversation is open.
+  announceNewMessages() {
+    const live = this.q('.talk-announcements');
+    live.setAttribute('aria-label', t('table.chat'));
+    if (this.channel.state !== 'ready') return;
+    const { head, roomEpoch } = this.channel;
+    const previous = this.announcementCursor;
+    if (previous && previous.epoch === roomEpoch && previous.head === head) return;
+    this.announcementCursor = { epoch: roomEpoch, head };
+    if (!previous || previous.epoch !== roomEpoch || head < previous.head) {
+      live.replaceChildren();
+      return;
+    }
+    const updates = [];
+    for (const event of this.channel.events) {
+      if (event.seq <= previous.head || event.seq > head || this.hidden.has(event.memberId)) continue;
+      const parts = [event.name];
+      if (event.type === 'pin') parts.push(this.formatCoordinate(event));
+      if (event.type === 'reaction') parts.push(t('table.' + event.reaction));
+      else if (event.text) parts.push(event.text);
+      updates.push(el('p', '', parts.join(' · ')));
+    }
+    if (updates.length) live.replaceChildren(...updates);
   }
 
   timeline(lang) {

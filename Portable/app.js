@@ -12,6 +12,7 @@ import {
 import { RoomClient } from './net/client.js';
 import { TableTalk } from './table-talk.js';
 import { BoardView } from './board-view.js';
+import { frontier, roleIcon, roleName } from './placement-ui.js';
 import {
   colors,
   icon,
@@ -76,6 +77,8 @@ const prefs = {
 setLanguage(prefs.language, navigator.languages || [navigator.language]);
 localizePage();
 const roots = { local: $('#home-screen'), game: $('#game-screen') };
+const offlineHome = document.createComment('offline indicator');
+$('#offline').before(offlineHome);
 const clanKeys = ['clan.cedar', 'clan.willow', 'clan.larch', 'clan.juniper', 'clan.alder'];
 const form = {
   tab: 'local',
@@ -106,10 +109,14 @@ let saved = read(SAVE),
   transition = '',
   toastTimer,
   loadError = '';
+let turnGeneration = 0,
+  renderedGame = null,
+  freeCells = new Map();
 let choices = [],
   actions = [],
   game = null,
   lastScreen = 'home';
+let savedMarkup;
 const tableTalk = new TableTalk((position) => {
   if (!room?.game) return;
   openOnline();
@@ -268,10 +275,27 @@ function refreshSaved() {
         control('room', `${msg('action.open')} ` + icon('arrow')) +
         '</div>'
     );
-  $('#saved-area').innerHTML = rows.join('');
-  $('#saved-area').hidden = !rows.length;
+  const area = $('#saved-area');
+  const markup = rows.join('');
+  if (markup === savedMarkup) return;
+  savedMarkup = markup;
+  const previous = area.contains(document.activeElement) && document.activeElement.dataset.do;
+  area.innerHTML = markup;
+  area.hidden = !rows.length;
+  if (previous) {
+    const next = [...area.querySelectorAll('button')].find(
+      (button) => button.dataset.do === previous
+    );
+    (next || roots.local.querySelector('[data-do="setup"]')).focus({ preventScroll: true });
+  }
 }
 function home() {
+  const priorMode = active;
+  const leavingBoard =
+    lastScreen === 'game' &&
+    (document.activeElement === document.body ||
+      roots.game.contains(document.activeElement) ||
+      $('#panel').contains(document.activeElement));
   tableTalk.camp();
   dismiss();
   board?.destroy();
@@ -281,12 +305,20 @@ function home() {
   transition = '';
   roots.game.hidden = true;
   roots.local.hidden = false;
+  offlineHome.after($('#offline'));
   roots.game.replaceChildren();
   $('#nav-home').classList.add('active');
   document.title = 'Tundra Clans';
   refreshSaved();
   if (lastScreen !== 'home') scrollTo(0, 0);
   lastScreen = 'home';
+  document.body.classList.remove('game-open');
+  if (leavingBoard) {
+    const resume = $('#saved-area').querySelector(
+      priorMode === 'online' ? '[data-do="room"]' : '[data-do="resume"]'
+    );
+    (resume || roots.local.querySelector('[data-do="setup"]')).focus();
+  }
 }
 function showSetup() {
   if (loadError) {
@@ -353,13 +385,13 @@ function drawHand() {
   const hand = $('#hand');
   if (!hand || !game || !definitions?.has(game.hand)) return;
   const c = hand.getContext('2d');
-  c.clearRect(0, 0, 144, 144);
+  c.clearRect(0, 0, hand.width, hand.height);
   drawRotated(
     c,
     artwork(definitions.get(game.hand), hand.clientWidth * (devicePixelRatio || 1)),
     0,
     0,
-    144,
+    hand.width,
     rotation
   );
 }
@@ -466,20 +498,29 @@ function locationChoices() {
     return true;
   });
 }
-function chooseCell(x, y) {
-  const options = choices.filter((p) => p.x === x && p.y === y);
-  if (!options.length) return false;
-  const p = options.find((p) => p.rotation === rotation) || options[0];
-  preview = { ...p };
-  rotation = p.rotation;
-  board?.reveal(preview);
+function chooseCell(x, y, angle = rotation, stamp = turnGeneration, reveal = false) {
+  if (
+    stamp !== turnGeneration ||
+    !ownTurn() ||
+    pending ||
+    game?.phase !== 'place' ||
+    !Number.isInteger(angle) ||
+    angle < 0 ||
+    angle > 3 ||
+    !freeCells.has(x + ',' + y)
+  )
+    return false;
+  preview = { x, y, rotation: angle };
+  rotation = angle;
+  if (reveal) board?.reveal(preview);
   updateHUD();
   return true;
 }
-function selectAction(id) {
-  if (!actions.some((a) => a.id === id)) return;
+function selectAction(id, reveal = true) {
+  if (!ownTurn() || pending || game?.phase !== 'action' || !actions.some((a) => a.id === id))
+    return;
   action = id;
-  board?.reveal(actions.find((a) => a.id === id && a.anchor));
+  if (reveal) board?.reveal(actions.find((a) => a.id === id && a.anchor));
   updateHUD();
 }
 function step(dir) {
@@ -489,15 +530,17 @@ function step(dir) {
     selectAction(actions[(i + dir + actions.length) % actions.length]?.id);
     return;
   }
-  const locations = locationChoices();
+  const all = locationChoices();
+  const sameAngle = choices.filter((p) => p.rotation === rotation);
+  const locations = sameAngle.length ? sameAngle : all;
   if (!locations.length) return;
   const i = locations.findIndex((p) => preview && p.x === preview.x && p.y === preview.y);
   const p = locations[(i + dir + locations.length) % locations.length];
-  chooseCell(p.x, p.y);
+  chooseCell(p.x, p.y, rotation, turnGeneration, true);
 }
-function rotate() {
+function rotate(delta = 1) {
   if (game?.phase !== 'place' || !ownTurn() || pending) return;
-  rotation = (rotation + 1) % 4;
+  rotation = (rotation + delta + 4) % 4;
   if (preview) preview = { ...preview, rotation };
   updateHUD();
 }
@@ -595,19 +638,44 @@ function inspectTile(t) {
   );
 }
 function boardLayout() {
-  roots.game.innerHTML = `<div class="game-head"><div><h1 class="game-title" id="table-name"></h1><div id="table-meta" class="subtle"></div></div><div class="board-tools">${active === 'online' && room?.tableId ? '<button type="button" class="talk-launch" data-table-open>' + msg('table.open') + ' <span data-table-badge hidden></span></button>' : ''}${control('guide', icon('book'), 'icon-btn')}${control('game-menu', icon('menu'), 'icon-btn')}</div></div>
-    <div id="connection-state"></div><div class="game-layout"><div class="board-wrap"><canvas id="board" class="board-canvas" tabindex="0" data-i18n-aria-label="board.access" aria-label="${msg('board.access')}"></canvas><div class="board-caption" id="board-caption"></div><div class="camera-tools">${control('zoom-out', icon('minus'), '')}${control('zoom-in', icon('plus'), '')}${control('fit', icon('fit'), '')}</div></div>
-    <aside class="hud"><div id="turn-panel" class="hud-block" aria-live="polite"></div><div class="hud-block score-box"><h3 data-i18n="board.clans">${msg('board.clans')}</h3><div id="scores"></div></div></aside></div>`;
+  roots.game.innerHTML = `<div class="game-head"><div class="game-heading">${control('home', icon('camp'), 'icon-btn game-return')}<div><h1 class="game-title" id="table-name"></h1><div class="table-context"><span id="table-meta" class="subtle"></span><span class="game-offline-slot"></span></div></div></div><div class="board-tools">${active === 'online' && room?.tableId ? '<button type="button" class="talk-launch" data-table-open>' + msg('table.open') + ' <span data-table-badge hidden></span></button>' : ''}${control('guide', icon('book'), 'icon-btn')}${control('game-menu', icon('menu'), 'icon-btn')}</div></div>
+    <div id="connection-state"></div><div class="game-layout"><div class="board-wrap"><canvas id="board" class="board-canvas" tabindex="0" data-i18n-aria-label="board.access" aria-label="${msg('board.access')}"></canvas><div class="board-caption" id="board-caption"></div><div class="camera-tools">${control('zoom-out', icon('minus'), '')}${control('zoom-in', icon('plus'), '')}${control('fit', icon('fit'), '')}${control('show-active', icon('tiles'), '')}</div></div>
+    <aside class="hud"><div id="turn-panel" class="hud-block" aria-live="polite"></div><div class="hud-block score-box"><h2 data-i18n="board.clans">${msg('board.clans')}</h2><div id="scores"></div></div></aside></div>`;
+  $('.game-offline-slot').append($('#offline'));
   boardLabels();
-  board = new BoardView($('#board'), definitions, { pick, rotate, confirm: commit, step });
+  board = new BoardView($('#board'), definitions, {
+    pick,
+    rotate,
+    confirm: commit,
+    step,
+    stage: chooseCell,
+    selectRole: selectAction,
+    clearRole: () => {
+      action = null;
+      updateHUD();
+    },
+    inspect: (p) => {
+      const tile = game?.board.find((t) => t.x === p.x && t.y === p.y);
+      if (tile) inspectTile(tile);
+    },
+    center: () => board?.centerAt(preview || game?.board.at(-1)),
+    unstage: () => {
+      if (!pending && ownTurn() && game?.phase === 'place') {
+        preview = null;
+        updateHUD();
+      }
+    }
+  });
 }
 function boardLabels() {
   for (const [cmd, label] of Object.entries({
+    home: msg('action.camp'),
     guide: msg('action.guide'),
     'game-menu': msg('action.menu'),
     'zoom-out': msg('board.zoomOut'),
     'zoom-in': msg('board.zoomIn'),
-    fit: msg('board.fit')
+    fit: msg('board.fit'),
+    'show-active': msg('tile.showActive')
   })) {
     const e = roots.game.querySelector('[data-do="' + cmd + '"]');
     e.setAttribute('aria-label', label);
@@ -618,8 +686,18 @@ function mountGame(reset = false) {
   game = active === 'local' ? local : room?.game;
   if (!game) return;
   definitions = catalogs.get(activeDeck()).definitions;
-  const token = active + ':' + game.seed + ':' + game.moves.length + ':' + game.phase;
-  if (token !== transition) {
+  const token = JSON.stringify([
+    active,
+    game.seed,
+    game.moves.length,
+    game.phase,
+    game.current,
+    game.hand,
+    active === 'online' ? [room.tableId, client?.epoch, room.seat, room.connected] : null
+  ]);
+  if (game !== renderedGame || token !== transition) {
+    renderedGame = game;
+    turnGeneration++;
     transition = token;
     preview = null;
     action = null;
@@ -633,7 +711,9 @@ function mountGame(reset = false) {
     reset = true;
   }
   board.definitions = definitions;
-  if (lastScreen !== 'game') scrollTo(0, 0);
+  document.body.classList.add('game-open');
+  const enteringBoard = lastScreen !== 'game';
+  if (enteringBoard) scrollTo(0, 0);
   lastScreen = 'game';
   document.title = modeName(game.mode) + ` ${msg('board.page')}`;
   $('#table-name').textContent = modeName(game.mode);
@@ -649,6 +729,7 @@ function mountGame(reset = false) {
       : '';
   choices = ownTurn() ? legalPlacements(game) : [];
   actions = ownTurn() ? legalActions(game) : [];
+  freeCells = game.phase === 'place' && ownTurn() ? frontier(game.board) : new Map();
   $('#scores').innerHTML = game.players
     .map(
       (p, i) =>
@@ -662,14 +743,27 @@ function mountGame(reset = false) {
     )
     .join('');
   updateHUD();
-  if (reset) board.fit();
-  else if (game.phase === 'action') board.reveal(game.board[game.board.length - 1]);
+  if (reset) {
+    board.fit();
+    if (game.phase === 'action' && ownTurn()) board.expandForRoles();
+  }
+  if (enteringBoard && !document.querySelector('dialog[open]'))
+    $('#board').focus({ preventScroll: true });
 }
 function updateHUD() {
   if (!board || !game) return;
   const current = game.players[game.current];
   const isMine = ownTurn();
   const controlsDisabled = !isMine || pending;
+  const boardLabel =
+    controlsDisabled || game.phase === 'finished'
+      ? 'board.browse'
+      : game.phase === 'action'
+        ? 'board.chooseRole'
+        : 'board.access';
+  const canvas = $('#board');
+  canvas.dataset.i18nAriaLabel = boardLabel;
+  canvas.setAttribute('aria-label', msg(boardLabel));
   const label =
     active === 'online' && isMine
       ? msg('turn.yours')
@@ -698,31 +792,53 @@ function updateHUD() {
       '<p class="help-inline">' + (!room?.connected ? msg('room.wait') : msg('turn.wait')) + '</p>';
   } else if (game.phase === 'place') {
     html +=
-      `<div class="hand-row"><button data-do="inspect-hand" class="tile-zoom" aria-label="${msg('tile.inspect')}"><canvas class="hand-tile" id="hand" width="144" height="144"></canvas></button><div><strong>` +
+      '<div class="hand-row"><div class="hand-rig">' +
+      '<button class="hand-rotate" type="button" data-do="rotate-left" aria-label="' +
+      msg('tile.left') +
+      '" title="' +
+      msg('tile.left') +
+      '">' +
+      roleIcon('left') +
+      '</button>' +
+      '<button type="button" data-do="inspect-hand" class="tile-zoom" aria-label="' +
+      msg('tile.inspect') +
+      '"><canvas class="hand-tile" id="hand" width="320" height="320"></canvas></button>' +
+      '<button class="hand-rotate" type="button" data-do="rotate" aria-label="' +
+      msg('tile.right') +
+      '" title="' +
+      msg('tile.right') +
+      '">' +
+      roleIcon('right') +
+      '</button></div>' +
+      '<div class="hand-meta"><strong>' +
       esc(tileName(game.hand)) +
-      `</strong><div class="hud-note">${msg('turn.remaining')} ` +
+      '</strong><div class="hud-note">' +
+      msg('turn.remaining') +
+      ' ' +
       game.remaining +
       '</div></div></div>';
-    if (prefs.hints) html += `<p class="help-inline">${msg('turn.placeHint')}</p>`;
+    if (prefs.hints) html += '<p class="help-inline">' + msg('tile.dragHint') + '</p>';
     html +=
       '<div class="step-actions">' +
-      control('rotate', icon('rotate') + msg('action.rotate'), 'secondary', controlsDisabled) +
       control('step', msg('action.step'), 'quiet', controlsDisabled) +
       '</div>';
     if (preview)
       html +=
-        '<p class="hud-note">' +
-        (validPreview() ? `${msg('board.selected')} ` + coords(preview) : msg('turn.mismatch')) +
-        '</p>';
-    html +=
-      '<div class="step-actions">' +
-      control(
-        'confirm',
-        msg('action.place'),
-        'primary hud-primary',
-        controlsDisabled || !validPreview()
-      ) +
-      '</div>';
+        '<p class="hud-note" data-draft-state="' +
+        (validPreview() ? 'fits' : 'mismatch') +
+        '">' +
+        (validPreview()
+          ? msg('tile.fits')
+          : choices.some((p) => p.x === preview.x && p.y === preview.y)
+            ? msg('turn.mismatch')
+            : msg('tile.neverFits')) +
+        '<span class="speech-only"> ' +
+        msg('tile.position') +
+        ' ' +
+        coords(preview) +
+        ' · ' +
+        rotation * 90 +
+        '°</span></p>';
   } else {
     html +=
       `<div class="hud-note">${msg('turn.figures')} ` +
@@ -733,30 +849,29 @@ function updateHUD() {
     if (prefs.hints) html += `<p class="help-inline">${msg('turn.actionHint')}</p>`;
     html +=
       '<div class="action-tags">' +
-      actions
-        .map(
-          (a, i) =>
-            '<button type="button" class="option" data-action="' +
-            esc(a.id) +
-            '" aria-pressed="' +
-            (a.id === action) +
+      [...new Set(actions.map((a) => a.role))]
+        .map((role) => {
+          const matches = actions.filter((a) => a.role === role),
+            single = matches.length === 1;
+          const chosen =
+            matches.some((a) => a.id === action) || (!action && board?.controls.filter === role);
+          const attr = single
+            ? 'data-action="' + esc(matches[0].id) + '"'
+            : 'data-role-group="' + esc(role) + '"';
+          return (
+            '<button type="button" class="option" ' +
+            attr +
+            ' aria-pressed="' +
+            chosen +
             '" ' +
             (controlsDisabled ? 'disabled' : '') +
             '>' +
-            (a.anchor ? i + 1 + ' · ' : '') +
-            esc(roles[a.role] ? msg(roles[a.role]) : a.label) +
+            roleIcon(role) +
+            esc(roleName(role)) +
             '</button>'
-        )
+          );
+        })
         .join('') +
-      '</div>';
-    html +=
-      '<div class="step-actions">' +
-      control(
-        'confirm',
-        msg('action.confirm'),
-        'primary hud-primary',
-        controlsDisabled || !action
-      ) +
       '</div>';
   }
   if (game.events?.length)
@@ -776,16 +891,24 @@ function updateHUD() {
   const focusElement = document.activeElement;
   const restoreFocus = focusElement?.closest('#turn-panel') && {
     cmd: focusElement.dataset.do,
-    id: focusElement.dataset.action
+    id: focusElement.dataset.action,
+    group: focusElement.dataset.roleGroup
   };
   $('#turn-panel').innerHTML = html;
   if (restoreFocus) {
     const el = [...$('#turn-panel').querySelectorAll('button')].find(
       (e) =>
         (restoreFocus.id && e.dataset.action === restoreFocus.id) ||
+        (restoreFocus.group && e.dataset.roleGroup === restoreFocus.group) ||
         (restoreFocus.cmd && e.dataset.do === restoreFocus.cmd)
     );
-    if (el && !el.disabled) el.focus({ preventScroll: true });
+    const next =
+      el && !el.disabled
+        ? el
+        : $(
+            '#turn-panel [data-do="step"]:enabled, #turn-panel [data-role-group]:enabled, #turn-panel [data-action]:enabled, #turn-panel [data-do="home"]:enabled'
+          ) || $('#board');
+    next.focus({ preventScroll: true });
   }
   drawHand();
   const hint = $('#board-caption');
@@ -798,7 +921,13 @@ function updateHUD() {
   hint.hidden = !prefs.hints;
   board.update({
     game,
-    placements: choices,
+    placements: [...freeCells.values()],
+    free: freeCells,
+    rotation,
+    stamp: turnGeneration,
+    canPlace: isMine && !pending && game.phase === 'place',
+    canAct: isMine && !pending && game.phase !== 'finished',
+    locale: document.documentElement.lang,
     actions,
     action,
     preview,
@@ -897,6 +1026,11 @@ document.addEventListener('click', async (e) => {
     showSetup();
     return;
   }
+  const roleGroup = e.target.closest('[data-role-group]');
+  if (roleGroup) {
+    board?.controls.filterRole(roleGroup.dataset.roleGroup);
+    return;
+  }
   const a = e.target.closest('[data-action]');
   if (a) {
     selectAction(a.dataset.action);
@@ -988,8 +1122,34 @@ document.addEventListener('click', async (e) => {
     case 'confirm':
       await commit();
       break;
+    case 'rotate-left':
+      rotate(-1);
+      break;
+    case 'return-tile':
+      if (ownTurn() && !pending && game?.phase === 'place') {
+        preview = null;
+        updateHUD();
+      }
+      break;
+    case 'nearby-sites':
+      board?.controls.showMenu(board.controls.openSite === 'all' ? null : 'all', true);
+      break;
+    case 'pass-here':
+      if (
+        ownTurn() &&
+        !pending &&
+        game?.phase === 'action' &&
+        actions.some((a) => a.id === 'pass')
+      ) {
+        selectAction('pass', false);
+        await commit();
+      }
+      break;
+    case 'show-active':
+      board?.centerAt(preview || game?.board.at(-1));
+      break;
     case 'rotate':
-      rotate();
+      rotate(1);
       break;
     case 'share':
       await share(false);
@@ -1137,15 +1297,24 @@ window.tundraBack = () => {
   }
   return false;
 };
+let offlineCheck;
 function connection() {
-  $('#offline').hidden = navigator.onLine;
-  if (active === 'online' && !navigator.onLine && room) {
+  clearTimeout(offlineCheck);
+  const online = navigator.onLine;
+  $('#offline').hidden = online;
+  if (!online && active === 'online' && room?.connected) {
     room = { ...room, connected: false };
     if (room.game) mountGame();
     else if (modal === 'lobby') lobby(room);
   }
+  // An installed page launched offline may miss the subsequent online event.
+  // Read only the browser's local signal, without assuming the room has reconnected.
+  if (!online && document.visibilityState === 'visible')
+    offlineCheck = setTimeout(connection, 2000);
 }
-for (const name of ['online', 'offline']) window.addEventListener(name, connection);
+for (const name of ['online', 'offline', 'pageshow', 'focus'])
+  window.addEventListener(name, connection);
+document.addEventListener('visibilitychange', connection);
 window.addEventListener('storage', (e) => {
   if (e.key !== SAVE || !tiles) return;
   try {

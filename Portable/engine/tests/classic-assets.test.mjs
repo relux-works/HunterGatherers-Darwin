@@ -109,3 +109,33 @@ test('northern offline detail matches the native plates and preserves its comple
   assert.ok(bytes<3*1024*1024);
   assert.equal(assets.has('northern/REG_GRASS_PURE_01.png'),false);
 });
+
+// Different DEFLATE streams can encode the same pixels. A change to a real input tile,
+// a damaged CRC or a truncated PNG must still be rejected before the PWA is published.
+test('the canonical northern preview tolerates compression differences but detects stale and malformed art', async () => {
+  const {assertNorthernPreview,northernPreviewAtlas}=await import('../../scripts/northern-preview.mjs');
+  const {crc32}=await import('../../../.scripts/assets/first-light/indexed-png.mjs');
+  const {deflateSync,inflateSync}=await import('node:zlib');
+  const original=await fs.readFile(root+'/Portable/northern-preview.png');
+  const tiles=await northernAssets(root),expected=northernPreviewAtlas(tiles);
+  assertNorthernPreview(original,expected);
+  const chunks=[original.subarray(0,8)];
+  for(let i=8;i<original.length;){
+    const len=original.readUInt32BE(i),next=i+len+12;
+    if(original.toString('ascii',i+4,i+8)==='IDAT'){
+      const data=deflateSync(inflateSync(original.subarray(i+8,next-4)),{level:0});
+      const chunk=Buffer.alloc(data.length+12);
+      chunk.writeUInt32BE(data.length);chunk.write('IDAT',4);data.copy(chunk,8);
+      chunk.writeUInt32BE(crc32(chunk.subarray(4,-4)),chunk.length-4);chunks.push(chunk);
+    }else chunks.push(original.subarray(i,next));
+    i=next;
+  }
+  const recompressed=Buffer.concat(chunks);
+  assert.equal(original.equals(recompressed),false);
+  assertNorthernPreview(original,recompressed);
+  const badCRC=Buffer.from(original);badCRC[badCRC.length-1]^=1;
+  assert.throws(()=>assertNorthernPreview(badCRC,expected),/Invalid indexed northern PNG/);
+  assert.throws(()=>assertNorthernPreview(original.subarray(0,-12),expected),/Invalid indexed northern PNG/);
+  tiles.set('northern/START_01.png',tiles.get('northern/REG_FOREST_WNE_MENHIR_TIGER_01.png'));
+  assert.throws(()=>assertNorthernPreview(original,northernPreviewAtlas(tiles)),/Stale northern preview/);
+});

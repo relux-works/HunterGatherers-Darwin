@@ -76,14 +76,17 @@ const crcTable = Array.from({ length: 256 }, (_, i) => {
   for (let j = 0; j < 8; j++) a = a & 1 ? 0xedb88320 ^ (a >>> 1) : a >>> 1;
   return a >>> 0;
 });
+export function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
 function chunk(type, data) {
   const name = Buffer.from(type),
     out = Buffer.alloc(data.length + 12);
   out.writeUInt32BE(data.length);
   name.copy(out, 4);
   data.copy(out, 8);
-  let crc = 0xffffffff;
-  for (const byte of out.subarray(4, -4)) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
-  out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, out.length - 4);
+  out.writeUInt32BE(crc32(out.subarray(4, -4)), out.length - 4);
   return out;
 }

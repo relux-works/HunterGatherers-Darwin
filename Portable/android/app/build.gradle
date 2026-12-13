@@ -176,9 +176,11 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         portableRoot.set(portable)
         inputs.files(fileTree(portable) {
             include '*.html', '*.css', '*.js', 'manifest.webmanifest', 'engine/**', 'icons/**',
-                    'visuals/**', 'net/**', 'vendor/**', 'scripts/build.mjs', 'scripts/worker.js', 'scripts/classic-assets.mjs', 'LICENSE'
+                    'visuals/**', 'net/**', 'vendor/**', 'scripts/build.mjs', 'scripts/worker.js', 'scripts/classic-assets.mjs', 'scripts/northern-preview.mjs', 'LICENSE'
             exclude '**/tests/**'
         })
+        inputs.files(new File(portable, 'northern-preview.png'),
+                new File(portable.parentFile, '.scripts/assets/first-light/indexed-png.mjs'))
         inputs.files(new File(portable.parentFile, 'Specs/tile_db_new.json'),
                 new File(portable.parentFile, 'Specs/tile_db.json'), new File(portable.parentFile, 'Specs/first_light_anchors.json'),
                 new File(portable.parentFile, 'LICENSE'))

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { northernPreviewAtlas } from './northern-preview.mjs';
+import { assertNorthernPreview, northernPreviewAtlas } from './northern-preview.mjs';
 import { classicAssets, northernAssets } from './classic-assets.mjs';
 
 const portable = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -59,7 +59,9 @@ content.set('data/first-light-anchors.json', Buffer.from(JSON.stringify(JSON.par
 for (const [name,data] of await classicAssets(path.dirname(portable))) content.set(name,data);
 const northern = await northernAssets(path.dirname(portable));
 for (const [name,data] of northern) content.set(name,data);
-content.set('northern-preview.png', northernPreviewAtlas(northern));
+const overview = await fs.readFile(path.join(portable, 'northern-preview.png'));
+assertNorthernPreview(overview, northernPreviewAtlas(northern));
+content.set('northern-preview.png', overview);
 content.set('LICENSE.txt', await fs.readFile(path.join(portable, '../LICENSE')));
 const entries = [...content.keys()]
   .sort()

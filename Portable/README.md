@@ -18,7 +18,7 @@ On the action step, select the hunter, gatherer, fisher or hut at the feature yo
 
 Tundra Clans uses the same 97 original northern designs on web, Android and Apple. Large tiles use 432px indexed paintings. The PWA’s overview uses a single 108px-per-tile sheet built from those paintings so rivers and wildlife remain in place through zoom. A missing detailed resource can fall back to the original 144px northern drawing. Game records, feature locations and scoring are independent of this artwork.
 
-With Playwright Chromium installed in Portable, run `node ../.scripts/assets/render-northern-detail.mjs --check` to reproduce the checked-in assets. Use `--write` to regenerate the separate `TILES_TUNDRA_DETAIL` namespace. The normal web build copies the 97 approved PNGs into `northern/` and derives `northern-preview.png`. Both ship in the PWA offline cache.
+With Playwright Chromium installed in Portable, run `node ../.scripts/assets/render-northern-detail.mjs --check` to reproduce the checked-in assets. Use `--write` to regenerate the separate `TILES_TUNDRA_DETAIL` namespace. The normal web build checks the pixels in `Portable/northern-preview.png` against all 97 approved paintings, then copies the checked-in bytes into the offline cache beside `northern/`. After intentionally changing the paintings, run `node scripts/northern-preview.mjs --write` in Portable. Use `--check` to verify the overview. Regeneration keeps the original bytes whenever the pixels already match across compression-library versions.
 
 ## Ancient Trails artwork
 

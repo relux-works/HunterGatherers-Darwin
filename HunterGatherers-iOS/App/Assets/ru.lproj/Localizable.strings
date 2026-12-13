@@ -44,6 +44,10 @@
 "Listening · microphone off" = "Слушаете · микрофон выключен";
 "Match theme" = "Стиль выбранного режима";
 "Message" = "Сообщение";
+"Turning on microphone…" = "Включаем микрофон…";
+"Turning off microphone…" = "Выключаем микрофон…";
+"Your microphone was interrupted. You can keep listening or turn it on again." = "Передача звука с вашего микрофона прервалась. Можно продолжить слушать или включить микрофон снова.";
+"Voice disconnected because the microphone could not be verified. Join again to listen." = "Голосовая связь отключена: не удалось подтвердить состояние микрофона. Чтобы слушать, подключитесь снова.";
 "Microphone on" = "Микрофон включён";
 "Mute microphone" = "Выключить микрофон";
 "Next square" = "Следующая клетка";

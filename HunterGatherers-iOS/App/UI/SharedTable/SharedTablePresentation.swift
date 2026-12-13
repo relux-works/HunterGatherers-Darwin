@@ -353,6 +353,8 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     @Published private(set) var requestingPermission = false
     @Published private(set) var permissionReady = false
     @Published private(set) var reception = AppleVoiceReception()
+    @Published private(set) var microphoneState = AppleMicrophoneState.off
+    private var microphone: AppleMicrophoneSession<LiveKitMicrophoneDriver>?
     private var activeRoom: LiveKit.Room?
     private var generation = 0
 
@@ -426,6 +428,7 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     func join(_ grant: @escaping () async throws -> TableVoiceGrant) {
         guard activeRoom == nil, !changing else { return }
         reception = AppleVoiceReception()
+        microphoneState = .off
         generation += 1
         let epoch = generation
         let room = LiveKit.Room(delegate: self)
@@ -446,6 +449,10 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
                     await room.disconnect()
                     return
                 }
+                microphone = AppleMicrophoneSession(LiveKitMicrophoneDriver(room)) { [weak self] value in
+                    guard let self, self.generation == epoch, self.activeRoom === room else { return }
+                    self.displayMicrophone(value)
+                }
                 status = .listening
                 changing = false
                 schedulePolicy()
@@ -460,7 +467,6 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
         }
     }
 
-    private var wantsMicrophone = false
     private var gains: [String: Double] = [:]
     func volume(for member: String) -> Double { gains[member] ?? 1 }
 
@@ -514,11 +520,12 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
         }
     }
 
-    func toggleMicrophone() { requestMicrophone(!wantsMicrophone) }
+    func toggleMicrophone() { requestMicrophone(!(microphone?.wantsMicrophone ?? false)) }
 
     /// The release edge can arrive while the asynchronous publication is still being set up.
     func requestMicrophone(_ enabled: Bool) {
-        guard let room = activeRoom, status == .speaking || status == .listening else { return }
+        guard let room = activeRoom, let microphone, microphone.state != .securing,
+              status == .speaking || status == .listening else { return }
         if enabled {
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
             case .notDetermined:
@@ -527,7 +534,6 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
                 guard !requestingPermission else { return }
                 requestingPermission = true
                 changing = true
-                wantsMicrophone = false
                 let epoch = generation
                 Task {
                     let allowed = await AVCaptureDevice.requestAccess(for: .audio)
@@ -540,41 +546,56 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
                 return
             case .authorized: permissionReady = false
             default:
-                wantsMicrophone = false
                 microphoneDenied = true
                 return
             }
         }
-        wantsMicrophone = enabled
         if enabled { microphoneDenied = false }
-        guard !changing else { return }
-        let epoch = generation
-        changing = true
-        Task {
-            do {
-                while epoch == generation && (status == .speaking) != wantsMicrophone {
-                    let enabling = wantsMicrophone
-                    try await room.localParticipant.setMicrophone(enabled: enabling)
-                    guard epoch == generation else {
-                        await room.disconnect()
-                        return
-                    }
-                    status = enabling ? .speaking : .listening
-                }
-            } catch {
-                if epoch == generation {
-                    if status == .listening, (error as? LiveKitError)?.type == .deviceAccessDenied {
-                        // The SDK refuses capture before publishing. Remote playback remains useful.
-                        wantsMicrophone = false
-                        microphoneDenied = true
-                    } else {
-                        // An ambiguous mute/publication failure must not leave a potentially live track.
-                        leave()
-                        status = .failed
-                    }
-                }
-            }
-            if epoch == generation { changing = false }
+        microphone.request(enabled)
+    }
+
+    private func displayMicrophone(_ value: AppleMicrophoneState) {
+        microphoneState = value
+        switch value {
+        case .enabling, .muting, .securing: changing = true
+        case .on:
+            changing = false
+            status = .speaking
+        case .off, .interrupted, .denied:
+            changing = false
+            microphoneDenied = value == .denied
+            status = .listening
+        case .failed:
+            leave()
+            microphoneState = .failed
+            status = .failed
+        }
+    }
+
+    private func publisher(in room: LiveKit.Room, participant: LiveKit.Participant,
+                           source: Track.Source) -> AppleMicrophoneSession<LiveKitMicrophoneDriver>? {
+        LiveKitMicrophoneDriver.owns(activeRoom, eventRoom: room, participant: participant, source: source)
+            ? microphone : nil
+    }
+
+    nonisolated func room(_ room: LiveKit.Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) {
+        Task { @MainActor [weak self] in
+            self?.publisher(in: room, participant: participant, source: publication.source)?.published(publication)
+        }
+    }
+
+    nonisolated func room(_ room: LiveKit.Room, participant: LocalParticipant, didUnpublishTrack publication: LocalTrackPublication) {
+        Task { @MainActor [weak self] in
+            self?.publisher(in: room, participant: participant, source: publication.source)?.unpublished(publication)
+        }
+    }
+
+    nonisolated func room(_ room: LiveKit.Room, participant: LiveKit.Participant, trackPublication: TrackPublication,
+                          didUpdateIsMuted isMuted: Bool) {
+        Task { @MainActor [weak self] in
+            guard let publication = trackPublication as? LocalTrackPublication,
+                  publication.isMuted == isMuted else { return }
+            self?.publisher(in: room, participant: participant, source: publication.source)?.changedMute(publication, muted: isMuted)
         }
     }
 
@@ -589,10 +610,13 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
         permissionReady = false
         microphoneDenied = false
         reception = AppleVoiceReception()
-        wantsMicrophone = false
+        let oldMicrophone = microphone
+        microphone = nil
+        microphoneState = .off
         gains = [:]
         status = .disconnected
-        if let old { Task { await old.disconnect() } }
+        if let oldMicrophone { oldMicrophone.disconnect() }
+        else if let old { Task { await old.disconnect() } }
     }
 
     nonisolated func room(
@@ -609,4 +633,39 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
             }
         }
     }
+}
+
+/// Uses the exact local microphone publication. Room grants allow no other capture source.
+@MainActor struct LiveKitMicrophoneDriver: AppleMicrophoneDriver {
+    enum Failure: Error { case unexpectedCapture, stillPublished }
+    let room: LiveKit.Room
+    init(_ room: LiveKit.Room) { self.room = room }
+    static func owns(_ active: LiveKit.Room?, eventRoom: LiveKit.Room,
+                     participant: LiveKit.Participant, source: Track.Source) -> Bool {
+        active === eventRoom && participant === eventRoom.localParticipant && source == .microphone
+    }
+    var connected: Bool { room.connectionState == .connected }
+    var current: LocalTrackPublication? { room.localParticipant.localAudioTracks.first { $0.source == .microphone } }
+    func transmitting(_ publication: LocalTrackPublication) -> Bool {
+        guard let track = publication.track as? LocalAudioTrack else { return false }
+        return !publication.isMuted && track.trackState == .started
+    }
+    func setEnabled(_ enabled: Bool) async throws -> LocalTrackPublication? {
+        try await room.localParticipant.setMicrophone(enabled: enabled)
+    }
+    func stopCapture(_ publication: LocalTrackPublication) async throws {
+        guard publication.source == .microphone else { throw Failure.unexpectedCapture }
+        let capture = publication.track as? LocalAudioTrack
+        guard publication.track == nil || capture != nil else { throw Failure.unexpectedCapture }
+        if room.localParticipant.trackPublications[publication.sid] === publication {
+            // Unpublish removes the entry before it stops its track. Always check the retained
+            // capture as well, even if an intermediate SDK operation threw after removal.
+            try? await room.localParticipant.unpublish(publication: publication)
+        }
+        if let capture, capture.trackState != .stopped { try await capture.stop() }
+        guard room.localParticipant.trackPublications[publication.sid] !== publication,
+              capture == nil || capture?.trackState == .stopped else { throw Failure.stillPublished }
+    }
+    func disconnect() async { await room.disconnect() }
+    func denied(_ error: Error) -> Bool { (error as? LiveKitError)?.type == .deviceAccessDenied }
 }

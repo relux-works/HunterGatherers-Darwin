@@ -632,7 +632,7 @@ private struct SharedVoiceMute: View {
     @ObservedObject var voice: AppleTableVoice
 
     var body: some View {
-        if voice.status == .speaking {
+        if voice.status == .speaking && !voice.changing {
             Button { voice.requestMicrophone(false) } label: {
                 Label("Mute microphone", systemImage: "mic.fill")
             }
@@ -667,8 +667,12 @@ private struct TableVoiceControls: View {
                 switch voice.status {
                 case .disconnected, .failed:
                     if voice.status == .failed {
-                        Text("Voice is disconnected. Check your connection and try joining again.").font(
-                            .footnote)
+                        if voice.microphoneState == .failed {
+                            Text("Voice disconnected because the microphone could not be verified. Join again to listen.")
+                                .font(.footnote).accessibilityIdentifier("shared.voice.captureFailed")
+                        } else {
+                            Text("Voice is disconnected. Check your connection and try joining again.").font(.footnote)
+                        }
                     }
                     Button {
                         consent = true
@@ -688,9 +692,7 @@ private struct TableVoiceControls: View {
                         )
                         .font(.footnote).accessibilityIdentifier("shared.voice.permission")
                     }
-                    Label(
-                        voice.status == .speaking ? "Microphone on" : "Listening · microphone off",
-                        systemImage: voice.status == .speaking ? "mic.fill" : "mic.slash")
+                    microphoneStatus
                     HStack {
                         Button(voice.status == .speaking ? "Mute microphone" : "Turn on microphone") {
                             voice.toggleMicrophone()
@@ -725,7 +727,8 @@ private struct TableVoiceControls: View {
     }
 
     private var holdToTalk: some View {
-        Text(hold.down ? "Release to mute" : "Hold to talk").padding(.horizontal, 12).frame(minHeight: 44)
+        Text(hold.down && voice.microphoneState == .on ? "Release to mute" : "Hold to talk")
+            .padding(.horizontal, 12).frame(minHeight: 44)
             .background(.teal.opacity(0.15), in: Capsule())
             .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, down, _ in down = true })
             .onChange(of: pressed) { _, down in
@@ -743,6 +746,19 @@ private struct TableVoiceControls: View {
 
     private func endHold() {
         if hold.end() { voice.requestMicrophone(false) }
+    }
+
+    @ViewBuilder private var microphoneStatus: some View {
+        switch voice.microphoneState {
+        case .enabling: Label("Turning on microphone…", systemImage: "mic")
+        case .muting, .securing: Label("Turning off microphone…", systemImage: "mic.slash")
+        case .on: Label("Microphone on", systemImage: "mic.fill")
+        default: Label("Listening · microphone off", systemImage: "mic.slash")
+        }
+        if voice.microphoneState == .interrupted {
+            Text("Your microphone was interrupted. You can keep listening or turn it on again.")
+                .font(.footnote).accessibilityIdentifier("shared.voice.microphoneInterrupted")
+        }
     }
 
 }

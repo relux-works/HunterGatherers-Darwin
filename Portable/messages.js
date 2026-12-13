@@ -151,6 +151,7 @@ export const messages = Object.freeze({
   'tile.done': ['Confirm', 'Готово'],
   'tile.fits': ['The edges match.', 'Стороны совпадают.'],
   'tile.neverFits': ['This tile cannot fit here. Try another square.', 'Этот тайл не подходит сюда. Выберите другую клетку.'],
+  'tile.spokenSite': ['site {index} of {total}', 'участок {index} из {total}'],
   'tile.position': ['Selected square', 'Выбранная клетка'],
   'tile.showActive': ['Show active tile', 'Показать активный тайл'],
   'tile.dragHint': ['Drag the tile or choose an adjacent square. Rotate to match the edges, then confirm by the tile.', 'Перетащите тайл или выберите соседнюю клетку. Совместите стороны и подтвердите ход рядом с тайлом.'],

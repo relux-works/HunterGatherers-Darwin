@@ -910,3 +910,243 @@ test(
     }
   }
 );
+
+// Both catalogs have a genuine three-arm lake. Its role names stay compact on
+// screen while a keyboard player can identify and confirm a specific physical site.
+test('repeated roles name each site and keep the keyboard on the chosen role', async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tundra-spoken-sites-'));
+  const server = createRoomServer({ dist, dataDir });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const base = 'http://127.0.0.1:' + server.address().port + '/';
+  const engine = { chromium, firefox, webkit }[process.env.TUNDRA_BROWSER || 'chromium'];
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  for (const [mode, deck, seed] of [
+    ['tundra-clans', 'new-horizons', 24],
+    ['hg-classic', 'ancient-trails', 20]
+  ]) {
+    for (const lang of ['en', 'ru']) {
+      const ctx = await browser.newContext({ locale: lang, viewport: { width: 384, height: 768 } });
+      try {
+        const p = await ctx.newPage();
+        p.setDefaultTimeout(5000);
+        await configure(p, base, mode, deck, seed, false, [
+          { type: 'place', x: 0, y: -1, rotation: 0 }
+        ]);
+        const label = (i) => (lang === 'en' ? 'site ' + i + ' of 5' : 'участок ' + i + ' из 5');
+        const hunter = lang === 'en' ? 'Hunter' : 'Охотник',
+          hut = lang === 'en' ? 'Hut' : 'Хижина',
+          mixed = (lang === 'en' ? 'Fisher' : 'Рыбак') + ' / ' + hut;
+        const spots = p.locator('.role-spots');
+        for (let i = 1; i <= 5; i++) {
+          const name = i < 4 ? mixed : hunter;
+          const marker = spots.getByRole('button', { name: name + ', ' + label(i), exact: true });
+          await marker.waitFor();
+          assert.equal(await marker.getAttribute('title'), name);
+        }
+        const second = spots.getByRole('button', { name: mixed + ', ' + label(2), exact: true });
+        await second.press('Enter');
+        const choice = p
+          .locator('.site-picker')
+          .getByRole('button', { name: hut + ', ' + label(2), exact: true });
+        assert.equal(await choice.innerText(), hut);
+        assert.equal(await p.locator('.site-picker :focus').count(), 1);
+        await p.keyboard.press('Escape');
+        assert.equal(await second.evaluate((el) => el === document.activeElement), true);
+        let selected;
+        if (lang === 'en') {
+          await second.press('Enter');
+          await choice.press('Enter');
+          selected = 'hut:1';
+        } else {
+          await p.locator('[data-do=nearby-sites]').press('Enter');
+          await p
+            .locator('.site-picker')
+            .getByRole('button', { name: hunter, exact: true })
+            .press('Enter');
+          const firstHunter = spots.getByRole('button', {
+            name: hunter + ', ' + label(4),
+            exact: true
+          });
+          assert.equal(await firstHunter.evaluate((el) => el === document.activeElement), true);
+          await p.keyboard.press('Tab');
+          const last = spots.getByRole('button', { name: hunter + ', ' + label(5), exact: true });
+          assert.equal(await last.evaluate((el) => el === document.activeElement), true);
+          await p.keyboard.press('Enter');
+          selected = 'hunter:4';
+        }
+        assert.equal(
+          (await record(p)).moves.length,
+          1,
+          'Naming or choosing a site must not commit an action'
+        );
+        await tool(p, 'confirm').press('Enter');
+        assert.equal((await record(p)).moves[1].id, selected);
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
+});
+
+// Compare painted pixels with the actual badge discs. Omitting one source clue
+// from a second procedural rendering gives its footprint at the true map rotation.
+test('all four tiger rotations keep the animal and menhir visible through a hunter choice', async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tundra-clue-coverage-'));
+  const server = createRoomServer({ dist, dataDir });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const engine = { chromium, firefox, webkit }[process.env.TUNDRA_BROWSER || 'chromium'];
+  const browser = await engine.launch();
+  t.after(() => browser.close());
+  const base = 'http://127.0.0.1:' + server.address().port + '/';
+  const catalog = JSON.parse(await fs.readFile(path.join(dist, 'data', 'tiles.json'), 'utf8'));
+  const def = catalog.tiles.find((tile) => tile.id === 'REG_FOREST_WNE_MENHIR_TIGER_01');
+  assert.ok(def, 'The captured artwork must come from the packaged catalog');
+  for (const [x, y, rotation, width] of [
+    [0, 1, 0, 320],
+    [1, 0, 1, 384],
+    [-1, 0, 2, 1100],
+    [0, 1, 3, 320]
+  ]) {
+    const c = await browser.newContext({
+      locale: 'ru',
+      viewport: { width, height: 768 },
+      reducedMotion: 'reduce'
+    });
+    try {
+      await c.addInitScript(() => {
+        // Observe the drawing transform without changing a pixel or activating a control.
+        const proto = CanvasRenderingContext2D.prototype,
+          fill = proto.fillRect,
+          arc = proto.arc;
+        proto.fillRect = function (x, y, w, h) {
+          if (this.canvas.id === 'board' && w === 0.98 && (h === 0.98 || h === 1.06))
+            window.drawnMap = this.getTransform().toJSON();
+          return fill.apply(this, arguments);
+        };
+        proto.arc = function (x, y, r) {
+          if (this.canvas.id === 'board' && x === 0 && y === 0 && r === 0.165)
+            window.drawnFigure = this.getTransform().toJSON();
+          return arc.apply(this, arguments);
+        };
+      });
+      const p = await c.newPage();
+      await configure(p, base, 'tundra-clans', 'new-horizons', 78);
+      const target = await mapPoint(p, x, y, false);
+      await p.mouse.click(target.x, target.y);
+      for (let turn = 0; turn < rotation; turn++) await tool(p, 'rotate').click();
+      await tool(p, 'confirm').click();
+      const pin = p.locator('.role-spots').getByRole('button', { name: 'Охотник', exact: true });
+      await pin.waitFor();
+      const wholeWord = await p
+        .locator('.action-tags .option')
+        .filter({ hasText: 'Собиратель' })
+        .evaluate((el) => {
+          const text = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+          const ink = document.createRange();
+          ink.selectNodeContents(text);
+          const box = el.getBoundingClientRect();
+          return (
+            ink.getClientRects().length === 1 &&
+            ink.getBoundingClientRect().right <= box.right &&
+            box.height >= 44
+          );
+        });
+      assert.ok(wholeWord, 'the Russian role must fit as a whole word in a usable target');
+      const coverage = async (settled) =>
+        p.evaluate(
+          async ({ x, y, rotation, settled, def }) => {
+            const { fullNorthernPainting, drawRotated } = await import('./visuals/art.js');
+            const board = document.querySelector('#board'),
+              bb = board.getBoundingClientRect(),
+              m = window.drawnMap;
+            const discs = settled
+              ? [
+                  {
+                    x: window.drawnFigure.e,
+                    y: window.drawnFigure.f,
+                    rx: 0.165 * window.drawnFigure.a,
+                    ry: 0.165 * window.drawnFigure.d
+                  }
+                ]
+              : [...document.querySelectorAll('.role-token:not([hidden])')].map((e) => {
+                  const b = e.getBoundingClientRect();
+                  return {
+                    x: b.x - bb.x + b.width / 2,
+                    y: b.y - bb.y + b.height / 2,
+                    rx: b.width / 2,
+                    ry: b.height / 2
+                  };
+                });
+            function render(tile) {
+              const canvas = document.createElement('canvas');
+              canvas.width = board.width;
+              canvas.height = board.height;
+              const ctx = canvas.getContext('2d');
+              ctx.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+              drawRotated(ctx, fullNorthernPainting(tile), x + 0.008, y + 0.008, 0.984, rotation);
+              return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+            }
+            const original = render(def);
+            return ['TIGER', 'menhir'].map((mark) => {
+              const altered = structuredClone(def);
+              for (const connection of altered.connections) {
+                if (mark === 'TIGER')
+                  connection.assets.animals = connection.assets.animals.filter((a) => a !== mark);
+                else connection.assets.menhir = false;
+              }
+              const background = render(altered);
+              let ink = 0,
+                under = 0;
+              for (let i = 0; i < original.length; i += 4) {
+                const difference = Math.max(
+                  Math.abs(original[i] - background[i]),
+                  Math.abs(original[i + 1] - background[i + 1]),
+                  Math.abs(original[i + 2] - background[i + 2])
+                );
+                if (difference < 12) continue;
+                ink++;
+                const px = ((i / 4) % board.width) + 0.5,
+                  py = Math.floor(i / 4 / board.width) + 0.5;
+                if (discs.some((d) => ((px - d.x) / d.rx) ** 2 + ((py - d.y) / d.ry) ** 2 < 1))
+                  under++;
+              }
+              return { mark, ink, under };
+            });
+          },
+          { x, y, rotation, settled, def }
+        );
+      for (const q of await coverage(false)) {
+        assert.ok(q.ink > 35);
+        assert.equal(
+          q.under,
+          0,
+          'A selectable badge covered ' + q.mark + ' at rotation ' + rotation
+        );
+      }
+      assert.equal(await pin.evaluate((e) => e.getBoundingClientRect().width >= 44), true);
+      await pin.press('Enter');
+      await tool(p, 'confirm').press('Enter');
+      assert.equal((await record(p)).moves[1].id, 'hunter:1');
+      await p.waitForFunction(() => !!window.drawnFigure);
+      for (const q of await coverage(true)) {
+        assert.ok(q.ink > 12);
+        assert.equal(q.under, 0, 'A settled hunter covered ' + q.mark + ' at rotation ' + rotation);
+      }
+    } finally {
+      await c.close();
+    }
+  }
+});

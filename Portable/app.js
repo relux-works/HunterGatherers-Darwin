@@ -1127,7 +1127,7 @@ document.addEventListener('click', async (e) => {
   }
   const roleGroup = e.target.closest('[data-role-group]');
   if (roleGroup) {
-    board?.controls.filterRole(roleGroup.dataset.roleGroup);
+    board?.controls.filterRole(roleGroup.dataset.roleGroup, e.detail === 0);
     return;
   }
   const a = e.target.closest('[data-action]');

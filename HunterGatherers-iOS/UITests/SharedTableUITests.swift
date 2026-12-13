@@ -187,13 +187,30 @@ final class SharedTableUITests: XCTestCase {
         _ = visibleText("shared.turn.name", matching: equals("Swift UI"))
         _ = visibleText("shared.phase.role", matching: equals("Choose a role or pass."))
         let pass = button("shared.nearby.pass")
+        let roleMenu = element(.any, "shared.nearby.role")
+        let viewport = element(.any, "shared.canvas")
+        func roleGeometry() {
+            func box(_ e: XCUIElement) -> String {
+                guard e.exists else { return "absent" }
+                let rect = e.frame
+                let values = [rect.minX, rect.minY, rect.width, rect.height]
+                guard !rect.isNull, !rect.isInfinite, values.allSatisfy(\.isFinite) else { return "unavailable frame" }
+                let metrics = values.map { String(format: "%.0f", Double($0)) }
+                return metrics.joined(separator: ",") + (e.isHittable ? " hit" : " no-hit")
+            }
+            XCTContext.runActivity(named: "Role geometry | map " + box(viewport) + " | occupied " + box(committed)
+                + " | role " + box(roleMenu) + " | pass " + box(pass)
+                + " | locate " + String(element(.any, "shared.locate-active").exists)) { _ in }
+        }
         if !pass.waitForExistence(timeout: 20) || !pass.isEnabled || !pass.isHittable {
+            roleGeometry()
             try attachWindow(app, after: "shared.turn.name", named: platform + "-shared-diagnostics")
             XCTFail("A confirmed placement must expose the enabled nearby Pass control")
         }
-        let roleMenu = element(.any, "shared.nearby.role")
+        if !roleMenu.exists || !roleMenu.isEnabled || !roleMenu.isHittable || !viewport.exists ||
+            !viewport.frame.contains(CGPoint(x: committed.frame.midX, y: committed.frame.midY)) ||
+            !viewport.frame.contains(CGPoint(x: pass.frame.midX, y: pass.frame.midY)) { roleGeometry() }
         XCTAssertTrue(roleMenu.exists && roleMenu.isEnabled && roleMenu.isHittable)
-        let viewport = element(.any, "shared.canvas")
         XCTAssertTrue(viewport.exists && viewport.frame.contains(CGPoint(x: committed.frame.midX, y: committed.frame.midY)))
         XCTAssertTrue(viewport.frame.contains(CGPoint(x: pass.frame.midX, y: pass.frame.midY)))
         XCTAssertLessThan(hypot(pass.frame.midX - committed.frame.midX, pass.frame.midY - committed.frame.midY),
@@ -205,6 +222,7 @@ final class SharedTableUITests: XCTestCase {
             while Date() < deadline && (committed.frame.width < 280 || travel() > 44) {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.10))
             }
+            if committed.frame.width < 280 || travel() > 44 { roleGeometry() }
             try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
             XCTAssertGreaterThanOrEqual(committed.frame.width, 280, "Keep the available 285pt working view")
             let distance = travel()

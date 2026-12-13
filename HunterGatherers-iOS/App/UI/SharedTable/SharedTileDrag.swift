@@ -99,6 +99,23 @@ struct SharedMapMargins: Equatable {
         CGSize(width: max(viewport.width, CGFloat(extent.width) * side + leading + trailing),
                height: max(viewport.height, CGFloat(extent.height) * side + top + bottom))
     }
+
+    /// A ScrollView's initial anchor aligns matching fractional positions of its
+    /// entire document and its viewport. Native scroller gutters only affect the
+    /// available scrolling distance, and require no matching layout callback.
+    func documentAnchor(for tile: CGRect, point: TablePoint, extent: SharedMapExtent,
+                        viewport: CGRect) -> CGPoint {
+        let content = contentSize(extent: extent, side: tile.width, viewport: viewport.size)
+        func fraction(_ desiredOffset: CGFloat, _ distance: CGFloat) -> CGFloat {
+            guard distance > 0 else { return 0.5 }
+            return min(1, max(0, desiredOffset / distance))
+        }
+        let x = leading + CGFloat(point.x - extent.x) * tile.width - (tile.minX - viewport.minX)
+        let y = top + CGFloat(point.y - extent.y) * tile.height - (tile.minY - viewport.minY)
+        return CGPoint(x: fraction(x, content.width - viewport.width),
+                       y: fraction(y, content.height - viewport.height))
+    }
+
 }
 
 struct SharedMapExtent {

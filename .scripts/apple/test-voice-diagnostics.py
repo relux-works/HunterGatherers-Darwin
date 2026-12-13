@@ -113,8 +113,10 @@ class VoiceDiagnosticsTests(unittest.TestCase):
             pid_path = Path(directory, "owned.pid")
             command.write_text("#!/bin/sh\necho $$ > \""+str(pid_path)+"\"\nexec sleep 10\n")
             command.chmod(0o700)
-            with patch.dict(os.environ, PATH=directory+os.pathsep+os.environ["PATH"]):
+            output = io.StringIO()
+            with patch.dict(os.environ, PATH=directory+os.pathsep+os.environ["PATH"]), contextlib.redirect_stderr(output):
                 self.assertEqual(124, voice.build_for_testing([], timeout=0.4))
+            self.assertEqual(output.getvalue(), "Apple voice build-for-testing timed out.\n")
             with self.assertRaises(ProcessLookupError):
                 os.kill(int(pid_path.read_text()), 0)
 
@@ -211,7 +213,43 @@ sys.exit(status)
     def test_boot_must_finish_and_produce_a_booted_device(self):
         self.exercise([self.inventory(self.device("Booting")), self.boot(), self.inventory(self.device("Booting")),
                        self.boot(), self.inventory(self.device("Shutdown"))], "did not become ready")
-        self.exercise([self.inventory(self.device("Shutdown")), self.boot(delay=5)], "Timed out", timeout=1)
+        self.exercise([self.inventory(self.device("Shutdown")), self.boot(delay=5)], "Timed out.*boot services", timeout=1)
+        stalled = self.inventory(self.device("Shutdown"))
+        stalled[3] = 5
+        self.exercise([self.inventory(self.device("Shutting Down")), stalled], "Timed out.*shutdown transition", timeout=1.5)
+
+    # A cold seven-minute allowance covers slow inventories and a multi-minute service startup.
+    # Virtual elapsed time feeds the real deadline calculation; exhaustion must name its barrier.
+    def test_cold_budget_and_barrier_diagnostics(self):
+        steps = [self.inventory(self.device("Shutdown")), self.boot(), self.inventory(self.device())]
+        for durations, failure in (
+            ((35, 245, 40), None),
+            ((61,), "initial inventory"),
+            ((35, 400), "boot services"),
+            ((35, 365, 25), "post-boot inventory"),
+        ):
+            with self.subTest(durations=durations):
+                now = 0.0
+                calls = []
+
+                def complete(command, *, timeout, **_):
+                    nonlocal now
+                    i = len(calls)
+                    calls.append(command[2:])
+                    self.assertEqual(command[2:], steps[i][0])
+                    elapsed = durations[i]
+                    now += min(elapsed, timeout)
+                    if elapsed > timeout:
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    return subprocess.CompletedProcess(command, 0, json.dumps(steps[i][1]).encode(), b"")
+
+                with patch.object(voice.time, "monotonic", lambda: now), patch.object(voice.subprocess, "run", complete):
+                    if failure:
+                        with self.assertRaisesRegex(voice.SimulatorReadinessError, "Timed out.*" + failure):
+                            voice.ready_simulator(self.scratch, self.serial)
+                    else:
+                        voice.ready_simulator(self.scratch, self.serial)
+                self.assertEqual(len(calls), len(durations))
 
     # Never send a simctl command for an alias, a non-fixture directory or a tablet template.
     def test_exact_identity_inputs_are_required(self):

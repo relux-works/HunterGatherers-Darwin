@@ -31,7 +31,7 @@ jobs:
           .scripts/apple/install-tools.sh "$RUNNER_TEMP/tundra-tools"
           echo "$RUNNER_TEMP/tundra-tools" >> "$GITHUB_PATH"
       - name: Verify decoded browser audio on a fresh iPhone Simulator
-        timeout-minutes: 30
+        timeout-minutes: 35
         run: .scripts/apple/check-mac.sh ios-voice
       - name: Build native macOS app and test Swift packages
         id: mac_build

@@ -30,17 +30,19 @@ cleanup() {
 trap cleanup EXIT
 password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$keychain"
+# codesign resolves the identity through the user search list on hosted macOS.
+security list-keychains -d user -s "$keychain"
 security unlock-keychain -p "$password" "$keychain"
 printf '%s' "${MACOS_SIGN_P12:?}" | base64 -D > "$work/cert.p12"
 security import "$work/cert.p12" -k "$keychain" -P "${MACOS_SIGN_P12_PASSWORD:?}" -T /usr/bin/codesign
 unset MACOS_SIGN_P12 MACOS_SIGN_P12_PASSWORD
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/{print $2}')
+identity=$(security find-identity -v -p codesigning | awk '/"Developer ID Application:/{print $2}')
 if [[ ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
     echo "Expected exactly one valid Developer ID Application identity." >&2
     exit 1
 fi
-sign=(codesign --force --sign "$identity" --keychain "$keychain" --timestamp --options runtime)
+sign=(codesign --force --sign "$identity" --timestamp --options runtime)
 for framework in "$contents"/Frameworks/*.framework; do
     "${sign[@]}" "$framework"
 done

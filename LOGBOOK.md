@@ -7,6 +7,7 @@
 
 - Task: add manual notarization for the universal Mac release. Require a valid Developer ID Application signature, a successful Apple submission and a verified stapled ticket in the extracted ZIP before uploading the artifact.
 - Track delivery in the macOS notarization pull request. The legacy board hostname failed DNS resolution during setup.
+- Follow-up after run 49176516765: the certificate imported successfully, but codesign could not resolve the identity. Include the temporary signing keychain in the disposable runner's user search list before signing.
 
 ## 2026-12-13 · Native camp, saves and visual checks
 

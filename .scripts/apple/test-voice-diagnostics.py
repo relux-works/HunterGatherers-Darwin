@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -138,7 +139,7 @@ class SimulatorReadinessTests(unittest.TestCase):
         # and suppressed device output. The transcript contains only synthetic simulator rows.
         tool = self.root / "xcrun"
         tool.write_text("#!" + sys.executable + "\n" + """
-import json, os, sys, time
+import json, os, subprocess, sys, time
 from pathlib import Path
 root = Path(__file__).parent
 argv = sys.argv[1:]
@@ -151,6 +152,10 @@ steps.write_text(json.dumps(plan))
 if argv != ["simctl", *args] or os.environ.get("TUNDRA_ENV_CONTROL"):
     sys.exit(71)
 print("private simulator details", file=sys.stderr)
+if (root / "retain-stdout").exists() and args[0] == "list" and not (root / "holder.pid").exists():
+    helper = subprocess.Popen([sys.executable, "-c", "import signal; signal.alarm(20); signal.pause()"],
+                              stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    (root / "holder.pid").write_text(str(helper.pid))
 time.sleep(delay)
 print(json.dumps(response))
 sys.exit(status)
@@ -223,8 +228,9 @@ sys.exit(status)
     def test_cold_budget_and_barrier_diagnostics(self):
         steps = [self.inventory(self.device("Shutdown")), self.boot(), self.inventory(self.device())]
         for durations, failure in (
-            ((35, 245, 40), None),
-            ((61,), "initial inventory"),
+            ((35, 245, 95), None),
+            ((65, 245, 95), None),
+            ((421,), "initial inventory"),
             ((35, 400), "boot services"),
             ((35, 365, 25), "post-boot inventory"),
         ):
@@ -232,7 +238,7 @@ sys.exit(status)
                 now = 0.0
                 calls = []
 
-                def complete(command, *, timeout, **_):
+                def complete(command, *, timeout, stdout, **_):
                     nonlocal now
                     i = len(calls)
                     calls.append(command[2:])
@@ -241,7 +247,11 @@ sys.exit(status)
                     now += min(elapsed, timeout)
                     if elapsed > timeout:
                         raise subprocess.TimeoutExpired(command, timeout)
-                    return subprocess.CompletedProcess(command, 0, json.dumps(steps[i][1]).encode(), b"")
+                    data = json.dumps(steps[i][1]).encode()
+                    if stdout not in (subprocess.PIPE, subprocess.DEVNULL):
+                        stdout.write(data)
+                        stdout.flush()
+                    return subprocess.CompletedProcess(command, 0, data if stdout == subprocess.PIPE else None, b"")
 
                 with patch.object(voice.time, "monotonic", lambda: now), patch.object(voice.subprocess, "run", complete):
                     if failure:
@@ -250,6 +260,26 @@ sys.exit(status)
                     else:
                         voice.ready_simulator(self.scratch, self.serial)
                 self.assertEqual(len(calls), len(durations))
+
+    # A helper retaining inventory stdout cannot hold a completed xcrun invocation open.
+    def test_inventory_finishes_while_inherited_stdout_remains_open(self):
+        (self.root / "retain-stdout").touch()
+        pid_file = self.root / "holder.pid"
+        try:
+            self.exercise([self.inventory(self.device("Shutdown")), self.boot(), self.inventory(self.device())], timeout=3)
+            os.kill(int(pid_file.read_text()), 0)
+        finally:
+            if pid_file.exists():
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(int(pid_file.read_text()), signal.SIGTERM)
+        self.assertEqual(list(self.scratch.iterdir()), [self.scratch / "template"])
+
+    # Even well-formed JSON cannot exceed the private inventory read limit or authorize a boot.
+    def test_oversized_inventory_is_rejected_and_discarded(self):
+        listing = self.inventory(self.device())
+        listing[1]["padding"] = "x" * (4 * 1024 * 1024)
+        self.exercise([listing], "Could not verify the simulator initial inventory")
+        self.assertEqual(list(self.scratch.iterdir()), [self.scratch / "template"])
 
     # Never send a simctl command for an alias, a non-fixture directory or a tablet template.
     def test_exact_identity_inputs_are_required(self):

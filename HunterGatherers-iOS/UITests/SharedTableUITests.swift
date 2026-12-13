@@ -24,12 +24,35 @@ final class SharedTableUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        func button(_ identifier: String) -> XCUIElement { app.buttons[identifier].firstMatch }
+        // AppKit can expose a second button through the Touch Bar. Only the game
+        // window contains the controls and drag targets a player sees.
+        let windows = app.windows
+        func element(_ type: XCUIElement.ElementType, _ identifier: String) -> XCUIElement {
+            windows.descendants(matching: type).matching(identifier: identifier).firstMatch
+        }
+        func button(_ identifier: String) -> XCUIElement { element(.button, identifier) }
+        func visibleText(_ identifier: String?, matching predicate: NSPredicate) -> XCUIElement {
+            let texts = windows.descendants(matching: .staticText)
+            let candidates = identifier.map { texts.matching(identifier: $0) } ?? texts
+            let text = candidates.matching(predicate).firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 25), identifier ?? "Visible table text")
+            let window = windows.containing(.any, identifier: identifier ?? "shared.table.tab").firstMatch
+            XCTAssertTrue(window.exists && !text.frame.isEmpty && window.frame.intersects(text.frame))
+            return text
+        }
+        func equals(_ content: String) -> NSPredicate {
+            // SwiftUI Text uses AXValue on macOS and usually AXLabel on iOS.
+            NSPredicate(format: "label == %@ OR value == %@", content, content)
+        }
         func activate(_ item: XCUIElement) {
+            #if os(iOS)
+            if !item.isHittable { app.swipeUp() }
+            #endif
+            expectation(for: NSPredicate(format: "isEnabled == true AND isHittable == true"), evaluatedWith: item)
+            waitForExpectations(timeout: 15)
             #if os(macOS)
             item.click()
             #else
-            if !item.isHittable { app.swipeUp() }
             item.tap()
             #endif
         }
@@ -44,6 +67,13 @@ final class SharedTableUITests: XCTestCase {
             XCTAssertTrue(source.isHittable && destination.isHittable)
             let start = source.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
             let end = destination.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+            for label in ["Zoom out", "Zoom in", "Last tile"] {
+                let camera = windows.descendants(matching: .button).matching(equals(label)).firstMatch
+                if camera.exists && camera.isHittable {
+                    XCTAssertFalse(camera.frame.contains(start.screenPoint), "Camera covers the drag source")
+                    XCTAssertFalse(camera.frame.contains(end.screenPoint), "Camera covers the drop destination")
+                }
+            }
             #if os(macOS)
             start.click(forDuration: 0.7, thenDragTo: end)
             #else
@@ -52,25 +82,29 @@ final class SharedTableUITests: XCTestCase {
         }
         tap("shared.entry")
         try attachWindow(app, after: "shared.server", named: platform + "-shared-setup")
-        let server = app.textFields["shared.server"]
-        let name = app.textFields["shared.clan"]
+        let server = element(.textField, "shared.server")
+        let name = element(.textField, "shared.clan")
         XCTAssertTrue(server.waitForExistence(timeout: 15))
         activate(server)
         server.typeText(host + "\n")
         activate(name)
         name.typeText("Swift UI\n")
         tap("shared.admit")
-        let code = app.staticTexts["shared.lobby.code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 20))
-        let originalCode = code.label
+        let codeFormat = "^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$"
+        let code = visibleText("shared.lobby.code", matching: NSPredicate(
+            format: "label MATCHES %@ OR value MATCHES %@", codeFormat, codeFormat))
+        let originalCode = try XCTUnwrap([code.label, code.value as? String].compactMap { $0 }.first {
+            $0.range(of: codeFormat, options: .regularExpression) != nil
+        })
         XCTAssertEqual(originalCode.count, 6)
         let start = button("shared.start")
         expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)
         waitForExpectations(timeout: 30)
         tap("shared.start")
         try attachWindow(app, after: "shared.next", named: platform + "-shared-board")
-        let hand = app.descendants(matching: .any)["shared.hand"].firstMatch
-        let preview = app.descendants(matching: .any)["shared.preview"].firstMatch
+        _ = visibleText("shared.turn.name", matching: equals("Swift UI"))
+        let hand = element(.any, "shared.hand")
+        let preview = element(.any, "shared.preview")
         let place = button("shared.place")
         XCTAssertFalse(place.exists && place.isEnabled)
         // The shipping rules for the local fixture's seed 6 allow only +90° to the east
@@ -93,25 +127,26 @@ final class SharedTableUITests: XCTestCase {
         XCTAssertTrue(pass.waitForExistence(timeout: 20) && pass.isHittable)
         try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
         tap("shared.nearby.pass")
-        XCTAssertTrue(app.staticTexts["shared.turn.waiting"].waitForExistence(timeout: 15))
-        XCTAssertEqual(app.staticTexts["shared.turn.name"].label, "Browser")
+        _ = visibleText("shared.turn.waiting", matching: equals("Waiting for the other clan."))
+        _ = visibleText("shared.turn.name", matching: equals("Browser"))
         app.terminate()
         app.launch()
         tap("shared.entry")
-        XCTAssertTrue(app.staticTexts["shared.turn.waiting"].waitForExistence(timeout: 30))
-        XCTAssertEqual(app.staticTexts["shared.turn.name"].label, "Browser")
+        _ = visibleText("shared.turn.waiting", matching: equals("Waiting for the other clan."))
+        _ = visibleText("shared.turn.name", matching: equals("Browser"))
+        #if os(macOS)
+        _ = visibleText(nil, matching: equals(originalCode))
+        #endif
         XCTAssertFalse(button("shared.admit").exists)
 
         tap("shared.campfire.tab")
-        let message = app.descendants(matching: .any)["shared.message"].firstMatch
+        let message = element(.any, "shared.message")
         XCTAssertTrue(message.waitForExistence(timeout: 20))
         activate(message)
         let greeting = "Greetings from the valley"
         message.typeText(greeting)
         tap("shared.send")
-        let received = app.staticTexts.matching(identifier: "shared.chat.body")
-            .matching(NSPredicate(format: "label == %@", greeting)).firstMatch
-        XCTAssertTrue(received.waitForExistence(timeout: 25))
+        _ = visibleText("shared.chat.body", matching: equals(greeting))
         #if os(iOS)
         if app.keyboards.firstMatch.exists {
             tap("shared.keyboard.done")

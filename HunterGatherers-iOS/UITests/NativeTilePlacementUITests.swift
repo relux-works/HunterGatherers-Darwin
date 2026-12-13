@@ -4,34 +4,21 @@ final class NativeTilePlacementUITests: XCTestCase {
     // Uses the displayed random hand, normal controls, and genuine pointer/touch events. No state or legal move is injected.
     @MainActor func testDraftCanMoveRotateAndCommitAtPointer() throws {
         continueAfterFailure = false
-        let environment = ProcessInfo.processInfo.environment
-        #if os(macOS)
-            let products = try XCTUnwrap(environment["TUNDRA_VISUAL_PRODUCTS"])
-            let url = URL(fileURLWithPath: products).appendingPathComponent("TundraClans.app")
-            let bundle = try XCTUnwrap(Bundle(url: url))
-            guard bundle.bundleIdentifier == "org.tundraclans.visual.app-macos" else {
-                XCTFail("Expected the isolated Mac visual-test application")
-                return
-            }
-            let app = XCUIApplication(url: url)
-            let platform = "macos"
-        #else
-            guard environment["TUNDRA_VISUAL_CONTEXT"] == "disposable-simulator" else {
-                XCTFail("Expected a disposable simulator")
-                return
-            }
-            let app = XCUIApplication()
-            let platform = "ios"
-        #endif
+        let (app, platform) = try disposableApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-tundra.shared.language", "en"]
         app.launch()
         defer { app.terminate() }
 
         func element(_ id: String) -> XCUIElement {
-            app.descendants(matching: .any).matching(identifier: id).firstMatch
+            app.windows.descendants(matching: .any).matching(identifier: id).firstMatch
+        }
+        func button(_ id: String) -> XCUIElement {
+            app.windows.descendants(matching: .button).matching(identifier: id).firstMatch
         }
         func press(_ item: XCUIElement) {
             XCTAssertTrue(item.waitForExistence(timeout: 20), item.description)
+            expectation(for: NSPredicate(format: "isEnabled == true AND isHittable == true"), evaluatedWith: item)
+            waitForExpectations(timeout: 15)
             #if os(macOS)
                 item.click()
             #else
@@ -55,11 +42,46 @@ final class NativeTilePlacementUITests: XCTestCase {
             item.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
         }
 
-        press(element("local.entry"))
-        press(element("local.start"))
-        let replace = app.buttons["Start a new game"].firstMatch
-        if replace.waitForExistence(timeout: 2) { press(replace) }
+        press(button("local.entry"))
+        press(button("local.start"))
         let hand = element("board.hand")
+        // macOS may duplicate both dialog choices in the Touch Bar. Only the visible pair
+        // inside a real application window is eligible for this disposable-profile approval.
+        func replacementInGameWindow() -> XCUIElement? {
+            for window in app.windows.containing(.button, identifier: "Keep saved game").allElementsBoundByIndex {
+                let frame = window.frame
+                let containers =
+                    window.sheets.allElementsBoundByIndex + window.alerts.allElementsBoundByIndex
+                    + window.popovers.allElementsBoundByIndex
+                let prompt = NSPredicate(
+                    format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "current local table will be replaced",
+                    "current local table will be replaced")
+                // Some OS versions expose an alert as its own application window, instead of an AXSheet child.
+                let promptWindow = window.staticTexts.matching(prompt).firstMatch.exists ? [window] : []
+                for surface in containers + promptWindow {
+                    let keep = surface.buttons.matching(identifier: "Keep saved game").allElementsBoundByIndex
+                    let start = surface.buttons.matching(identifier: "Start a new game").allElementsBoundByIndex
+                    func visible(_ option: XCUIElement) -> Bool {
+                        option.exists && option.isEnabled && option.isHittable && !option.frame.isEmpty
+                            && frame.contains(CGPoint(x: option.frame.midX, y: option.frame.midY))
+                    }
+                    if keep.contains(where: visible), let choice = start.first(where: visible) { return choice }
+                }
+            }
+            return nil
+        }
+        let decisionDeadline = Date().addingTimeInterval(30)
+        while !hand.exists {
+            if let choice = replacementInGameWindow() {
+                press(choice)
+                break
+            }
+            guard Date() < decisionDeadline else {
+                XCTFail("Expected a real hand or the visible replacement sheet in the game window")
+                return
+            }
+            _ = hand.waitForExistence(timeout: 0.3)
+        }
         let canvas = element("board.canvas")
         XCTAssertTrue(hand.waitForExistence(timeout: 25))
         XCTAssertTrue(canvas.waitForExistence(timeout: 15))
@@ -76,7 +98,9 @@ final class NativeTilePlacementUITests: XCTestCase {
             let labels = cells.map(text)
             for i in labels.indices
             where labels[i].contains("No rotation fits") || labels[i].contains("different rotation fits") {
-                if let j = labels.indices.first(where: { $0 != i && !labels[$0].contains("No rotation fits") }) {
+                if let j = labels.indices.first(where: {
+                    $0 != i && (labels[$0].contains("Edges match") || labels[$0].contains("different rotation fits"))
+                }) {
                     mismatch = i
                     destination = j
                     break
@@ -86,54 +110,97 @@ final class NativeTilePlacementUITests: XCTestCase {
                 initialAngle = angle * 90
                 break
             }
-            press(element("board.rotate.right"))
+            press(button("board.rotate.right"))
         }
         let bad = try XCTUnwrap(
             mismatch, "The actual first hand must allow a genuine mismatch on this mixed start tile")
         let good = try XCTUnwrap(destination)
-        let center = midpoint(canvas)
-        let side = min(1.35, max(0.80, min(canvas.frame.width, canvas.frame.height) / (96 * 3.2))) * 96
-        func cellPoint(_ i: Int) -> XCUICoordinate {
-            center.withOffset(.init(dx: CGFloat(options[i].0) * side, dy: -CGFloat(options[i].1) * side))
+        // The game publishes the actual map geometry for each accessible square. Use its
+        // screen position to deliver a real pointer/touch drag at any display scale or layout.
+        let origin = element("board.tile.0.0")
+        XCTAssertTrue(origin.waitForExistence(timeout: 15))
+        let center = midpoint(origin)
+        func cellPoint(_ i: Int) -> XCUICoordinate { midpoint(cells[i]) }
+        func spacing(to point: CGPoint) -> CGFloat {
+            hypot(point.x - center.screenPoint.x, point.y - center.screenPoint.y)
+        }
+        let side = spacing(to: cellPoint(good).screenPoint)
+        XCTAssertGreaterThan(side, 40, "Expected distinct real map squares")
+        for cell in [cellPoint(bad), cellPoint(good)] {
+            XCTAssertTrue(
+                canvas.frame.contains(cell.screenPoint), "Expected a selectable square inside the game's map")
         }
         func location(_ i: Int, _ angle: Int) -> String { "(\(options[i].0), \(options[i].1)), \(angle)°" }
         let status = element("board.draftStatus")
-        let confirm = element("board.place")
+        let confirm = button("board.place")
         XCTAssertTrue(!confirm.exists || !confirm.isEnabled)
         drag(midpoint(hand), cellPoint(bad))
         wait(status, location(bad, initialAngle))
         XCTAssertFalse(confirm.isEnabled)
         try attachWindow(app, after: "board.preview", named: platform + "-local-draft")
-        press(element("board.preview.left"))
+        press(button("board.preview.left"))
         wait(status, location(bad, (initialAngle + 270) % 360))
-        press(element("board.preview.right"))
+        press(button("board.preview.right"))
         wait(status, location(bad, initialAngle))
         XCTAssertFalse(confirm.isEnabled)
         drag(cellPoint(bad), center)
         wait(status, location(bad, initialAngle))
         XCTAssertFalse(confirm.isEnabled)
-        press(element("board.preview.cancel"))
+        press(button("board.preview.cancel"))
         wait(status, "Drag to a neighboring space")
         XCTAssertTrue(!confirm.exists || !confirm.isEnabled)
         drag(midpoint(hand), cellPoint(bad))
         wait(status, location(bad, initialAngle))
         drag(cellPoint(bad), cellPoint(good))
         wait(status, location(good, initialAngle))
-        for _ in 0..<3 where !confirm.isEnabled { press(element("board.preview.right")) }
+        for _ in 0..<3 where !confirm.isEnabled { press(button("board.preview.right")) }
         XCTAssertTrue(confirm.isEnabled)
         let drop = cellPoint(good).screenPoint
         XCTAssertLessThan(
             hypot(confirm.frame.midX - drop.x, confirm.frame.midY - drop.y), side / 2 + 134,
             "Place belongs beside the real tile")
         press(confirm)
-        let pass = element("board.pass")
+        let pass = button("board.pass")
         XCTAssertTrue(pass.waitForExistence(timeout: 15))
         XCTAssertLessThan(
             hypot(pass.frame.midX - drop.x, pass.frame.midY - drop.y), side / 2 + 145,
             "The role step stays within reach after confirming")
         try attachWindow(app, after: "board.pass", named: platform + "-local-follower")
         press(pass)
-        press(element("board.history"))
-        wait(element("board.history.event"), "Placed a land tile")
+        press(button("board.history"))
+        let recordedPlacement = app.windows.descendants(matching: .any).matching(identifier: "board.history.event")
+            .matching(
+                NSPredicate(
+                    format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "Placed a land tile", "Placed a land tile"
+                )
+            ).firstMatch
+        XCTAssertTrue(
+            recordedPlacement.waitForExistence(timeout: 15),
+            "The chronicle must contain the confirmed placement even if scoring followed it.")
     }
+    private enum ProfileError: Error { case unsafeApplication }
+
+    @MainActor private func disposableApplication() throws -> (XCUIApplication, String) {
+        let environment = ProcessInfo.processInfo.environment
+        #if os(macOS)
+            let products = try XCTUnwrap(environment["TUNDRA_VISUAL_PRODUCTS"])
+            let url = URL(fileURLWithPath: products).appendingPathComponent("TundraClans.app")
+            let bundle = try XCTUnwrap(Bundle(url: url))
+            guard bundle.bundleIdentifier == "org.tundraclans.visual.app-macos" else {
+                XCTFail("Existing saves may only be replaced inside the dedicated Mac visual-test application")
+                throw ProfileError.unsafeApplication
+            }
+            return (XCUIApplication(url: url), "macos")
+        #elseif targetEnvironment(simulator)
+            guard environment["TUNDRA_VISUAL_CONTEXT"] == "disposable-simulator" else {
+                XCTFail("Existing saves may only be replaced on the explicitly disposable simulator")
+                throw ProfileError.unsafeApplication
+            }
+            return (XCUIApplication(), "ios")
+        #else
+            XCTFail("This journey requires the disposable Mac or simulator profile")
+            throw ProfileError.unsafeApplication
+        #endif
+    }
+
 }

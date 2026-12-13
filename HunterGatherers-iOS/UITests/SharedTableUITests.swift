@@ -111,6 +111,23 @@ final class SharedTableUITests: XCTestCase {
         let hand = element(.any, "shared.hand")
         let preview = element(.any, "shared.preview")
         let place = button("shared.place")
+        let viewport = element(.any, "shared.canvas")
+        #if os(iOS)
+        // Measure the visible playing surface, excluding the camera row, in the real hosted phone window.
+        let windowSize = windows.firstMatch.frame.size
+        let regularPortrait = (350..<600).contains(windowSize.width) && windowSize.height >= 760
+        let initialMap = viewport.frame
+        if regularPortrait {
+            XCTAssertGreaterThanOrEqual(initialMap.height, 360)
+            XCTAssertGreaterThanOrEqual(hand.frame.width, 104)
+            XCTAssertGreaterThanOrEqual(hand.frame.height, 104)
+            for id in ["shared.rotate.left", "shared.rotate.right", "shared.next", "shared.clans.open"] {
+                let control = button(id)
+                XCTAssertTrue(control.isEnabled && control.isHittable, id)
+                XCTAssertGreaterThanOrEqual(control.frame.height, 43)
+            }
+        }
+        #endif
         XCTAssertFalse(place.exists && place.isEnabled)
         // The shipping rules for the local fixture's seed 6 allow only +90° to the east
         // and only -90° to the south. The exact original angle must survive both drags.
@@ -142,6 +159,23 @@ final class SharedTableUITests: XCTestCase {
             XCTAssertLessThan(hypot(place.frame.midX - preview.frame.midX, place.frame.midY - preview.frame.midY), 190)
         }
         try assertNearbyPlace(enabled: false)
+        #if os(iOS)
+        if regularPortrait {
+            // Opening real standings while a mismatched draft is selected must preserve the square and angle.
+            let before = try XCTUnwrap(preview.value as? String)
+            tap("shared.clans.open")
+            for (index, name) in ["Swift UI", "Browser"].enumerated() {
+                let row = element(.any, "shared.clans.row.\(index)")
+                XCTAssertTrue(row.waitForExistence(timeout: 10))
+                let spoken = row.label + " " + (row.value as? String ?? "")
+                XCTAssertTrue(spoken.contains(name) && spoken.contains("0"))
+            }
+            tap("shared.clans.done")
+            try assertNearbyPlace(enabled: false)
+            XCTAssertEqual(preview.value as? String, before)
+            XCTAssertEqual(viewport.frame.height, initialMap.height, accuracy: 2)
+        }
+        #endif
         tap("shared.preview.right")
         try assertNearbyPlace(enabled: true)
         let stagedAt = preview.frame
@@ -188,7 +222,6 @@ final class SharedTableUITests: XCTestCase {
         _ = visibleText("shared.phase.role", matching: equals("Choose a role or pass."))
         let pass = button("shared.nearby.pass")
         let roleMenu = element(.any, "shared.nearby.role")
-        let viewport = element(.any, "shared.canvas")
         func roleGeometry() {
             func box(_ e: XCUIElement) -> String {
                 guard e.exists else { return "absent" }
@@ -232,11 +265,34 @@ final class SharedTableUITests: XCTestCase {
             try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
         }
         #else
+        if regularPortrait {
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline && (committed.frame.width < 200 || committed.frame.height < 200) {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.10))
+            }
+        }
         try attachWindow(app, after: "shared.nearby.pass", named: platform + "-shared-follower")
+        if regularPortrait {
+            XCTAssertGreaterThanOrEqual(committed.frame.width, 200, "Use the available portrait role zoom")
+            XCTAssertGreaterThanOrEqual(committed.frame.height, 200)
+            XCTAssertEqual(viewport.frame.height, initialMap.height, accuracy: 2)
+            XCTAssertEqual(viewport.frame.minY, initialMap.minY, accuracy: 2)
+            XCTAssertTrue(viewport.frame.insetBy(dx: -2, dy: -2).contains(committed.frame))
+            for id in ["role.legend.fisher", "role.legend.hunter", "role.legend.gatherer", "role.legend.hut"] {
+                XCTAssertTrue(button(id).isHittable, id)
+            }
+            XCTContext.runActivity(named: "Shared portrait map \(Int(viewport.frame.height)) pt, role tile \(Int(committed.frame.width)) pt") { _ in }
+        }
         #endif
         tap("shared.nearby.pass")
         _ = visibleText("shared.turn.waiting", matching: equals("Waiting for the other clan."))
         _ = visibleText("shared.turn.name", matching: equals("Browser"))
+        #if os(iOS)
+        if regularPortrait {
+            XCTAssertEqual(viewport.frame.height, initialMap.height, accuracy: 2)
+            XCTAssertTrue(button("shared.clans.open").isHittable)
+        }
+        #endif
         app.terminate()
         app.launch()
         tap("shared.entry")

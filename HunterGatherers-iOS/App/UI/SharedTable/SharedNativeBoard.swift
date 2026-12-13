@@ -41,6 +41,7 @@ struct SharedNativeBoard: View {
     @State private var fixedExtent: SharedMapExtent?
     @State private var stageSize: CGSize = .zero
     @State private var action: String?
+    @State private var sitePicker = CampSiteChoices<TableMoveContext>()
     @Environment(\.locale) private var locale
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -101,6 +102,7 @@ struct SharedNativeBoard: View {
         .onChange(of: autoRoleZoom) { _, enabled in
             if !enabled { cancelAutomaticCamera() }
         }
+        .onChange(of: selectedRole) { _, _ in sitePicker.cancel() }
         .onChange(of: room.tableId) { _, _ in
             showingClans = false
             mapMargins = SharedMapMargins()
@@ -814,11 +816,12 @@ struct SharedNativeBoard: View {
     }
 
     private func commitRole(_ id: String, at tag: TableMoveContext) {
-        guard live(tag), game.phase == .action, game.legalActions.contains(where: { $0.id == id }) else { return }
+        guard sitePicker.site == nil, live(tag), game.phase == .action, game.legalActions.contains(where: { $0.id == id }) else { return }
         model.play(.init(action: id), expecting: tag)
     }
 
     private func clearDraft() {
+        sitePicker.cancel()
         draft = TablePlacementDraft()
         hovered = nil
         hoveredRole = nil
@@ -968,9 +971,9 @@ struct SharedNativeBoard: View {
                             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(CampTilePressStyle())
                             .accessibilityLabel(words("Choose a role", "Выбрать роль")).accessibilityIdentifier(
                                 "shared.nearby.role")
-                            if let action, action != "pass" {
+                            if let action, let choice = game.legalActions.first(where: { $0.id == action && $0.role != "pass" }) {
                                 CampTileTool(
-                                    icon: "checkmark", label: words("Confirm action", "Подтвердить действие"),
+                                    icon: "checkmark", label: words("Confirm action", "Подтвердить действие") + " · " + actionName(choice),
                                     id: "shared.confirm", primary: true
                                 ) { commitRole(action, at: tag) }
                                 CampTileTool(
@@ -995,7 +998,7 @@ struct SharedNativeBoard: View {
                     }
                 }
                 .frame(width: toolSize.width, height: toolSize.height)
-                .disabled(!canAct)
+                .disabled(!canAct || sitePicker.site != nil)
                 .position(position.center)
             }
         }
@@ -1130,7 +1133,11 @@ struct SharedNativeBoard: View {
         let active =
             spot.choices.contains { $0.id == action } || hoveredRole == spot.id || focusedSpot == spot.id
             || selectedRole != nil
-        let title = spot.choices.map(actionName).joined(separator: " / ")
+        let context = turn
+        let options = spot.choices.map { choice in
+            CampSiteChoice(id: choice.id, role: choice.role, title: actionName(choice), enabled: canAct,
+                           selected: choice.id == action)
+        }
         return ZStack(alignment: .topLeading) {
             if active {
                 featureLight(spot, at: actual, in: itemRect)
@@ -1143,38 +1150,11 @@ struct SharedNativeBoard: View {
                 }.stroke(CampStyle.gold, lineWidth: active ? 2 : 1)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
-            Group {
-                if spot.choices.count == 1, let choice = spot.choices.first {
-                    Button {
-                        pickRole(choice)
-                    } label: {
-                        roleBadge(spot, active: active)
-                    }
-                    .buttonStyle(CampTilePressStyle())
-                } else {
-                    Menu {
-                        ForEach(spot.choices) { choice in
-                            Button {
-                                pickRole(choice)
-                            } label: {
-                                Label {
-                                    Text(role(choice.role))
-                                } icon: {
-                                    roleGlyph(choice.role)
-                                }
-                            }
-                        }
-                    } label: {
-                        roleBadge(spot, active: active)
-                    }
-                    .menuStyle(.button).menuIndicator(.hidden).buttonStyle(CampTilePressStyle())
-                }
-            }
-            .help(Text(verbatim: title)).accessibilityLabel(Text(verbatim: title))
-            .accessibilityValue(Text(verbatim: accessibleSite(spot)))
+            CampRoleSiteButton(context: context, identifier: "shared.spot." + spot.id, optionPrefix: "shared.siteChoices",
+                               value: accessibleSite(spot), choices: options, picker: $sitePicker, current: { live(context) }, choose: { id in
+                if let choice = spot.choices.first(where: { $0.id == id }) { pickRole(choice, at: context) }
+            }) { roleBadge(spot, active: active) }
             .accessibilityFocused($focusedSpot, equals: spot.id)
-            .accessibilityAddTraits(spot.choices.contains(where: { $0.id == action }) ? [.isSelected] : [])
-            .accessibilityIdentifier("shared.spot." + spot.id)
             .onHover { over in
                 if over { hoveredRole = spot.id } else if hoveredRole == spot.id { hoveredRole = nil }
             }
@@ -1197,7 +1177,7 @@ struct SharedNativeBoard: View {
     private func pickRoleGroup(_ name: String) {
         let options = game.legalActions.filter { $0.role == name }
         if options.count == 1, let first = options.first {
-            pickRole(first)
+            pickRole(first, at: turn)
         } else {
             selectedRole = name
             action = nil
@@ -1244,8 +1224,8 @@ struct SharedNativeBoard: View {
         }
     }
 
-    private func pickRole(_ choice: TableAction) {
-        guard live(turn), game.phase == .action, game.legalActions.contains(where: { $0.id == choice.id }) else {
+    private func pickRole(_ choice: TableAction, at context: TableMoveContext) {
+        guard live(context), game.phase == .action, model.table?.projection?.legalActions.contains(choice) == true else {
             return
         }
         action = choice.id

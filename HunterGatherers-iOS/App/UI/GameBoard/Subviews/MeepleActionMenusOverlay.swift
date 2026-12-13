@@ -9,6 +9,9 @@ extension UI.GameBoard.BoardView {
         let displayAnchors: [Int:VisualAnchor]
         let obstacles: [CGRect]
         let paintedRegions: [CGRect]
+        let revision: Int
+        let current: (CampFollowerMarker.Choice?) -> Bool
+        @Binding var sitePicker: CampSiteChoices<Int>
         @State private var hoveredSite: Int?
         @AccessibilityFocusState private var focusedSite: Int?
         @Environment(\.locale) private var locale
@@ -67,9 +70,9 @@ extension UI.GameBoard.BoardView {
                             FeatureMenu(
                                 actions: site.choices, diameter: diameter, inventory: inventory,
                                 coordinate: highlights.tileCoordinate,
-                                index: index, total: sites.count, onPlaceMeeple: onPlaceMeeple, onPlaceHut: onPlaceHut
+                                index: index, total: sites.count, siteID: site.id, revision: revision, current: current, picker: $sitePicker,
+                                onPlaceMeeple: onPlaceMeeple, onPlaceHut: onPlaceHut
                             )
-                            .accessibilityIdentifier("board.site.\(site.id)")
                             .accessibilityFocused($focusedSite, equals: site.id)
                             .onHover { inside in
                                 if inside {
@@ -130,12 +133,16 @@ extension UI.GameBoard.BoardView {
             let coordinate: Coordinate
             let index: Int
             let total: Int
+            let siteID: Int
+            let revision: Int
+            let current: (CampFollowerMarker.Choice?) -> Bool
+            @Binding var picker: CampSiteChoices<Int>
             let onPlaceMeeple: (MeeplePlacementRequest) -> Void
             let onPlaceHut: (HutPlacementRequest) -> Void
             @Environment(\.locale) private var locale
 
             private func apply(_ choice: MeepleHighlights.AnchorHighlight) {
-                guard CampFollowerMarker.available(choice, inventory: inventory) else { return }
+                guard current(choice), CampFollowerMarker.available(choice, inventory: inventory) else { return }
                 switch choice.kind {
                 case .hut:
                     onPlaceHut(
@@ -149,29 +156,16 @@ extension UI.GameBoard.BoardView {
             }
             var body: some View {
                 let options = CampFollowerMarker.distinctChoices(actions)
-                let title = options.map { CampFollowerMarker.title($0, locale: locale) }.joined(separator: " / ")
-                let artwork = CampFollowerMarker.badge(for: options, diameter: diameter)
-                Group {
-                    if options.count == 1, let choice = options.first {
-                        Button {
-                            apply(choice)
-                        } label: {
-                            artwork
-                        }
-                        .disabled(!CampFollowerMarker.available(choice, inventory: inventory))
-                    } else if !options.isEmpty {
-                        Menu {
-                            ForEach(Array(options.enumerated()), id: \.offset) { _, choice in
-                                Button(CampFollowerMarker.title(choice, locale: locale)) { apply(choice) }
-                                    .disabled(!CampFollowerMarker.available(choice, inventory: inventory))
-                            }
-                        } label: {
-                            artwork
-                        }.menuIndicator(.hidden)
-                    }
-                }.buttonStyle(CampTilePressStyle()).help(title).accessibilityLabel(title)
-                    .accessibilityValue(
-                        CampStyle.text(locale, "Site \(index+1) of \(total)", "Участок \(index+1) из \(total)"))
+                let rows = options.map { option in
+                    CampSiteChoice(id: option.id, role: CampFollowerMarker.code(option),
+                                   title: CampFollowerMarker.title(option, locale: locale),
+                                   enabled: CampFollowerMarker.available(option, inventory: inventory))
+                }
+                CampRoleSiteButton(context: revision, identifier: "board.site.\(siteID)", optionPrefix: "board.siteChoices",
+                                   value: CampStyle.text(locale, "Site \(index+1) of \(total)", "Участок \(index+1) из \(total)"),
+                                   choices: rows, picker: $picker, current: { current(nil) }, choose: { id in
+                    if let choice = options.first(where: { $0.id == id }) { apply(choice) }
+                }) { CampFollowerMarker.badge(for: options, diameter: diameter) }
             }
         }
     }

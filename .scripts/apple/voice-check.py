@@ -80,7 +80,7 @@ class SimulatorReadinessError(ValueError):
     """Only fixed, non-private readiness diagnostics cross the qualification boundary."""
 
 
-def ready_simulator(scratch, serial, timeout=120):
+def ready_simulator(scratch, serial, timeout=7 * 60):
     if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", serial):
         raise SimulatorReadinessError("Expected the disposable iPhone Simulator UUID.")
     if not re.fullmatch(r"ui\.[a-zA-Z0-9]{6}", scratch.name):
@@ -96,26 +96,27 @@ def ready_simulator(scratch, serial, timeout=120):
         raise SimulatorReadinessError("Expected an iOS iPhone simulator template.")
     deadline = time.monotonic() + timeout
 
-    def remaining():
+    def remaining(barrier):
         seconds = deadline - time.monotonic()
         if seconds <= 0:
-            raise SimulatorReadinessError("Timed out preparing the disposable iPhone Simulator.")
+            raise SimulatorReadinessError(f"Timed out during iPhone simulator {barrier}.")
         return seconds
 
-    def simctl(arguments, inventory=False):
+    def simctl(arguments, barrier, inventory=False):
+        budget = remaining(barrier)
         try:
             return subprocess.run(
                 ["xcrun", "simctl", *arguments], env=clean_environment(),
                 stdout=subprocess.PIPE if inventory else subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=min(remaining(), 15) if inventory else remaining(), check=False,
+                timeout=min(budget, 60) if inventory else budget, check=False,
             )
         except subprocess.TimeoutExpired:
-            raise SimulatorReadinessError("Timed out preparing the disposable iPhone Simulator.") from None
+            raise SimulatorReadinessError(f"Timed out during iPhone simulator {barrier}.") from None
         except OSError:
-            raise SimulatorReadinessError("Could not run simctl for the disposable iPhone Simulator.") from None
+            raise SimulatorReadinessError(f"Could not run simctl during iPhone simulator {barrier}.") from None
 
-    def state():
-        listing = simctl(["list", "devices", "-j"], inventory=True)
+    def state(barrier):
+        listing = simctl(["list", "devices", "-j"], barrier, inventory=True)
         try:
             devices = json.loads(listing.stdout)["devices"]
             if listing.returncode or not isinstance(devices, dict) or not all(isinstance(group, list) for group in devices.values()):
@@ -123,7 +124,7 @@ def ready_simulator(scratch, serial, timeout=120):
             matches = [(key, d) for key, group in devices.items() for d in group
                        if isinstance(d, dict) and isinstance(d.get("udid"), str) and d["udid"].upper() == serial.upper()]
         except (ValueError, KeyError, TypeError):
-            raise SimulatorReadinessError("Could not verify the simulator inventory.") from None
+            raise SimulatorReadinessError(f"Could not verify the simulator {barrier}.") from None
         if len(matches) != 1:
             raise SimulatorReadinessError("Expected exactly one simulator with this run's UUID.")
         key, device = matches[0]
@@ -135,15 +136,15 @@ def ready_simulator(scratch, serial, timeout=120):
             raise SimulatorReadinessError("The disposable iPhone Simulator has an unexpected state.")
         return status
 
-    status = state()
+    status = state("initial inventory")
     # Xcode can shut down a destination after its UI suite. bootstatus -b waits for
     # system services and boots a stopped device. Never target a default or an alias.
     for _ in range(2):
         while status == "Shutting Down":
-            time.sleep(min(0.5, remaining()))
-            status = state()
-        boot = simctl(["bootstatus", serial, "-b"])
-        status = state()
+            time.sleep(min(0.5, remaining("shutdown transition")))
+            status = state("shutdown transition")
+        boot = simctl(["bootstatus", serial, "-b"], "boot services")
+        status = state("post-boot inventory")
         if boot.returncode == 0 and status == "Booted":
             return
     raise SimulatorReadinessError("The disposable iPhone Simulator did not become ready.")

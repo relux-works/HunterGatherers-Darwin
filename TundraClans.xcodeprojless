@@ -474,7 +474,6 @@
           "CFBundleDisplayName": "$(PRODUCT_DISPLAY_NAME)",
           "CODE_SIGN_ENTITLEMENTS": "${PROJECT_DIR}/HunterGatherers-iOS/App/Configs/HunterGatherers.entitlements",
           "CODE_SIGN_IDENTITY": "Apple Development",
-          "DEVELOPMENT_ASSET_PATHS": "${PROJECT_DIR}/HunterGatherers-iOS/App/Assets/Assets.xcassets",
           "HEADER_SEARCH_PATHS": "\"$(TARGET_TEMP_DIR)/../$(PROJECT_NAME).build/DerivedSources\"",
           "PRODUCT_BUNDLE_IDENTIFIER": "$(PROJECT_BUNDLE_ID_BASE).$(TARGET_BUNDLE_IDENTIFIER_SUFFIX)",
           "PRODUCT_DISPLAY_NAME": "Tundra Clans",
@@ -622,7 +621,6 @@
           "CFBundleDisplayName": "$(PRODUCT_DISPLAY_NAME)",
           "CODE_SIGN_ENTITLEMENTS": "${PROJECT_DIR}/HunterGatherers-iOS/App/Configs/HunterGatherers-macOS.entitlements",
           "CODE_SIGN_IDENTITY": "Apple Development",
-          "DEVELOPMENT_ASSET_PATHS": "${PROJECT_DIR}/HunterGatherers-iOS/App/Assets/Assets.xcassets",
           "HEADER_SEARCH_PATHS": "\"$(TARGET_TEMP_DIR)/../$(PROJECT_NAME).build/DerivedSources\"",
           "PRODUCT_BUNDLE_IDENTIFIER": "$(PROJECT_BUNDLE_ID_BASE).$(TARGET_BUNDLE_IDENTIFIER_SUFFIX)",
           "PRODUCT_DISPLAY_NAME": "Tundra Clans",
@@ -819,7 +817,6 @@
         },
         "base": {
           "CODE_SIGN_IDENTITY": "Apple Development",
-          "DEVELOPMENT_ASSET_PATHS": "HunterGatherers-iOS/App\\ Extensions/Widgets/Assets/Assets.xcassets",
           "HEADER_SEARCH_PATHS": "\"$(TARGET_TEMP_DIR)/../$(PROJECT_NAME).build/DerivedSources\"",
           "PARENT_APP_BUNDLE_IDENTIFIER_SUFFIX": "app-ios",
           "PRODUCT_BUNDLE_IDENTIFIER": "$(PROJECT_BUNDLE_ID_BASE).$(TARGET_BUNDLE_IDENTIFIER_SUFFIX)",

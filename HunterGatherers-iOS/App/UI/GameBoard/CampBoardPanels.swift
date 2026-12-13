@@ -28,29 +28,50 @@ extension UI.GameBoard {
 
         var body: some View {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 12) {
                     Label(t("Table appearance", "Оформление стола"), systemImage: "paintpalette")
                         .font(.headline).foregroundStyle(CampStyle.paper)
-                    if state.databaseMode == .new {
-                        Picker(t("Tile artwork", "Рисунки тайлов"), selection: artwork) {
-                            ForEach(TileSkin.allCases) { skin in Text(skinName(skin)).tag(skin.rawValue) }
-                            Text(t("Trail Map", "Карта троп")).tag("map")
-                        }.pickerStyle(.menu)
-                    } else {
-                        Label(
-                            t(
-                                "Ancient Trails uses the original trail map.",
-                                "Для древней колоды используется карта троп."), systemImage: "map"
-                        )
-                        .font(.subheadline)
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(alignment: .center, spacing: 14) {
+                            BoardArtworkSample(skin: state.tileSkin, database: state.databaseMode,
+                                              trailMap: state.databaseMode == .legacy || state.renderMode == .skeleton,
+                                              placedStart: state.boardSnapshot.tile(at: .init(x: 0, y: 0)))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(t("Tile artwork", "Оформление тайлов"))
+                                    .font(.body.weight(.semibold)).accessibilityHidden(true)
+                                if state.databaseMode == .new {
+                                    Picker(t("Tile artwork", "Оформление тайлов"), selection: artwork) {
+                                        ForEach(TileSkin.allCases) { skin in Text(skinName(skin)).tag(skin.rawValue) }
+                                        Text(t("Trail Map", "Карта троп")).tag("map")
+                                    }
+                                    .labelsHidden().pickerStyle(.menu)
+                                    .accessibilityLabel(t("Tile artwork", "Оформление тайлов"))
+                                    .accessibilityIdentifier("board.settings.art")
+                                } else {
+                                    Text(t("Trail Map · Ancient Trails", "Карта троп · Древние тропы"))
+                                        .font(.callout).foregroundStyle(CampStyle.muted)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        Divider().overlay(CampStyle.line)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(t("Highlight recent moves", "Подсветка последних ходов"))
+                                .font(.body.weight(.semibold)).accessibilityHidden(true)
+                            Picker(t("Highlight recent moves", "Подсветка последних ходов"), selection: $state.lastMoveHighlightMode) {
+                                Text(t("Off", "Выключена")).tag(LastMoveHighlightMode.off)
+                                Text(t("One at a time", "По очереди")).tag(LastMoveHighlightMode.single)
+                                Text(t("All clans", "Все кланы")).tag(LastMoveHighlightMode.all)
+                            }
+                            .labelsHidden().pickerStyle(.menu)
+                            .accessibilityLabel(t("Highlight recent moves", "Подсветка последних ходов"))
+                            .accessibilityIdentifier("board.settings.lastMoves")
+                        }
                     }
-                    Picker(t("Last moves", "Последние ходы"), selection: $state.lastMoveHighlightMode) {
-                        Text(t("Hidden", "Скрывать")).tag(LastMoveHighlightMode.off)
-                        Text(t("One at a time", "По очереди")).tag(LastMoveHighlightMode.single)
-                        Text(t("All clans", "Все кланы")).tag(LastMoveHighlightMode.all)
-                    }.pickerStyle(.menu)
-                    Toggle(
-                        t("Focus on a newly placed tile", "Приближать выложенный тайл"), isOn: $state.autoZoomEnabled)
+                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 13))
+                    Toggle(t("Focus on a newly placed tile", "Приближать выложенный тайл"), isOn: $state.autoZoomEnabled)
+                        .padding(.vertical, 3)
                 }
                 Divider().overlay(CampStyle.line)
                 VStack(alignment: .leading, spacing: 12) {
@@ -157,6 +178,45 @@ extension UI.GameBoard {
             case .illustrated: return t("Living Ink", "Живые чернила")
             case .schematic: return t("Scout Marks", "Знаки разведчика")
             case .northern: return t("Northern paintings", "Северная живопись")
+            }
+        }
+    }
+
+    /// Use the same starting landscape for every style so players can compare the illustration itself.
+    private struct BoardArtworkSample: View {
+        let skin: TileSkin
+        let database: TileDatabaseMode
+        let trailMap: Bool
+        let placedStart: BoardTile?
+        @State private var mapSample: BoardTile?
+
+        var body: some View {
+            ZStack {
+                CampStyle.night
+                if trailMap {
+                    if let tile = placedStart ?? mapSample {
+                        Canvas { context, size in
+                            var drawing = context
+                            GameBoardSkeletonRenderer.render(tile: tile, rect: CGRect(origin: .zero, size: size),
+                                scale: size.width / GameBoardLogic.baseTileSize, context: &drawing,
+                                colorForPalette: GameBoardSkeletonRenderer.color(for:))
+                        }
+                    }
+                } else {
+                    Image(skin.imageName(for: "START_01"))
+                        .resizable().aspectRatio(contentMode: .fit)
+                }
+            }
+            .frame(width: 64, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(CampStyle.paper.opacity(0.35)))
+            .accessibilityHidden(true)
+            .task(id: trailMap && placedStart == nil ? database.filename : "") {
+                mapSample = nil
+                guard trailMap, placedStart == nil else { return }
+                let definitions = try? await CampTileLibrary.shared.definitions(named: database.filename)
+                guard !Task.isCancelled, let start = definitions?.first(where: { $0.deck == .start }) else { return }
+                mapSample = BoardTile(instance: .init(definitionID: start.id, coordinate: .init(x: 0, y: 0), rotation: .degrees0), definition: start)
             }
         }
     }

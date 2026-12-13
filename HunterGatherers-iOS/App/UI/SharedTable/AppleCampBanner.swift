@@ -1,36 +1,22 @@
 import SwiftUI
 
 struct AppleCampBanner: View {
-    var title: LocalizedStringKey = "Tundra Clans"
-    var description: LocalizedStringKey?
-    var tall = false
-    @Environment(\.accessibilityReduceTransparency) private var solid
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 38
+    let message: String
+    let tall: Bool
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        VStack(alignment: .leading, spacing: 0) {
             CampPanorama()
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title)
-                    .font(CampStyle.heading(tall ? titleSize * 1.2 : titleSize))
-                    .accessibilityAddTraits(.isHeader)
-                if let description { Text(description).font(.body).fixedSize(horizontal: false, vertical: true) }
-            }
-            .foregroundStyle(CampStyle.paper)
-            .padding(tall ? 24 : 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                if solid {
-                    CampStyle.night
-                } else {
-                    LinearGradient(colors: [.clear, CampStyle.night.opacity(0.94)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
-            }
+                .aspectRatio(tall ? 1.65 : 3.0, contentMode: .fit)
+            Text(verbatim: message)
+                .font(.subheadline).foregroundStyle(CampStyle.paper)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(tall ? 18 : 12)
         }
-        .frame(minHeight: tall ? 360 : 156)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(CampStyle.line) }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CampStyle.surface, in: RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(CampStyle.line) }
     }
 }
 

@@ -412,10 +412,8 @@ extension UI.GameBoard {
                          resume: onContinueSavedHotseatGame, savedGames: { navigationPath.append(.savedGames) },
                          openGuide: showGuide, openSettings: showSettings,
                          openSharePlay: { navigationPath.append(.sharePlay) }, openRelay: { navigationPath.append(.online) })
-                .navigationTitle("Tundra Clans")
-                #if os(iOS)
-                .toolbar(navigationPath.isEmpty ? .hidden : .visible, for: .navigationBar)
-                #endif
+                .navigationTitle(CampStyle.text(locale, "Camp", "Лагерь"))
+                .platformNavigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: SetupRoute.self) { route in
                     switch route {
                     case .guide: CampGuide().platformNavigationBarTitleDisplayMode(.inline)

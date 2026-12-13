@@ -74,6 +74,9 @@ struct SharedTableScreen: View {
             .background(CampStyle.night)
             .foregroundStyle(CampStyle.paper)
             .navigationTitle(model.table == nil ? "Shared table" : model.table?.mode == .classic ? "HG Classic" : "Tundra Clans")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
@@ -207,8 +210,8 @@ struct SharedTableScreen: View {
                                   : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
                 layout {
                     AppleCampBanner(
-                        title: "Shared table",
-                        description: "Play with friends on Apple, Android or the web. Invite them to the same server and room.",
+                        message: words("Invite friends on Apple, Android or the web.",
+                                       "Пригласите друзей с Apple, Android или из браузера."),
                         tall: wide
                     )
                     .frame(maxWidth: wide ? .infinity : nil)
@@ -277,10 +280,12 @@ struct SharedTableScreen: View {
                     #endif
             }
         } else {
-            Picker("Ruleset", selection: $model.mode) {
-                Text("Tundra Clans").tag(TableRules.tundra)
-                Text("HG Classic").tag(TableRules.classic)
-            }.pickerStyle(.menu)
+            LabeledContent {
+                Picker("Ruleset", selection: $model.mode) {
+                    Text("Tundra Clans").tag(TableRules.tundra)
+                    Text("HG Classic").tag(TableRules.classic)
+                }.labelsHidden().pickerStyle(.menu).accessibilityLabel("Ruleset")
+            } label: { Text("Ruleset").font(.subheadline.weight(.semibold)) }
         }
         Button {
             input = nil
@@ -413,6 +418,7 @@ private struct TableCampfire: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var voiceConsent = false
     @State private var voicePanel = false
+    @FocusState private var composing: Bool
     private func words(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
     private var visibleMessages: [TableChatEvent] { model.messages.filter { !hiddenMembers.contains($0.memberId) } }
 
@@ -436,6 +442,14 @@ private struct TableCampfire: View {
                 }
             }
         }
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { composing = false }.accessibilityIdentifier("shared.keyboard.done")
+            }
+        }
+        #endif
         .onChange(of: pinned) { _, value in if value != nil { voicePanel = false } }
         .confirmationDialog("Join voice in listen-only mode?", isPresented: $voiceConsent) {
             Button("Join voice") { model.joinVoice() }
@@ -550,10 +564,18 @@ private struct TableCampfire: View {
                 ForEach(["hello", "nice", "thanks", "wait"], id: \.self) { code in
                     Button(reactionName(code)) { model.send(type: .reaction, reaction: code) }
                 }
-            } label: { Image(systemName: "hand.wave").frame(minWidth: 32, minHeight: 40) }
+            } label: { Image(systemName: "hand.wave").frame(minWidth: 44, minHeight: 44) }
             .accessibilityLabel("Quick reactions")
-            TextField("Message", text: $text, axis: .vertical)
-                .textFieldStyle(.roundedBorder).lineLimit(1...4).accessibilityIdentifier("shared.message")
+            TextField("Message", text: $text, prompt: Text("Message").foregroundColor(CampStyle.muted), axis: .vertical)
+                .textFieldStyle(.plain).lineLimit(1...4).focused($composing)
+                .padding(.horizontal, 12).padding(.vertical, 7).frame(minHeight: 44)
+                .foregroundStyle(CampStyle.paper)
+                .background(CampStyle.night, in: RoundedRectangle(cornerRadius: 9))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 9).strokeBorder(composing ? CampStyle.gold : CampStyle.line)
+                        .allowsHitTesting(false)
+                }
+                .accessibilityIdentifier("shared.message")
             Button { send() } label: { Label("Send", systemImage: "paperplane.fill").labelStyle(.iconOnly) }
                 .buttonStyle(CampButtonStyle(primary: true)).accessibilityLabel("Send")
                 .accessibilityIdentifier("shared.send")

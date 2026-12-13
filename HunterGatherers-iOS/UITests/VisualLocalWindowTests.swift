@@ -54,8 +54,23 @@ final class VisualLocalWindowTests: XCTestCase {
         try attachWindow(app, after: "local.entry", named: platform + "-home")
         choose("local.entry")
         try attachWindow(app, after: "local.start", named: platform + "-local-setup")
+        // Read the first actual profile from the form. A clan’s display name is independent
+        // of its piece color, and both must survive starting the match.
+        func clanName(at index: Int) throws -> String {
+            let field = app.textFields["local.clan.\(index)"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 20), "Expected an editable clan in turn order")
+            let name = try XCTUnwrap((field.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines))
+            XCTAssertFalse(name.isEmpty)
+            XCTAssertNotEqual(name, field.placeholderValue)
+            return name
+        }
+        let firstClan = try clanName(at: 0)
+        #if os(macOS)
+        let secondClan = try clanName(at: 1)
+        XCTAssertNotEqual(firstClan, secondClan)
+        #endif
         choose("local.start")
-        _ = visibleText("board.turn", containing: ["Yellow", "Place a land tile"])
+        _ = visibleText("board.turn", containing: [firstClan, "Place a land tile"])
         try attachWindow(app, after: "board.turn", named: platform + "-first-turn")
         let place = app.buttons["board.place"].firstMatch
         XCTAssertTrue(place.waitForExistence(timeout: 20))
@@ -73,18 +88,42 @@ final class VisualLocalWindowTests: XCTestCase {
         choose("board.nextCell")
         #endif
         choose("board.place")
-        _ = visibleText("board.turn", containing: ["Yellow", "Choose a role or pass"])
+        _ = visibleText("board.turn", containing: [firstClan, "Choose a role or pass"])
         choose("board.pass")
-        // A menhir can grant an extra turn. Chronicle below verifies the confirmed placement even then.
+        #if os(macOS)
+        // The extra turn from a menhir may legitimately leave the same clan active.
+        let following = visibleText("board.turn", containing: ["Place a land tile"])
+        let followingText = following.label + " " + (following.value as? String ?? "")
+        let nextClan = try XCTUnwrap([firstClan, secondClan].first { followingText.contains($0) })
+        #endif
         choose("board.settings")
         try attachWindow(app, after: "board.settings.title", named: platform + "-settings")
         choose("board.settings.close")
         choose("board.history")
-        let entry = visibleText("board.history.event", containing: ["Placed a land tile", "Yellow"])
+        let entry = visibleText("board.history.event", containing: ["Placed a land tile", firstClan])
         let spoken = entry.label + " " + (entry.value as? String ?? "")
         XCTAssertNil(spoken.range(of: #"(?:START|TILE|MENHIR|REG|MEN)_[A-Z0-9_]+"#, options: .regularExpression))
         let diagnostics = NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", "Debug Slot Info", "Debug Slot Info")
         XCTAssertFalse(app.staticTexts.matching(diagnostics).firstMatch.exists)
         try attachWindow(app, after: "board.history.title", named: platform + "-chronicle")
+
+        #if os(macOS)
+        // A new process must restore the same player and placement under a genuinely
+        // different locale. The QA app has its own sandbox, so the existing save is kept.
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(ru)", "-AppleLocale", "ru_RU"]
+        app.launch()
+        _ = visibleText("local.resume", containing: ["Продолжить сохранённую партию"])
+        try attachWindow(app, after: "local.resume", named: "macos-ru-home")
+        choose("local.resume")
+        _ = visibleText("board.turn", containing: [nextClan, "Выложить тайл местности"])
+        try attachWindow(app, after: "board.turn", named: "macos-ru-restored")
+        choose("board.history")
+        _ = visibleText("board.history.event", containing: ["Выложен тайл местности", firstClan])
+        choose("board.history.close")
+        choose("board.settings")
+        _ = visibleText("board.settings.title", containing: ["Настройки стола"])
+        try attachWindow(app, after: "board.settings.title", named: "macos-ru-settings")
+        #endif
     }
 }

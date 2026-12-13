@@ -71,11 +71,11 @@ Voice requires the shared server's LiveKit configuration. Joining is an explicit
 
 The manual **Native Apple game** workflow also launches the real desktop game in a separate sandbox on a fresh macOS runner. Its local UI tests start a two-player game, finish one hot-seat turn and open Settings and Chronicle on both macOS and iOS. The iOS shared-table test captures setup, board and a confirmed chat message in its disposable simulator.
 
-The workflow uploads named PNGs from `.temp/apple/ui.*/windows/` in **native-apple-game-windows**. Completed captures remain available if a later step fails.
+The Mac check also relaunches the same QA app in Russian, restores the recorded turn and opens its settings. The workflow uploads named PNGs from `.temp/apple/ui.*/windows/` in **native-apple-game-windows**. Completed captures remain available if a later step fails.
 
 | Check | Result under its own `.temp/apple/ui.*/` directory | Named PNGs in `windows/` |
 | --- | --- | --- |
-| macOS local game | `MacWindows.xcresult` | `macos-home.png`, `macos-local-setup.png`, `macos-first-turn.png`, `macos-settings.png`, `macos-chronicle.png` |
+| macOS local game | `MacWindows.xcresult` | `macos-home.png`, `macos-local-setup.png`, `macos-first-turn.png`, `macos-settings.png`, `macos-chronicle.png`, `macos-ru-home.png`, `macos-ru-restored.png`, `macos-ru-settings.png` |
 | iOS local game | `LocalWindows.xcresult` | `ios-home.png`, `ios-local-setup.png`, `ios-first-turn.png`, `ios-settings.png`, `ios-chronicle.png` |
 | iOS shared table | `RoomUI.xcresult` | `ios-shared-setup.png`, `ios-shared-board.png`, `ios-shared-chat.png` |
 

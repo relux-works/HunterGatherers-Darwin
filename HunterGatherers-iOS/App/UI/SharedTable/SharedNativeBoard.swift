@@ -93,7 +93,7 @@ struct SharedNativeBoard: View {
     private var board: some View {
         ScrollViewReader { reader in
             let e = extent
-            ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 0) {
                 GeometryReader { geo in
                     ScrollView([.horizontal, .vertical]) {
                         ZStack(alignment: .topLeading) {
@@ -171,48 +171,69 @@ struct SharedNativeBoard: View {
                             width: CGFloat(e.width) * zoom, height: CGFloat(e.height) * zoom,
                             alignment: .topLeading
                         )
+                        .anchorPreference(key: TileLatticeBounds.self, value: .bounds) { $0 }
                         .padding(16).frame(minWidth: geo.size.width, minHeight: geo.size.height)
                     }
+                    .backgroundPreferenceValue(TileLatticeBounds.self) { bounds in
+                        GeometryReader { viewport in
+                            let origin = bounds.map { viewport[$0].origin } ?? .zero
+                            tileGrid(origin: origin)
+                        }
+                    }
                 }
-                HStack {
-                    Button {
-                        zoom = max(44, zoom - 12)
-                    } label: {
-                        Label("Zoom out", systemImage: "minus.magnifyingglass")
-                    }
-                    Button {
-                        zoom = min(136, zoom + 12)
-                    } label: {
-                        Label("Zoom in", systemImage: "plus.magnifyingglass")
-                    }
-                    Button {
+                HStack(spacing: 0) {
+                    cameraButton("Zoom out", symbol: "minus") { zoom = max(44, zoom - 12) }
+                        .disabled(zoom <= 44)
+                    cameraButton("Zoom in", symbol: "plus") { zoom = min(136, zoom + 12) }
+                        .disabled(zoom >= 136)
+                    cameraButton("Last tile", symbol: "scope") {
                         reader.scrollTo(game.board.last?.point ?? .init(x: 0, y: 0), anchor: .center)
-                    } label: {
-                        Label("Last tile", systemImage: "scope")
                     }
                 }
-                .labelStyle(.iconOnly).buttonStyle(.bordered)
-                .controlSize(.large).tint(CampStyle.gold)
-                .padding(4).background(CampStyle.surface, in: Capsule()).padding(8)
+                .background(CampStyle.surface, in: Capsule())
+                .overlay { Capsule().strokeBorder(CampStyle.line).allowsHitTesting(false) }
+                .padding(.horizontal, 8).padding(.vertical, 3)
             }
-            .background {
-                Canvas { context, size in
-                    var path = Path()
-                    for x in stride(from: CGFloat.zero, through: size.width, by: zoom) {
-                        path.move(to: .init(x: x, y: 0)); path.addLine(to: .init(x: x, y: size.height))
-                    }
-                    for y in stride(from: CGFloat.zero, through: size.height, by: zoom) {
-                        path.move(to: .init(x: 0, y: y)); path.addLine(to: .init(x: size.width, y: y))
-                    }
-                    context.stroke(path, with: .color(CampStyle.line.opacity(0.43)), lineWidth: 0.7)
-                }.background(CampStyle.raised).accessibilityHidden(true)
-            }
+            .background(CampStyle.raised)
                 .onChange(of: selected) { _, p in if let p { reader.scrollTo(p.point, anchor: .center) } }
                 .onAppear {
                     reader.scrollTo(focus ?? game.board.last?.point ?? .init(x: 0, y: 0), anchor: .center)
                     focus = nil
                 }
         }
+    }
+
+    private struct TileLatticeBounds: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+            if let next = nextValue() { value = next }
+        }
+    }
+
+    private func tileGrid(origin: CGPoint) -> some View {
+        Canvas { context, size in
+            var lines = Path()
+            let left = origin.x.truncatingRemainder(dividingBy: zoom)
+            let top = origin.y.truncatingRemainder(dividingBy: zoom)
+            for x in stride(from: left, through: size.width, by: zoom) {
+                lines.move(to: .init(x: x, y: 0))
+                lines.addLine(to: .init(x: x, y: size.height))
+            }
+            for y in stride(from: top, through: size.height, by: zoom) {
+                lines.move(to: .init(x: 0, y: y))
+                lines.addLine(to: .init(x: size.width, y: y))
+            }
+            context.stroke(lines, with: .color(CampStyle.line.opacity(0.55)), lineWidth: 0.7)
+        }
+        .accessibilityHidden(true).allowsHitTesting(false)
+    }
+
+    private func cameraButton(_ label: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.body.weight(.medium)).frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(CampStyle.gold).accessibilityLabel(Text(label)).help(Text(label))
     }
 
     private var controls: some View {

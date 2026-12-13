@@ -28,6 +28,7 @@ extension UI.GameBoard {
         let onForceResync: () -> Void
         let onReturnMeeple: (ShamanTarget) -> Void
         let onFoldSheet: () -> Void
+        var showStandingsHeading = true
 
         @State private var leaveConfirmation = false
         @State private var endConfirmation = false
@@ -122,8 +123,10 @@ extension UI.GameBoard {
 
         private var standings: some View {
             VStack(alignment: .leading, spacing: 10) {
-                Text(state.phase == .finalScoring ? t("Final scores", "Итоги партии") : t("Clans", "Кланы"))
-                    .font(CampStyle.heading(27)).accessibilityAddTraits(.isHeader)
+                if showStandingsHeading {
+                    Text(state.phase == .finalScoring ? t("Final scores", "Итоги партии") : t("Clans", "Кланы"))
+                        .font(CampStyle.heading(27)).accessibilityAddTraits(.isHeader)
+                }
                 ForEach(Array(state.players.enumerated()), id: \.element.id) { index, player in
                     let active = index == state.activePlayerIndex && state.phase != .finalScoring
                     let winner = state.phase == .finalScoring && player.score == state.players.map(\.score).max()
@@ -152,7 +155,7 @@ extension UI.GameBoard {
                                     "Жители: \(player.inventory.meepleCount)"))
                             Label("\(player.inventory.hutCount)", systemImage: "tent.fill").accessibilityLabel(
                                 t("Huts: \(player.inventory.hutCount)", "Хижины: \(player.inventory.hutCount)"))
-                        }.font(.caption).foregroundStyle(CampStyle.muted)
+                        }.font(.callout).foregroundStyle(CampStyle.muted)
                     }.padding(10).background(
                         active ? CampStyle.raised : CampStyle.night.opacity(0.48),
                         in: RoundedRectangle(cornerRadius: 9)
@@ -175,7 +178,7 @@ extension UI.GameBoard {
                     DeckStackView(
                         type: .menhir, remaining: info.remainingMenhir, total: info.totalMenhir,
                         inHand: info.inHandMenhir, isActive: info.isBonus)
-                }
+                }.fixedSize(horizontal: false, vertical: true)
                 if info.isBonus {
                     Text(t("Menhir bonus turn", "Дополнительный ход за менгир")).font(.caption.weight(.medium))
                         .foregroundStyle(CampStyle.gold)

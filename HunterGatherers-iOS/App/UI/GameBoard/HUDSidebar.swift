@@ -33,7 +33,8 @@
                         onLeaveSession: onLeaveSession,
                         onForceResync: onForceResync,
                         onReturnMeeple: onReturnMeeple,
-                        onFoldSheet: onHide
+                        onFoldSheet: onHide,
+                        showStandingsHeading: false
                     )
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -43,22 +44,24 @@
 
             private var header: some View {
                 HStack(spacing: 8) {
-                    Label(CampStyle.text(locale, "At the table", "За столом"), systemImage: "tent.2")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(CampStyle.gold)
+                    Text(state.phase == .finalScoring ? CampStyle.text(locale, "Final scores", "Итоги партии") : CampStyle.text(locale, "Clans", "Кланы"))
+                        .font(CampStyle.heading(25)).foregroundStyle(CampStyle.paper)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     Button(action: onHide) {
                         Image(systemName: "sidebar.left")
                             .font(.body)
-                            .foregroundStyle(.secondary)
+                            .frame(width: 36, height: 40)
+                            .foregroundStyle(CampStyle.muted)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("board.players.hide")
                     .help(CampStyle.text(locale, "Hide scores", "Скрыть очки"))
                     .accessibilityLabel(CampStyle.text(locale, "Hide scores", "Скрыть очки"))
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .frame(minHeight: 48)
             }
         }
     }

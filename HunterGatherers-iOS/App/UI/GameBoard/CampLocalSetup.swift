@@ -29,63 +29,24 @@ struct CampLocalSetup: View {
         GeometryReader { geo in
             let wide = geo.size.width >= 810 && !typeSize.isAccessibilitySize
             ScrollView {
-                VStack(alignment: .leading, spacing: wide ? 26 : 18) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label(t("Pass & play", "За одним экраном"), systemImage: "person.2")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(CampStyle.gold)
-                        Text(verbatim: t("Gather your clans", "Соберите кланы"))
-                            .font(.system(.largeTitle, design: .serif, weight: .medium)).accessibilityAddTraits(.isHeader)
-                        Text(verbatim: t("Choose your rules, then name the clans in turn order.",
-                            "Выберите правила и назовите кланы в порядке хода."))
-                            .foregroundStyle(CampStyle.muted)
-                    }
-                    let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 22))
-                                      : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
-                    layout {
-                        VStack(alignment: .leading, spacing: 12) {
-                            CampSectionTitle(title: t("Rules & tiles", "Правила и тайлы"), icon: "square.3.layers.3d")
-                            CampRulesetCards(selection: $ruleset, compact: true)
-                            HStack {
-                                Text(verbatim: t("Tile edition", "Издание тайлов")).font(.subheadline)
-                                Spacer(minLength: 4)
-                                if ruleset == GameRuleset.classic.rawValue {
-                                    Picker(t("Tile edition", "Издание тайлов"), selection: $edition) {
-                                        Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97")).tag(TileDatabaseMode.new)
-                                        Text(verbatim: t("Ancient Trails · 95", "Древние тропы · 95")).tag(TileDatabaseMode.legacy)
-                                    }.labelsHidden().pickerStyle(.menu).accessibilityIdentifier("local.edition")
-                                } else {
-                                    Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97"))
-                                        .foregroundStyle(CampStyle.muted).accessibilityIdentifier("local.tundra.edition")
-                                }
-                            }
-                            .padding(12).background(CampStyle.surface, in: RoundedRectangle(cornerRadius: 10))
-                        }.frame(maxWidth: .infinity, alignment: .topLeading)
-                        VStack(alignment: .leading, spacing: 12) {
-                            CampSectionTitle(title: t("Your clans", "Ваши кланы"), icon: "person.2")
-                            ForEach(players) { player in playerRow(player) }
-                            if canAdd {
-                                Button(action: add) { Label(t("Add a clan", "Добавить клан"), systemImage: "plus") }
-                                    .buttonStyle(CampButtonStyle()).accessibilityIdentifier("local.add")
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: wide ? 20 : 16) {
+                    intro(wide: wide, height: geo.size.height)
+                    if wide {
+                        HStack(alignment: .top, spacing: 24) { rules; clans }
+                        startBar(inline: true)
+                    } else {
+                        clans
+                        rules
                     }
                 }
-                .padding(wide ? 26 : 16).frame(maxWidth: 1050).frame(maxWidth: .infinity)
+                .padding(wide ? 26 : 16).frame(maxWidth: 1050)
+                .frame(maxWidth: .infinity, minHeight: wide ? min(geo.size.height, 780) : 0,
+                       alignment: wide ? .center : .topLeading)
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 12) {
-                Label("\(players.count) / 5", systemImage: "person.2").foregroundStyle(CampStyle.muted).monospacedDigit()
-                Spacer()
-                Button { start(replace: false) } label: {
-                    Label(t("Start game", "Начать партию"), systemImage: "play.fill")
-                }.buttonStyle(CampButtonStyle(primary: true)).disabled(!canStart || starting)
-                    .accessibilityIdentifier("local.start")
-                    .keyboardShortcut(.return, modifiers: .command)
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !wide { startBar(inline: false) }
             }
-            .padding(.horizontal, 22).padding(.vertical, 10)
-            .frame(maxWidth: 1050).frame(maxWidth: .infinity)
-            .background(CampStyle.surface).overlay(alignment: .top) { Rectangle().fill(CampStyle.line).frame(height: 1) }
         }
         .foregroundStyle(CampStyle.paper).background(CampStyle.night.ignoresSafeArea())
         .navigationTitle(t("Local game", "Локальная партия")).platformNavigationBarTitleDisplayMode(.inline)
@@ -100,44 +61,164 @@ struct CampLocalSetup: View {
             "Проверьте выбранное издание и попробуйте снова. Ваша партия сохранена.")) }
     }
 
-    private func playerRow(_ player: UI.GameBoard.PlayerConfig) -> some View {
-        let name = Binding(get: { names[player.id] ?? displayName(player) }, set: { names[player.id] = $0 })
-        return HStack(spacing: 9) {
-            Menu {
-                ForEach(availableColors(player.color), id: \.self) { color in
-                    Button(CampStyle.colorName(color, locale: locale)) { changeColor(player.id, color) }
+    private func intro(wide: Bool, height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: t("Gather your clans", "Соберите кланы"))
+                .font(.system(wide ? .largeTitle : .title, design: .serif, weight: .medium)).accessibilityAddTraits(.isHeader)
+            Text(verbatim: t("Name the clans in turn order and choose your rules.",
+                             "Назовите кланы в порядке хода и выберите правила."))
+                .font(.subheadline).foregroundStyle(CampStyle.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(wide ? 20 : 0)
+        .frame(maxWidth: .infinity, minHeight: wide ? min(138, max(84, height * 0.21)) : 0, alignment: .leading)
+        .background {
+            if wide {
+                GeometryReader { geo in
+                    ZStack(alignment: .trailing) {
+                        CampStyle.surface
+                        CampPanorama().frame(width: geo.size.width * 0.43)
+                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.36)],
+                                                 startPoint: .leading, endPoint: .trailing))
+                    }.clipShape(RoundedRectangle(cornerRadius: 13))
                 }
-            } label: {
-                Circle().fill(player.color.tint).frame(width: 20, height: 20)
-                    .overlay { Circle().strokeBorder(CampStyle.paper.opacity(0.65)) }
-                    .frame(minWidth: 40, minHeight: 44)
-            }.menuStyle(.button).buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: t("Clan color", "Цвет клана")))
-                .accessibilityValue(Text(verbatim: CampStyle.colorName(player.color, locale: locale)))
-            TextField(t("Clan name", "Название клана"), text: name)
-                .textFieldStyle(.plain).font(.body.weight(.medium)).focused($focusedName, equals: player.id)
-                .accessibilityLabel(Text(verbatim: t("Clan name", "Название клана")))
-                .onSubmit { focusedName = nil }
-            Menu {
-                ForEach(UI.GameBoard.PlayerConfig.symbols, id: \.self) { symbol in
-                    Button { changeSymbol(player.id, symbol) } label: {
-                        Label(CampStyle.symbolName(symbol, locale: locale), systemImage: symbol)
-                    }
-                }
-            } label: {
-                Image(systemName: player.symbol).foregroundStyle(player.color.tint).frame(minWidth: 36, minHeight: 44)
-            }.menuStyle(.button).buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: t("Clan emblem", "Знак клана")))
-                .accessibilityValue(Text(verbatim: CampStyle.symbolName(player.symbol, locale: locale)))
-            if canRemove {
-                Button { remove(player.id) } label: { Image(systemName: "minus.circle").frame(minWidth: 34, minHeight: 44) }
-                    .buttonStyle(.plain).foregroundStyle(CampStyle.muted)
-                    .accessibilityLabel(Text(verbatim: t("Remove clan", "Убрать клан") + " " + name.wrappedValue))
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 11))
-        .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(focusedName == player.id ? CampStyle.gold : CampStyle.controlEdge) }
+    }
+
+    private var rules: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            CampSectionTitle(title: t("Rules & tiles", "Правила и тайлы"), icon: "square.3.layers.3d")
+            CampRulesetCards(selection: $ruleset, compact: true)
+            HStack {
+                Text(verbatim: t("Tile edition", "Издание тайлов")).font(.subheadline)
+                Spacer(minLength: 4)
+                if ruleset == GameRuleset.classic.rawValue {
+                    Picker(t("Tile edition", "Издание тайлов"), selection: $edition) {
+                        Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97")).tag(TileDatabaseMode.new)
+                        Text(verbatim: t("Ancient Trails · 95", "Древние тропы · 95")).tag(TileDatabaseMode.legacy)
+                    }.labelsHidden().pickerStyle(.menu).accessibilityIdentifier("local.edition")
+                } else {
+                    Text(verbatim: t("New Horizons · 97", "Новые горизонты · 97"))
+                        .foregroundStyle(CampStyle.muted).accessibilityIdentifier("local.tundra.edition")
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(CampStyle.surface, in: RoundedRectangle(cornerRadius: 9))
+        }.frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var clans: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            let heading = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+            heading {
+                CampSectionTitle(title: t("Your clans", "Ваши кланы"), icon: "person.2")
+                if canAdd {
+                    Button(action: add) { Label(t("Add a clan", "Добавить клан"), systemImage: "plus") }
+                        .buttonStyle(CampButtonStyle()).accessibilityIdentifier("local.add")
+                }
+            }
+            ForEach(Array(players.enumerated()), id: \.element.id) { index, clan in
+                playerRow(clan, index: index)
+            }
+        }.frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func startBar(inline: Bool) -> some View {
+        let count = players.count
+        let summary = t("\(count) clans", count == 5 ? "\(count) кланов" : "\(count) клана")
+        return HStack(spacing: 12) {
+            Label(summary, systemImage: "person.2").foregroundStyle(CampStyle.muted).monospacedDigit()
+            Spacer(minLength: 4)
+            Button { start(replace: false) } label: {
+                Label(t("Start game", "Начать партию"), systemImage: "play.fill")
+            }.buttonStyle(CampButtonStyle(primary: true)).disabled(!canStart || starting)
+                .accessibilityIdentifier("local.start").keyboardShortcut(.return, modifiers: .command)
+        }
+        .padding(.horizontal, inline ? 16 : 20).padding(.vertical, inline ? 12 : 8)
+        .background(CampStyle.surface, in: RoundedRectangle(cornerRadius: inline ? 11 : 0))
+        .overlay(alignment: .top) { if !inline { Rectangle().fill(CampStyle.line).frame(height: 1) } }
+    }
+
+    private func playerRow(_ player: UI.GameBoard.PlayerConfig, index: Int) -> some View {
+        let name = Binding(get: { names[player.id] ?? displayName(player) }, set: { names[player.id] = $0 })
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    nameField(name, id: player.id, index: index)
+                    HStack { colorMenu(player); emblemMenu(player); removeButton(player, name: name.wrappedValue) }
+                }
+            } else {
+                HStack(spacing: 6) {
+                    colorMenu(player)
+                    nameField(name, id: player.id, index: index)
+                    emblemMenu(player)
+                    removeButton(player, name: name.wrappedValue)
+                }
+            }
+        }
+        .padding(6).background(CampStyle.surface, in: RoundedRectangle(cornerRadius: 11))
+    }
+
+    private func nameField(_ name: Binding<String>, id: UUID, index: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "pencil").font(.caption).foregroundStyle(CampStyle.muted).accessibilityHidden(true)
+            TextField(t("Clan name", "Название клана"), text: name)
+                .textFieldStyle(.plain).font(.body.weight(.medium)).focused($focusedName, equals: id)
+                .accessibilityLabel(Text(verbatim: t("Clan name", "Название клана")))
+                .accessibilityIdentifier("local.clan.\(index)")
+                .onSubmit { focusedName = nil }
+        }
+        .padding(.horizontal, 9).frame(minHeight: 44)
+        .background(CampStyle.night, in: RoundedRectangle(cornerRadius: 7))
+        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(focusedName == id ? CampStyle.gold : CampStyle.controlEdge,
+                                                                lineWidth: focusedName == id ? 2 : 1).allowsHitTesting(false) }
+    }
+
+    private func colorMenu(_ player: UI.GameBoard.PlayerConfig) -> some View {
+        Menu {
+            ForEach(availableColors(player.color), id: \.self) { color in
+                Button(CampStyle.colorName(color, locale: locale)) { changeColor(player.id, color) }
+            }
+        } label: {
+            menuToken { Circle().fill(player.color.tint).frame(width: 17, height: 17)
+                .overlay { Circle().strokeBorder(CampStyle.paper.opacity(0.65)) } }
+        }.menuStyle(.button).buttonStyle(.plain)
+            .help(t("Choose clan color", "Выберите цвет клана"))
+            .accessibilityLabel(Text(verbatim: t("Clan color", "Цвет клана")))
+            .accessibilityValue(Text(verbatim: CampStyle.colorName(player.color, locale: locale)))
+    }
+
+    private func emblemMenu(_ player: UI.GameBoard.PlayerConfig) -> some View {
+        Menu {
+            ForEach(UI.GameBoard.PlayerConfig.symbols, id: \.self) { symbol in
+                Button { changeSymbol(player.id, symbol) } label: {
+                    Label(CampStyle.symbolName(symbol, locale: locale), systemImage: symbol)
+                }
+            }
+        } label: {
+            menuToken { Image(systemName: player.symbol).foregroundStyle(player.color.tint) }
+        }.menuStyle(.button).buttonStyle(.plain)
+            .help(t("Choose clan emblem", "Выберите знак клана"))
+            .accessibilityLabel(Text(verbatim: t("Clan emblem", "Знак клана")))
+            .accessibilityValue(Text(verbatim: CampStyle.symbolName(player.symbol, locale: locale)))
+    }
+
+    private func menuToken<Content: View>(@ViewBuilder symbol: () -> Content) -> some View {
+        HStack(spacing: 4) {
+            symbol()
+            Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(CampStyle.muted)
+        }
+        .padding(.horizontal, 6).frame(minWidth: 44, minHeight: 44)
+        .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 7))
+        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(CampStyle.controlEdge) }
+    }
+
+    @ViewBuilder private func removeButton(_ player: UI.GameBoard.PlayerConfig, name: String) -> some View {
+        if canRemove {
+            Button { remove(player.id) } label: { Image(systemName: "minus.circle").frame(minWidth: 44, minHeight: 44) }
+                .buttonStyle(.plain).foregroundStyle(CampStyle.muted)
+                .accessibilityLabel(Text(verbatim: t("Remove clan", "Убрать клан") + " " + name))
+        }
     }
 
     private func displayName(_ player: UI.GameBoard.PlayerConfig) -> String {

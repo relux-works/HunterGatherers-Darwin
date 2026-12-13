@@ -146,6 +146,7 @@ extension UI.GameBoard {
 #if os(macOS)
         @Environment(\.controlActiveState) private var windowActivity
         @FocusState private var mapHasKeyFocus: Bool
+        @AppStorage("macSidebarVisible") private var clansSidebarVisible = true
 #endif
         @Environment(\.dynamicTypeSize) private var textSize
         @ScaledMetric(relativeTo: .title3) private var turnTitleSize: CGFloat = 23
@@ -279,8 +280,9 @@ extension UI.GameBoard {
                 HStack(spacing: 0) {
                     viewport
                     if state.phase != .setup {
-                        ScrollView { turnTray }
-                            .frame(width: min(315, size.width * 0.42))
+                        let trayWidth = min(315, size.width * 0.42)
+                        ScrollView { turnTray(width: trayWidth) }
+                            .frame(width: trayWidth)
                             .background(CampStyle.surface)
                     }
                 }
@@ -289,11 +291,11 @@ extension UI.GameBoard {
                     viewport
                     if state.phase != .setup {
                         if textSize.isAccessibilitySize {
-                            ScrollView { turnTray }
+                            ScrollView { turnTray(width: size.width) }
                                 .frame(maxHeight: size.height * 0.52)
                                 .background(CampStyle.surface)
                         } else {
-                            turnTray
+                            turnTray(width: size.width)
                         }
                     }
                 }
@@ -989,13 +991,16 @@ extension UI.GameBoard {
         private var tableToolbar: some View {
             HStack(spacing: 6) {
                 if !isMultiplayerMatchActive {
-                    toolbarButton(t("Camp", "Лагерь"), icon: "tent.2", id: "board.camp", action: onReturnToCamp)
+                    toolbarButton(t("Camp", "Лагерь"), icon: "chevron.backward", id: "board.camp", action: onReturnToCamp)
                 }
-                if boardSize.width >= 590 { CampMark().frame(width: 23, height: 23) }
                 Text("Tundra Clans").font(CampStyle.heading(22)).foregroundStyle(CampStyle.paper)
                     .lineLimit(1).minimumScaleFactor(0.65).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                toolbarButton(t("Clans and scores", "Кланы и очки"), icon: "person.2", id: "board.players", action: onOpenPlayers)
+                #if os(macOS)
+                if !clansSidebarVisible { playersButton }
+                #else
+                playersButton
+                #endif
                 toolbarButton(t("Chronicle", "Хроника"), icon: "book", id: "board.history") { isLogVisible = true }
                 toolbarButton(t("Settings", "Настройки"), icon: "slider.horizontal.3", id: "board.settings") { isDebugMenuVisible = true }
             }
@@ -1003,9 +1008,13 @@ extension UI.GameBoard {
             .overlay(alignment: .bottom) { Rectangle().fill(CampStyle.line).frame(height: 1) }
         }
 
+        private var playersButton: some View {
+            toolbarButton(t("Clans and scores", "Кланы и очки"), icon: "person.2", id: "board.players", action: onOpenPlayers)
+        }
+
         private func toolbarButton(_ label: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
             Button(action: action) {
-                CampUtilityLabel(title: label, icon: icon, compact: boardSize.width < 740 || textSize.isAccessibilitySize)
+                CampUtilityLabel(title: label, icon: icon, compact: boardSize.width < 680 || textSize.isAccessibilitySize)
             }.buttonStyle(.plain).accessibilityLabel(label).accessibilityIdentifier(id)
         }
 
@@ -1043,11 +1052,12 @@ extension UI.GameBoard {
             }
         }
 
-        private var turnTray: some View {
-            let layout = boardSize.width >= 740 && !textSize.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 9))
+        private func turnTray(width: CGFloat) -> some View {
+            let horizontal = width >= 640 && !textSize.isAccessibilitySize
+            let layout = horizontal ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 9))
             return layout {
                 turnSummary
-                turnActions
+                turnActions.fixedSize(horizontal: horizontal, vertical: false)
             }.padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading).background(CampStyle.surface)
             .overlay(alignment: .top) { Rectangle().fill(CampStyle.line).frame(height: 1) }
@@ -1087,9 +1097,9 @@ extension UI.GameBoard {
                         }
                         if let tile = state.currentTile, state.phase == .placement {
                             Text(CampTablePresentation.landscape(tile, locale: locale))
-                                .font(.caption.weight(.semibold)).foregroundStyle(CampStyle.gold)
+                                .font(.callout.weight(.semibold)).foregroundStyle(CampStyle.gold)
                         }
-                        Text(turnHint).font(.subheadline).foregroundStyle(CampStyle.muted)
+                        Text(turnHint).font(.body).foregroundStyle(CampStyle.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)

@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 LOCAL = {"home", "local-setup", "first-turn", "settings", "chronicle"}
-EXPECTED = {"macos-local": LOCAL, "ios-local": LOCAL, "ios-shared": {"shared-setup", "shared-board", "shared-chat"}}
+EXPECTED = {"macos-local": LOCAL | {"ru-home", "ru-restored", "ru-settings"}, "ios-local": LOCAL, "ios-shared": {"shared-setup", "shared-board", "shared-chat"}}
 
 
 def export(result, destination, group, complete):

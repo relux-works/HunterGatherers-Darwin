@@ -19,116 +19,119 @@ struct CampHome: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private func t(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
 
+    @ScaledMetric(relativeTo: .largeTitle) private var mobileTitle: CGFloat = 38
+
     var body: some View {
         GeometryReader { geo in
-            let narrow = geo.size.width < 630 || typeSize.isAccessibilitySize
+            let compact = geo.size.width < 630 || typeSize.isAccessibilitySize
+            let inset: CGFloat = compact ? 14 : 28
             ScrollView {
-                VStack(alignment: .leading, spacing: narrow ? 18 : 24) {
-                    bar(compact: narrow)
-                    hero(narrow: narrow, windowHeight: geo.size.height)
+                VStack(alignment: .leading, spacing: compact ? 16 : 19) {
+                    if compact {
+                        compactHero(width: max(1, geo.size.width - 2 * inset))
+                    } else {
+                        desktopHero(height: max(294, min(geo.size.height * 0.53, 430)))
+                    }
                     if !canOpenShared {
                         Button(action: openActiveAppleTable) {
                             Label(t("Return to your Apple lobby", "Вернуться в комнату Apple"), systemImage: "person.2.wave.2")
                         }.buttonStyle(CampButtonStyle())
                     }
-                    if hasSave {
-                        HStack(spacing: 12) {
-                            Button(action: resume) {
-                                Label(t("Continue saved game", "Продолжить сохранённую партию"), systemImage: "play.circle")
-                            }.buttonStyle(CampButtonStyle()).disabled(!canOpenShared).accessibilityIdentifier("local.resume")
-                            Spacer(minLength: 0)
-                            Button(action: savedGames) {
-                                CampUtilityLabel(title: t("Saved game", "Сохранённая партия"), icon: "archivebox", compact: true)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
+                    if hasSave { savedTable }
+                    VStack(alignment: .leading, spacing: 10) {
                         CampSectionTitle(title: t("Ruleset", "Набор правил"), icon: "square.3.layers.3d")
-                        CampRulesetCards(selection: $ruleset, compact: narrow)
+                        CampRulesetCards(selection: $ruleset, compact: compact)
                     }
                     footer
                 }
-                .padding(.horizontal, narrow ? 16 : 32)
-                .padding(.vertical, narrow ? 12 : 20)
-                .frame(maxWidth: 1420)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, inset).padding(.vertical, compact ? 9 : 16)
+                .frame(maxWidth: 1420).frame(maxWidth: .infinity)
+            }.scrollBounceBehavior(.basedOnSize)
+        }
+        .background(CampStyle.night.ignoresSafeArea()).foregroundStyle(CampStyle.paper)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button(action: openGuide) { Label(t("Field guide", "Полевой справочник"), systemImage: "book") }
+                    .accessibilityIdentifier("camp.guide").help(t("Field guide", "Полевой справочник"))
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(action: openSettings) { Label(t("Settings", "Настройки"), systemImage: "slider.horizontal.3") }
+                    .accessibilityIdentifier("camp.settings").help(t("Settings", "Настройки"))
             }
         }
-        .background(CampStyle.night.ignoresSafeArea())
-        .foregroundStyle(CampStyle.paper)
     }
 
-    private func bar(compact: Bool) -> some View {
-        HStack(spacing: compact ? 6 : 12) {
-            CampMark().frame(width: compact ? 24 : 30)
-            Text(verbatim: "Tundra Clans").font(.system(.title3, design: .serif, weight: .semibold))
-                .lineLimit(1).minimumScaleFactor(0.82)
-            Spacer(minLength: 4)
-            Button(action: openGuide) {
-                CampUtilityLabel(title: t("Field guide", "Полевой справочник"), icon: "book", compact: compact)
-            }.buttonStyle(.plain).accessibilityIdentifier("camp.guide")
-            Button(action: openSettings) {
-                CampUtilityLabel(title: t("Settings", "Настройки"), icon: "slider.horizontal.3", compact: true)
-            }.buttonStyle(.plain).accessibilityIdentifier("camp.settings")
+    private var savedTable: some View {
+        HStack(spacing: 12) {
+            Button(action: resume) {
+                Label(t("Continue saved game", "Продолжить сохранённую партию"), systemImage: "play.circle")
+            }.buttonStyle(CampButtonStyle()).disabled(!canOpenShared).accessibilityIdentifier("local.resume")
+            Spacer(minLength: 0)
+            Button(action: savedGames) {
+                CampUtilityLabel(title: t("Saved game", "Сохранённая партия"), icon: "archivebox", compact: true)
+            }.buttonStyle(.plain)
         }
     }
 
-    private func hero(narrow: Bool, windowHeight: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: narrow ? 12 : 16) {
-            if narrow { Spacer(minLength: 117) }
-            Label(t("2–5 players · Tile strategy", "2–5 игроков · Игра на тайлах"), systemImage: "person.2")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CampStyle.gold)
-                .padding(.horizontal, 9).padding(.vertical, 4)
-                .background(CampStyle.night.opacity(0.85), in: Capsule())
-            Group {
-                if narrow {
-                    Text(verbatim: "Tundra Clans").font(CampStyle.heading(48)).minimumScaleFactor(0.68)
-                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
-                } else {
-                    VStack(alignment: .leading, spacing: -13) {
-                        Text(verbatim: "Tundra").foregroundStyle(CampStyle.paper)
-                        Text(verbatim: "Clans").foregroundStyle(CampStyle.gold)
-                    }.font(CampStyle.heading(windowHeight < 650 ? 64 : 82))
-                }
-            }.accessibilityElement(children: .ignore).accessibilityLabel("Tundra Clans").accessibilityAddTraits(.isHeader)
-            Text(verbatim: t("Trace a river, shelter your clan, and find a place to winter in the northern valley.",
-                "Следуйте вдоль рек, ставьте хижины и найдите в северной долине место для первой зимовки."))
+    private func compactHero(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CampPanorama().scaleEffect(1.16, anchor: .trailing)
+                .frame(height: min(252, width * 0.59)).clipped()
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: "Tundra Clans").font(CampStyle.heading(mobileTitle))
+                    .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                Text(verbatim: t("Follow the rivers. Find a winter home for your clan.", "Идите вдоль рек в поисках зимовья для клана."))
+                    .font(.subheadline).foregroundStyle(CampStyle.paper).fixedSize(horizontal: false, vertical: true)
+                gameDetails
+                let stackButtons = typeSize.isAccessibilitySize || width < 318
+                let layout = stackButtons ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                layout { playButtons(fill: true) }.padding(.top, 5)
+            }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 15)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CampStyle.surface, in: RoundedRectangle(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func desktopHero(height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            gameDetails
+            VStack(alignment: .leading, spacing: -10) {
+                Text(verbatim: "Tundra").foregroundStyle(CampStyle.paper)
+                Text(verbatim: "Clans").foregroundStyle(CampStyle.gold)
+            }
+            .font(CampStyle.heading(height < 350 ? 61 : 73))
+            .accessibilityElement(children: .ignore).accessibilityLabel("Tundra Clans").accessibilityAddTraits(.isHeader)
+            Text(verbatim: t("Trace the rivers. Find a winter home for your clan in the northern valley.",
+                             "Пройдите вдоль рек и найдите в северной долине зимовье для клана."))
                 .font(.body).foregroundStyle(CampStyle.paper).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: narrow ? 390 : 354, alignment: .leading)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { playButtons }
-                VStack(alignment: .leading, spacing: 8) { playButtons }
-            }
+                .frame(maxWidth: 342, alignment: .leading)
+            HStack(spacing: 10) { playButtons(fill: false) }
         }
-        .padding(narrow ? 20 : 38)
-        .frame(maxWidth: .infinity, minHeight: narrow ? 350 : max(330, min(windowHeight * 0.53, 430)), alignment: .leading)
+        .padding(.horizontal, 30).padding(.vertical, 22)
+        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
         .background {
             ZStack {
                 CampPanorama()
-                if narrow {
-                    LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: CampStyle.night.opacity(0.16), location: 0.28),
-                        .init(color: CampStyle.night.opacity(0.74), location: 0.53),
-                        .init(color: CampStyle.night.opacity(0.96), location: 0.86)],
-                        startPoint: .top, endPoint: .bottom)
-                } else {
-                    LinearGradient(stops: [.init(color: CampStyle.night.opacity(0.95), location: 0),
-                        .init(color: CampStyle.night.opacity(0.77), location: 0.28),
-                        .init(color: CampStyle.night.opacity(0.06), location: 0.70)],
-                        startPoint: .leading, endPoint: .trailing)
-                }
+                LinearGradient(stops: [.init(color: CampStyle.night.opacity(0.96), location: 0),
+                    .init(color: CampStyle.night.opacity(0.78), location: 0.29),
+                    .init(color: .clear, location: 0.70)], startPoint: .leading, endPoint: .trailing)
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: narrow ? 16 : 20))
+        }.clipShape(RoundedRectangle(cornerRadius: 18))
     }
 
-    @ViewBuilder private var playButtons: some View {
+    private var gameDetails: some View {
+        Label(t("2–5 players · Tile strategy", "2–5 игроков · Игра на тайлах"), systemImage: "person.2")
+            .font(.caption.weight(.semibold)).foregroundStyle(CampStyle.gold)
+    }
+
+    @ViewBuilder private func playButtons(fill: Bool) -> some View {
         Button(action: startLocal) {
-            Label(t("Local game", "Локальная партия"), systemImage: "play.fill")
-        }.buttonStyle(CampButtonStyle(primary: true)).disabled(!canOpenShared).accessibilityIdentifier("local.entry")
+            Label(t("Local game", "Локальная игра"), systemImage: "play.fill")
+        }.buttonStyle(CampButtonStyle(primary: true, fill: fill)).disabled(!canOpenShared).accessibilityIdentifier("local.entry")
         Button(action: openShared) {
-            Label(t("Shared table", "Сетевая партия"), systemImage: "globe")
-        }.buttonStyle(CampButtonStyle()).disabled(!canOpenShared).accessibilityIdentifier("shared.entry")
+            Label(t("Shared table", "Сетевая игра"), systemImage: "globe")
+        }.buttonStyle(CampButtonStyle(fill: fill)).disabled(!canOpenShared).accessibilityIdentifier("shared.entry")
     }
 
     private var footer: some View {

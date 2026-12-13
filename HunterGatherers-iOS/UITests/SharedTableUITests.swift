@@ -62,6 +62,11 @@ final class SharedTableUITests: XCTestCase {
         let received = app.staticTexts.matching(identifier: "shared.chat.body")
             .matching(NSPredicate(format: "label == %@", greeting)).firstMatch
         XCTAssertTrue(received.waitForExistence(timeout: 25))
+        if app.keyboards.firstMatch.exists {
+            tap("shared.keyboard.done")
+            expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
+            waitForExpectations(timeout: 10)
+        }
         try attachWindow(app, after: "shared.message", named: "ios-shared-chat")
     }
 }

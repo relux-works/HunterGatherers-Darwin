@@ -72,13 +72,14 @@ struct CampMark: View {
 
 struct CampButtonStyle: ButtonStyle {
     var primary = false
+    var fill = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorSchemeContrast) private var contrast
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.headline)
-            .padding(.horizontal, 18)
-            .frame(minHeight: 44)
+            .font(fill ? .subheadline.weight(.semibold) : .headline)
+            .padding(.horizontal, fill ? 8 : 18)
+            .frame(maxWidth: fill ? .infinity : nil, minHeight: 44)
             .foregroundStyle(primary ? CampStyle.night : CampStyle.paper)
             .background(primary ? CampStyle.gold : CampStyle.raised, in: RoundedRectangle(cornerRadius: 10))
             .overlay {

@@ -1,0 +1,101 @@
+name: Notarize macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      artifact: ${{ steps.transfer.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate the native project
+        run: |
+          .scripts/apple/install-tools.sh "$RUNNER_TEMP/tundra-tools"
+          export PATH="$RUNNER_TEMP/tundra-tools:$PATH"
+          xcgen TundraClans.xcodeprojless
+      - name: Build universal Release
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: url.https://github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: 'git@github.com:'
+        run: |
+          xcodebuild -quiet -project TundraClans.xcodeproj -scheme app-macos \
+            -configuration Release -destination 'generic/platform=macOS' \
+            -scmProvider system -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/product" \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO ENABLE_DEBUG_DYLIB=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= build
+          ditto -c -k --keepParent "$RUNNER_TEMP/product/TundraClans.app" unsigned.zip
+      - id: transfer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-mac-${{ github.run_attempt }}
+          path: unsigned.zip
+          retention-days: 1
+          if-no-files-found: error
+
+  notarize:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/incoming
+      - name: Extract the app
+        run: ditto -x -k "$RUNNER_TEMP/incoming/unsigned.zip" "$RUNNER_TEMP/incoming"
+      - name: Validate and sign with Developer ID
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_P12_PASSWORD: ${{ secrets.MACOS_SIGN_P12_PASSWORD }}
+        run: |
+          .scripts/apple/sign-macos.sh "$RUNNER_TEMP/incoming/TundraClans.app"
+      - name: Submit to Apple and verify the stapled archive
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          cd "$RUNNER_TEMP/incoming"
+          umask 077
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID:?}.p8"
+          trap 'rm -f "$key"' EXIT
+          if [[ "${ASC_KEY_P8:?}" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 -D > "$key"
+          fi
+          unset ASC_KEY_P8
+          ditto -c -k --keepParent TundraClans.app submission.zip
+          xcrun notarytool submit submission.zip --key "$key" --key-id "$ASC_KEY_ID" \
+            --issuer "${ASC_ISSUER_ID:?}" --wait --timeout 45m --output-format json > result.json
+          status=$(plutil -extract status raw result.json)
+          echo "Apple notarization status: $status"
+          test "$status" = Accepted
+          xcrun stapler staple TundraClans.app
+          archive="$RUNNER_TEMP/TundraClans-$GITHUB_SHA.zip"
+          ditto -c -k --sequesterRsrc --keepParent TundraClans.app "$archive"
+          ditto -x -k "$archive" readback
+          codesign --verify --deep --strict --all-architectures readback/TundraClans.app
+          xcrun stapler validate readback/TundraClans.app
+          spctl --assess --type execute --verbose readback/TundraClans.app
+      - name: Retain notarized Mac app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/TundraClans-${{ github.sha }}.zip
+          archive: false
+          if-no-files-found: error

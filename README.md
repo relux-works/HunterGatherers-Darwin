@@ -39,6 +39,12 @@ The check builds a fresh website and a small executable using the production Swi
 
 The [outstanding release decisions](UNRESOLVED_QUESTIONS.md) cover licensing, public hostnames and store publishing.
 
+## Notarized macOS download
+
+Run `gh workflow run notarize-macos.yml --ref main` or choose **Notarize macOS** in GitHub Actions on main. Download **TundraClans-<commit>.zip** from the successful run. The workflow builds Release for Apple silicon and Intel, signs the app and embedded frameworks with Developer ID, and verifies the stapled ticket after extraction. The intermediate unsigned artifact is for job transfer only.
+
+The dedicated signing runner uses the organization Actions secrets `MACOS_SIGN_P12` (base64), `MACOS_SIGN_P12_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (PEM or base64). It uses the local sandbox entitlements for network, audio and user-selected files. SharePlay and App Groups require separate provisioning. The workflow stores the ZIP in Actions and leaves publication to the owner.
+
 ## Native iOS and macOS
 
 In the native camp, **Local game** starts a pass-and-play table for two to five people. **Continue saved game** resumes the original board, rules and clans. **Shared table** connects friends on Apple, web and Android. The **Field guide** explains the rules. **More ways to play** opens the original Apple-only SharePlay and relay options. [Canonical source repository](https://github.com/relux-works/HunterGatherers-Darwin)

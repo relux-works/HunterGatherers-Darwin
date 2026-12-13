@@ -3,6 +3,11 @@
 > Institutional memory. Concise, factual, high-signal.
 > Newest entries first. One block per insight.
 
+## 2026-12-14 · Developer ID distribution for macOS
+
+- Task: add manual notarization for the universal Mac release. Require a valid Developer ID Application signature, a successful Apple submission and a verified stapled ticket in the extracted ZIP before uploading the artifact.
+- Track delivery in the macOS notarization pull request. The legacy board hostname failed DNS resolution during setup.
+
 ## 2026-12-13 · Native camp, saves and visual checks
 
 - The Apple camp opens local and shared tables, the field guide and preserved Apple-only play modes. Local creation validates the chosen ruleset and tile edition before an explicitly confirmed replacement. Existing records keep their saved setup and moves. Newer records also retain clan names and emblems.

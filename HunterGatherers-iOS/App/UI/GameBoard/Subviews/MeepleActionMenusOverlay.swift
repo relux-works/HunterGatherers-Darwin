@@ -49,7 +49,7 @@ extension UI.GameBoard.BoardView {
                                 connectionID: badge.connectionID,
                                 isOpen: badge.isOpen,
                                 actions: actions,
-                                showFriendlyFeatureIndicators: showFriendlyFeatureIndicators,
+                                rotation: tile.instance.rotation,
                                 zoom: zoom,
                                 inventory: inventory,
                                 coordinate: highlights.tileCoordinate,
@@ -133,7 +133,8 @@ extension UI.GameBoard.BoardView {
             let connectionID: Int
             let isOpen: Bool
             let actions: [MeepleHighlights.AnchorHighlight]
-            let showFriendlyFeatureIndicators: Bool
+            let rotation: Rotation
+            @Environment(\.locale) private var locale
             let zoom: CGFloat
             let inventory: PlayerInventory?
             let coordinate: Coordinate
@@ -141,138 +142,27 @@ extension UI.GameBoard.BoardView {
             let onPlaceHut: (HutPlacementRequest) -> Void
 
             var body: some View {
-                let meepleCount = inventory?.meepleCount ?? 0
-                let hutCount = inventory?.hutCount ?? 0
-
-                let scale = max(0.5, min(4.0, zoom))
-                let preferredMeepleAction = actions.first(where: { highlight in
-                    guard case let .meeple(pose) = highlight.kind else { return false }
-                    return pose == .standing && highlight.featureType.isRiver
-                }) ?? actions.first(where: { highlight in
-                    if case .meeple = highlight.kind { return true }
-                    return false
-                })
-                let showsHutAction = actions.contains { highlight in
-                    if case .hut = highlight.kind { return true }
-                    return false
-                }
-
+                let preferred = actions.first { if case .meeple = $0.kind { return true }; return false } ?? actions.first
                 return Menu {
-                    if let meeple = preferredMeepleAction {
-                        if case let .meeple(pose) = meeple.kind {
-                            Button(menuTitle(for: pose, featureType: meeple.featureType)) {
-                                onPlaceMeeple(.init(
-                                    featureID: featureID,
-                                    pose: pose,
-                                    coordinate: coordinate,
-                                    connectionID: connectionID
-                                ))
+                    ForEach(Array(actions.enumerated()), id: \.offset) { _, choice in
+                        Button {
+                            switch choice.kind {
+                            case .hut: onPlaceHut(.init(featureID: featureID, coordinate: coordinate, connectionID: choice.connectionID))
+                            case let .meeple(pose): onPlaceMeeple(.init(featureID: featureID, pose: pose, coordinate: coordinate, connectionID: choice.connectionID))
                             }
-                            .disabled(meepleCount <= 0)
-                        }
-                    }
-
-                    if actions.contains(where: { highlight in
-                        if case .hut = highlight.kind { return true }
-                        return false
-                    }) {
-                        Button("Place Hut") {
-                            onPlaceHut(.init(
-                                featureID: featureID,
-                                coordinate: coordinate,
-                                connectionID: connectionID
-                            ))
-                        }
-                        .disabled(hutCount <= 0)
+                        } label: {
+                            Label(CampFollowerMarker.title(choice, rotation: rotation, locale: locale), systemImage: CampFollowerMarker.icon(choice))
+                        }.disabled(!CampFollowerMarker.available(choice, inventory: inventory))
                     }
                 } label: {
-                    let label = badgeLabelText()
-                    FeatureIDBadge(label: label, isOpen: isOpen, scale: scale)
-                        .accessibilityLabel(badgeAccessibilityLabelText(for: label, showsHutAction: showsHutAction))
-                }
-                .buttonStyle(.plain)
-            }
-
-            private func badgeLabelText() -> String {
-                guard showFriendlyFeatureIndicators else { return "F\(featureID.rawValue)" }
-
-                if actions.contains(where: { $0.featureType.isRiver }) {
-                    return "F"
-                }
-
-                if actions.contains(where: { highlight in
-                    if case .hut = highlight.kind { return true }
-                    return false
-                }) {
-                    return "H"
-                }
-
-                if let meeple = actions.first(where: { highlight in
-                    if case .meeple = highlight.kind { return true }
-                    return false
-                }) {
-                    if case let .meeple(pose) = meeple.kind {
-                        switch pose {
-                        case .lying:
-                            return "H"
-                        case .standing:
-                            return meeple.featureType.isRiver ? "F" : "G"
-                        }
+                    if let preferred {
+                        let side = min(43, max(24, 21 * zoom))
+                        Image(systemName: CampFollowerMarker.icon(preferred)).font(.system(size: side * 0.48, weight: .semibold))
+                            .foregroundStyle(CampStyle.gold).frame(width: side, height: side)
+                            .background(CampStyle.night, in: Circle()).overlay(Circle().strokeBorder(CampStyle.gold, lineWidth: 1.5))
+                            .accessibilityLabel(CampFollowerMarker.title(preferred, rotation: rotation, locale: locale))
                     }
-                }
-
-                return "F\(featureID.rawValue)"
-            }
-
-            private func badgeAccessibilityLabelText(for label: String, showsHutAction: Bool) -> String {
-                guard showFriendlyFeatureIndicators else { return "Feature \(featureID.rawValue) actions" }
-
-                switch label {
-                case "F":
-                    return "Fisherman actions"
-                case "G":
-                    return "Gatherer actions"
-                case "H":
-                    return showsHutAction ? "Hut actions" : "Hunter actions"
-                default:
-                    return "Feature \(featureID.rawValue) actions"
-                }
-            }
-
-            private func menuTitle(for pose: MeeplePose, featureType: FeatureType) -> String {
-                switch pose {
-                case .lying:
-                    return "Place Hunter"
-                case .standing:
-                    let title = featureType.isRiver ? "Fisherman" : "Gatherer"
-                    return "Place \(title)"
-                }
-            }
-        }
-
-        private struct FeatureIDBadge: View {
-            let label: String
-            let isOpen: Bool
-            let scale: CGFloat
-
-            var body: some View {
-                let fill: Color = isOpen ? .black : .green
-                let fillOpacity: Double = isOpen ? 0.7 : 0.9
-                let strokeOpacity: Double = 0.5
-                let textColor: Color = isOpen ? .white : .black
-
-                Text(label)
-                    .font(.system(size: 8 * scale, weight: .bold))
-                    .foregroundColor(textColor)
-                    .padding(.horizontal, 4 * scale)
-                    .padding(.vertical, 2 * scale)
-                    .background(fill.opacity(fillOpacity))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4 * scale)
-                            .stroke(Color.white.opacity(strokeOpacity), lineWidth: 1.5 * scale)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 4 * scale))
-                    .contentShape(RoundedRectangle(cornerRadius: 4 * scale))
+                }.buttonStyle(.plain).menuIndicator(.hidden)
             }
         }
     }

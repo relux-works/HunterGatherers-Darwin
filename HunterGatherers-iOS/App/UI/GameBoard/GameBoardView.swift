@@ -39,14 +39,6 @@ extension UI.GameBoard {
             let message: String
         }
 
-        private struct CurrentTilePreviewFramePreferenceKey: PreferenceKey {
-            static var defaultValue: CGRect { .zero }
-
-            static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
-                value = nextValue()
-            }
-        }
-
         private struct HighlightCycleSignature: Equatable {
             var latestMoveGroupID: Int
             var lastMoveHighlightMode: UI.GameBoard.LastMoveHighlightMode
@@ -68,23 +60,18 @@ extension UI.GameBoard {
 		            let optimisticPlacementOverlayView: AnyView
 		            let dragGhostOverlayView: AnyView
                     let temporaryIllegalRotationOverlayView: AnyView
-		            let stagedPlacementControlsOverlay: AnyView
 		            let shamanSelectionMenusOverlay: AnyView
 		            let meepleActionMenusOverlay: AnyView
-		            let meepleActionTileControlsOverlay: AnyView
 		            let meepleZoomHintBanner: AnyView
 		            let shamanZoomHintBanner: AnyView
-	            let debugPanelOverlayView: AnyView
-	            let actionLogOverlayView: AnyView
 	            let topControls: AnyView
 	            let topBanners: AnyView
-	            let currentTilePreviewOverlayView: AnyView
 	            let placementMessageBanner: AnyView
 	            let finalScoringBanner: AnyView
 
 	            var body: some View {
 	                ZStack(alignment: .topLeading) {
-	                    Color.appSystemBackground
+	                    CampStyle.night
 
 	                    boardCanvas
 
@@ -100,32 +87,27 @@ extension UI.GameBoard {
 
 		                    temporaryIllegalRotationOverlayView
 		                    
-		                    stagedPlacementControlsOverlay
 
 		                    shamanSelectionMenusOverlay
 
 		                    meepleActionMenusOverlay
 
-		                    meepleActionTileControlsOverlay
 
 		                    meepleZoomHintBanner
 
 	                    shamanZoomHintBanner
 
-	                    debugPanelOverlayView
 
-	                    actionLogOverlayView
 
 	                    topControls
 
 	                    topBanners
-	                        .padding(.top, 110)
+	                        .padding(.top, 8)
 	                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-	                    currentTilePreviewOverlayView
 
 	                    placementMessageBanner
-	                        .padding(.bottom, 120)
+	                        .padding(.bottom, 58)
 	                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
 	                    finalScoringBanner
@@ -134,156 +116,6 @@ extension UI.GameBoard {
 	                }
 	            }
 	        }
-
-        private struct DebugPanelView: View {
-            @ObservedObject var state: GameBoardState
-            let turnNotificationsToggleBinding: Binding<Bool>
-            let turnNotificationsAuthorization: TurnFeedbackService.NotificationAuthorization
-            let isTurnNotificationsAuthorizationRequestInFlight: Bool
-            let onOpenTurnNotificationsSettings: () -> Void
-
-            var body: some View {
-                VStack(alignment: .leading, spacing: 12) {
-                    DisclosureGroup("Diagnostics") {
-                        VStack(alignment: .leading, spacing: 2) {
-                        Text("Phase: \(state.phase.label)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text("Current tile: \(state.currentTile?.id ?? "–")")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-
-                    }
-
-                    Picker("Landscape", selection: $state.renderMode) {
-                        ForEach(RenderMode.allCases) { mode in
-                            Text(LocalizedStringKey(mode.displayName)).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-
-                    Picker("Tile Art", selection: $state.tileSkin) {
-                        ForEach(TileSkin.allCases) { skin in
-                            Text(LocalizedStringKey(skin.displayName)).tag(skin)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .disabled(state.renderMode != .assets)
-
-                    Picker("Tile Set", selection: $state.databaseMode) {
-                        ForEach(TileDatabaseMode.allCases) { mode in
-                            Text(LocalizedStringKey(mode.displayName)).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-
-                    Picker("Overlay", selection: $state.featureOverlayMode) {
-                        ForEach(UI.GameBoard.GameBoardState.FeatureOverlayMode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-
-                    Toggle("Friendly feature indicators", isOn: $state.showFriendlyFeatureIndicators)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .tint(.blue)
-
-                    Toggle("Hide my highlights", isOn: $state.hideMyLastMoveHighlights)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .tint(.blue)
-
-                    Toggle("Auto-zoom on placement", isOn: $state.autoZoomEnabled)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .tint(.blue)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Picker("Double-tap-drag zoom direction", selection: $state.doubleTapDragZoomDirection) {
-                            ForEach(UI.GameBoard.DoubleTapDragZoomDirection.allCases) { direction in
-                                Text(direction.displayLabel).tag(direction)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .font(.caption)
-                    }
-
-                    Picker("Controls Priority", selection: $state.tileControlsEdgePriority) {
-                        ForEach(GameBoardLogic.TileControlsEdgePriority.allCases, id: \.self) { priority in
-                            Text(priority.displayLabel).tag(priority)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .font(.caption)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Toggle("Keep screen awake", isOn: $state.keepScreenAwakeEnabled)
-                            .font(.caption)
-                            .foregroundStyle(.primary)
-                            .tint(.blue)
-
-                        Text("Prevents dimming/auto-lock during a match.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Toggle("Turn haptics", isOn: $state.turnHapticsEnabled)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .tint(.blue)
-
-                    Toggle("Turn sounds", isOn: $state.turnSoundsEnabled)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .tint(.blue)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Toggle("Turn notifications", isOn: turnNotificationsToggleBinding)
-                            .font(.caption)
-                            .foregroundStyle(.primary)
-                            .tint(.blue)
-                            .disabled(isTurnNotificationsAuthorizationRequestInFlight || turnNotificationsAuthorization == .denied)
-
-                        Text("Get notified when it’s your turn while the app is in the background.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-
-                        if turnNotificationsAuthorization == .denied {
-                            HStack(spacing: 8) {
-                                Text("Disabled in Settings.")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-
-                                Button("Open Settings", action: onOpenTurnNotificationsSettings)
-                                    .font(.caption2)
-                            }
-                        }
-                    }
-
-                    Toggle("Connection Indicators", isOn: $state.showConnectionIndicators)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .tint(.blue)
-
-                    Toggle("Legacy: replicate occupants across feature", isOn: $state.replicateOccupantsAcrossFeature)
-                        .font(.caption)
-                        .foregroundStyle(.primary)
-                        .tint(.blue)
-                }
-                .padding(12)
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-        }
 
 		        @Environment(\.colorScheme) private var colorScheme
         @Environment(\.displayScale) private var displayScale
@@ -301,11 +133,18 @@ extension UI.GameBoard {
 	        let onReturnMeeple: (ShamanTarget) -> Void
 	        let onPassMeepleAction: () -> Void
 	        let onUndo: () -> Void
+        var onReturnToCamp: () -> Void = {}
+        var onOpenPlayers: () -> Void = {}
 	        @State private var boardOffset: CGSize = .zero
         @State private var zoom: CGFloat = GameBoardCameraHUDLogic.defaultZoom
         @State private var boardSize: CGSize = .zero
         @State private var boardFrame: CGRect = .zero
-        @State private var currentTilePreviewFrame: CGRect = .zero
+        @State private var placementCells: [CampTablePresentation.Cell] = []
+        @Environment(\.locale) private var locale
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+        @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.dynamicTypeSize) private var textSize
         @State private var dragCoordinate: Coordinate?
         @State private var placementIsValid: Bool = false
         @State private var isDebugMenuVisible: Bool = false
@@ -399,32 +238,63 @@ extension UI.GameBoard {
             return state.boardSnapshot.tile(at: coordinate)?.instance.rotation
         }
 
-	        var body: some View {
-	            GeometryReader { proxy in
-	                boardContent(proxy: proxy)
-	            }
-	        }
+        var body: some View {
+            VStack(spacing: 0) {
+                tableToolbar
+                GeometryReader { area in
+                    let wide = area.size.width >= 700 && area.size.height < 455
+                    if wide {
+                        HStack(spacing: 0) {
+                            GeometryReader { proxy in boardContent(proxy: proxy) }.clipped()
+                            if state.phase != .setup { ScrollView { turnTray }.frame(width: min(315, area.size.width * 0.42)).background(CampStyle.surface) }
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            GeometryReader { proxy in boardContent(proxy: proxy) }.clipped()
+                            if state.phase != .setup {
+                                if textSize.isAccessibilitySize {
+                                    ScrollView { turnTray }.frame(maxHeight: area.size.height * 0.52).background(CampStyle.surface)
+                                } else { turnTray }
+                            }
+                        }
+                    }
+                }
+            }
+            .background(CampStyle.night)
+            .onChange(of: state.currentTile?.id, initial: true) { _, _ in refreshCells() }
+            .onChange(of: state.phase) { _, _ in refreshCells() }
+            .onChange(of: state.topologyRevision) { _, _ in refreshCells() }
+            .onChange(of: state.tiles.count) { _, _ in refreshCells() }
+            .sheet(isPresented: $isDebugMenuVisible) { panel(history: false) }
+            .sheet(isPresented: $isLogVisible) { panel(history: true) }
+#if os(macOS)
+            .focusedSceneValue(\.campBoardCommands, CampBoardCommands(
+                nextCell: canChoose && !placementCells.isEmpty ? selectNextCell : nil,
+                rotate: canChoose ? rotateClockwise : nil,
+                confirm: canChoose && placementIsValid ? placeFromTray : (canFinish ? confirmMeepleAction : nil),
+                history: { isLogVisible = true }, settings: { isDebugMenuVisible = true }
+            ))
+#endif
+        }
 
 	        private func boardContent(proxy: GeometryProxy) -> AnyView {
 		            let stack = BoardLayerStack(
-		                boardCanvas: AnyView(boardCanvas),
+		                boardCanvas: AnyView(ZStack {
+                        CampBoardSurface(offset: boardOffset, side: tileSize * zoom, cells: canChoose ? placementCells : [], selected: dragCoordinate)
+                        boardCanvas
+                    }),
 		                lastMovesHighlightsOverlay: AnyView(lastMovesHighlightsOverlay),
 		                gestureLayer: AnyView(gestureLayer),
 		                displayLinkLayer: AnyView(displayLinkLayer),
 		                optimisticPlacementOverlayView: AnyView(optimisticPlacementOverlayView),
 		                dragGhostOverlayView: AnyView(dragGhostOverlayView),
                         temporaryIllegalRotationOverlayView: AnyView(temporaryIllegalRotationOverlayView(boardSize: proxy.size)),
-		                stagedPlacementControlsOverlay: AnyView(EmptyView()),
 		                shamanSelectionMenusOverlay: AnyView(shamanSelectionMenusOverlay(boardSize: proxy.size)),
 		                meepleActionMenusOverlay: AnyView(meepleActionMenusOverlay(boardSize: proxy.size)),
-		                meepleActionTileControlsOverlay: AnyView(meepleActionTileControlsOverlay(boardSize: proxy.size)),
 		                meepleZoomHintBanner: AnyView(meepleZoomHintBanner),
 		                shamanZoomHintBanner: AnyView(shamanZoomHintBanner),
-	                debugPanelOverlayView: AnyView(debugPanelOverlayView),
-	                actionLogOverlayView: AnyView(actionLogOverlayView),
-	                topControls: AnyView(topControls),
+	                topControls: AnyView(cameraTools),
 	                topBanners: AnyView(topBanners),
-	                currentTilePreviewOverlayView: AnyView(currentTilePreviewOverlayView),
 	                placementMessageBanner: AnyView(placementMessageBanner),
 	                finalScoringBanner: AnyView(finalScoringBanner)
 	            )
@@ -511,12 +381,6 @@ extension UI.GameBoard {
 	            view = AnyView(view.onChange(of: opponentFollowCancellationSignature) { _, newValue in
 	                if newValue.isInputEnabled || !newValue.autoZoomEnabled {
                         restoreOpponentFollowIfNeeded()
-	                }
-	            })
-
-	            view = AnyView(view.onChange(of: state.databaseMode) { _, _ in
-	                Task {
-	                    await EntryPoint.restartGame()
 	                }
 	            })
 
@@ -718,7 +582,7 @@ extension UI.GameBoard {
                             shouldDrawDebug = false
                         }
 	                        
-	                        if shouldDrawDebug, let topologySnapshot {
+	                        if CampDeveloperTools.enabled, shouldDrawDebug, let topologySnapshot {
 	                            GameBoardDebugRenderer.renderDebugFeatureInfo(
 	                                tile: tileForRendering,
 	                                topology: topologySnapshot,
@@ -736,16 +600,33 @@ extension UI.GameBoard {
             // Force Canvas to redraw when topology changes (meeple/hut placement, scoring cleanup).
             .id(state.topologyRevision)
             .coordinateSpace(name: "boardSpace")
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(t("Playing field", "Игровое поле"))
+            .accessibilityChildren {
+                let bounds = GameBoardLogic.visibleCoordinateBounds(canvasSize: boardSize, boardOffset: boardOffset, tileSize: tileSize, zoom: zoom, paddingTiles: 0)
+                ForEach(Array(state.tiles).filter { bounds.contains($0.coordinate) }, id: \.coordinate) { item in
+                    Text(CampTablePresentation.landscape(item.tile.definition, locale: locale))
+                        .accessibilityValue("(\(item.coordinate.x), \(item.coordinate.y)). " + CampTablePresentation.edges(item.tile.definition, rotation: item.tile.instance.rotation, locale: locale))
+                }
+                if canChoose {
+                    ForEach(placementCells.filter { bounds.contains($0.coordinate) }) { cell in
+                        Button(t("Select (\(cell.coordinate.x), \(cell.coordinate.y))", "Выбрать клетку (\(cell.coordinate.x), \(cell.coordinate.y))")) { selectCell(cell, reveal: true) }
+                        .accessibilityHint(t("Selects this space for the tile in hand.", "Выбирает клетку для тайла в руке."))
+                    }
+                }
+            }
         }
 
         private var gestureLayer: some View {
             BoardGestureView(
                 zoom: $zoom,
                 offset: $boardOffset,
-                doubleTapDragZoomDirection: $state.doubleTapDragZoomDirection
+                doubleTapDragZoomDirection: $state.doubleTapDragZoomDirection,
+                onTap: selectPoint
             )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(!isCameraAnimating)
+                .accessibilityHidden(true)
         }
 
         private var displayLinkLayer: some View {
@@ -801,30 +682,6 @@ extension UI.GameBoard {
 	        }
 
 	        @ViewBuilder
-	        private func stagedPlacementControlsOverlay(boardSize: CGSize) -> some View {
-	            if state.phase == .placement,
-	               isInputEnabled,
-	               !isCameraAnimating,
-	               !isDraggingTile,
-	               let coordinate = dragCoordinate,
-	               state.currentTile != nil {
-	                StagedPlacementControlsOverlay(
-	                    coordinate: coordinate,
-	                    board: state.boardSnapshot,
-                    edgePriority: state.tileControlsEdgePriority,
-	                    zoom: zoom,
-	                    boardOffset: boardOffset,
-	                    boardSize: boardSize,
-	                    tileSize: tileSize,
-	                    isPlacementValid: placementIsValid,
-	                    onRotateCounterClockwise: rotateCounterClockwise,
-	                    onConfirm: confirmStagedPlacement,
-	                    onRotateClockwise: rotateClockwise
-	                )
-	            }
-	        }
-
-        @ViewBuilder
 	        private func meepleActionMenusOverlay(boardSize: CGSize) -> some View {
 	            if state.phase == .meepleAction,
 	               !isMeepleRotationTemporarilyIllegal,
@@ -849,36 +706,6 @@ extension UI.GameBoard {
                     onPlaceHut: onPlaceHut
                 )
             }
-	        }
-
-        @ViewBuilder
-	        private func meepleActionTileControlsOverlay(boardSize: CGSize) -> some View {
-	            if state.phase == .meepleAction,
-	               isInputEnabled,
-	               !isCameraAnimating,
-	               state.boardSnapshot.tile(at: state.meepleHighlights.tileCoordinate) != nil {
-                    let isInteractionEnabled = (state.pendingMeepleActionCommand == nil) &&
-                        !isCommittedRotationAwaitingAuthoritativeSync
-	                MeepleActionTileControlsOverlay(
-	                    coordinate: state.meepleHighlights.tileCoordinate,
-	                    board: state.boardSnapshot,
-                    edgePriority: state.tileControlsEdgePriority,
-	                    zoom: zoom,
-	                    boardOffset: boardOffset,
-	                    boardSize: boardSize,
-	                    tileSize: tileSize,
-	                    showsUndo: true,
-                        showsRotate: true,
-                        isInteractionEnabled: isInteractionEnabled,
-                    onUndo: onUndo,
-                    onRotateCounterClockwise: rotateCommittedCounterClockwise,
-                    onRotateClockwise: rotateCommittedClockwise,
-                    isConfirmEnabled: !isMeepleRotationTemporarilyIllegal &&
-                        !isCommittedRotationAwaitingAuthoritativeSync &&
-                        isInteractionEnabled,
-                    onConfirmTurn: confirmMeepleAction
-	                )
-	            }
 	        }
 
         @ViewBuilder
@@ -945,365 +772,6 @@ extension UI.GameBoard {
 	            onPlaceTile(.init(coordinate: coordinate, rotation: draftRotation))
 	        }
 
-	        private struct StagedPlacementControlsOverlay: View {
-	            let coordinate: Coordinate
-	            let board: BoardSnapshot
-            let edgePriority: GameBoardLogic.TileControlsEdgePriority
-	            let zoom: CGFloat
-	            let boardOffset: CGSize
-	            let boardSize: CGSize
-	            let tileSize: CGFloat
-	            let isPlacementValid: Bool
-	            let onRotateCounterClockwise: () -> Void
-	            let onConfirm: () -> Void
-	            let onRotateClockwise: () -> Void
-
-	            var body: some View {
-	                let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
-	                let center = GameBoardLogic.point(for: coordinate, origin: origin, tileSize: tileSize, zoom: zoom)
-	                let scaledTileSize = tileSize * zoom
-	                let tileRect = CGRect(
-	                    x: center.x - scaledTileSize / 2,
-	                    y: center.y - scaledTileSize / 2,
-	                    width: scaledTileSize,
-	                    height: scaledTileSize
-	                )
-
-	                let edge = GameBoardLogic.tileControlsEdge(for: coordinate, board: board, priority: edgePriority)
-	                let scale = max(0.5, min(3.0, zoom))
-                    let spacingRatio = CGFloat(10.0 / 32.0)
-                    let isVertical = edge == .east || edge == .west
-                    let maxButtonSize = scaledTileSize / (3 + (2 * spacingRatio))
-	                let buttonSize = min(32 * scale, maxButtonSize)
-	                let spacing = min(10 * scale, buttonSize * spacingRatio)
-	                let controlSize = CGSize(
-                        width: isVertical ? buttonSize : ((buttonSize * 3) + (spacing * 2)),
-                        height: isVertical ? ((buttonSize * 3) + (spacing * 2)) : buttonSize
-	                )
-
-	                let rawPoint = GameBoardLogic.edgeControlPoint(
-                        for: edge,
-                        tileRect: tileRect,
-                        controlSize: controlSize,
-                        gap: 6
-                    )
-	                let point = GameBoardLogic.clampedControlPointPreservingEdge(
-	                    rawPoint,
-                        edge: edge,
-	                    controlSize: controlSize,
-	                    boardSize: boardSize,
-	                    reservedBottomFraction: UI.GameBoard.SheetDetent.peekFraction,
-	                    padding: 10 * scale
-	                )
-
-	                return ZStack(alignment: .topLeading) {
-                    Group {
-                        if isVertical {
-                            VStack(spacing: spacing) {
-                                TileControlButton(
-                                    systemImage: "rotate.left",
-                                    size: buttonSize,
-                                    scale: scale,
-                                    isEnabled: true,
-                                    tint: .white,
-                                    onTap: onRotateCounterClockwise
-                                )
-                                TileControlButton(
-                                    systemImage: "checkmark",
-                                    size: buttonSize,
-                                    scale: scale,
-                                    isEnabled: isPlacementValid,
-                                    tint: isPlacementValid ? .white : .white.opacity(0.4),
-                                    fill: isPlacementValid ? Color.green.opacity(0.85) : Color.black.opacity(0.55),
-                                    onTap: onConfirm
-                                )
-                                TileControlButton(
-                                    systemImage: "rotate.right",
-                                    size: buttonSize,
-                                    scale: scale,
-                                    isEnabled: true,
-                                    tint: .white,
-                                    onTap: onRotateClockwise
-                                )
-                            }
-                        } else {
-                            HStack(spacing: spacing) {
-                                TileControlButton(
-                                    systemImage: "rotate.left",
-                                    size: buttonSize,
-                                    scale: scale,
-                                    isEnabled: true,
-                                    tint: .white,
-                                    onTap: onRotateCounterClockwise
-                                )
-                                TileControlButton(
-                                    systemImage: "checkmark",
-                                    size: buttonSize,
-                                    scale: scale,
-                                    isEnabled: isPlacementValid,
-                                    tint: isPlacementValid ? .white : .white.opacity(0.4),
-                                    fill: isPlacementValid ? Color.green.opacity(0.85) : Color.black.opacity(0.55),
-                                    onTap: onConfirm
-                                )
-                                TileControlButton(
-                                    systemImage: "rotate.right",
-                                    size: buttonSize,
-                                    scale: scale,
-                                    isEnabled: true,
-                                    tint: .white,
-                                    onTap: onRotateClockwise
-                                )
-                            }
-                        }
-                    }
-                    .position(point)
-	                }
-	                .frame(width: boardSize.width, height: boardSize.height, alignment: .topLeading)
-	            }
-
-	            private struct TileControlButton: View {
-	                let systemImage: String
-	                let size: CGFloat
-	                let scale: CGFloat
-	                let isEnabled: Bool
-	                let tint: Color
-	                var fill: Color = Color.black.opacity(0.7)
-	                let onTap: () -> Void
-
-	                var body: some View {
-	                    Button(action: onTap) {
-	                        Circle()
-	                            .fill(fill)
-	                            .frame(width: size, height: size)
-	                            .overlay(
-	                                Circle()
-	                                    .stroke(Color.white.opacity(0.65), lineWidth: 2 * scale)
-	                            )
-	                            .overlay(
-	                                Image(systemName: systemImage)
-	                                    .font(.system(size: 12 * scale, weight: .bold))
-	                                    .foregroundStyle(tint)
-	                            )
-	                            .contentShape(Circle())
-	                    }
-	                    .buttonStyle(.plain)
-	                    .disabled(!isEnabled)
-	                }
-	            }
-	        }
-
-	        private struct MeepleActionTileControlsOverlay: View {
-	            let coordinate: Coordinate
-	            let board: BoardSnapshot
-            let edgePriority: GameBoardLogic.TileControlsEdgePriority
-	            let zoom: CGFloat
-	            let boardOffset: CGSize
-	            let boardSize: CGSize
-	            let tileSize: CGFloat
-	            let showsUndo: Bool
-                let showsRotate: Bool
-                let isInteractionEnabled: Bool
-	            let onUndo: () -> Void
-            let onRotateCounterClockwise: () -> Void
-            let onRotateClockwise: () -> Void
-            let isConfirmEnabled: Bool
-	            let onConfirmTurn: () -> Void
-
-	            var body: some View {
-	                let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
-	                let center = GameBoardLogic.point(for: coordinate, origin: origin, tileSize: tileSize, zoom: zoom)
-	                let scaledTileSize = tileSize * zoom
-	                let tileRect = CGRect(
-	                    x: center.x - scaledTileSize / 2,
-	                    y: center.y - scaledTileSize / 2,
-	                    width: scaledTileSize,
-	                    height: scaledTileSize
-	                )
-
-	                let edge = GameBoardLogic.tileControlsEdge(for: coordinate, board: board, priority: edgePriority)
-	                let scale = max(0.5, min(3.0, zoom))
-                    let spacingRatio = CGFloat(10.0 / 28.0)
-                    let isVertical = edge == .east || edge == .west
-                    let canRotate = showsRotate
-                    let itemCount = (showsUndo ? 1 : 0) + (canRotate ? 2 : 0) + 1
-                    let maxBadgeSize: CGFloat = {
-                        let denominator = CGFloat(itemCount) + (CGFloat(max(0, itemCount - 1)) * spacingRatio)
-                        return scaledTileSize / max(1, denominator)
-                    }()
-	                let badgeSize = min(28 * scale, maxBadgeSize)
-	                let spacing = min(10 * scale, badgeSize * spacingRatio)
-	                let controlSize = CGSize(
-                        width: isVertical
-                            ? badgeSize
-                            : (CGFloat(itemCount) * badgeSize) + (CGFloat(max(0, itemCount - 1)) * spacing),
-                        height: isVertical ? (CGFloat(itemCount) * badgeSize) + (CGFloat(max(0, itemCount - 1)) * spacing) : badgeSize
-	                )
-
-	                let rawPoint = GameBoardLogic.edgeControlPoint(
-                        for: edge,
-                        tileRect: tileRect,
-                        controlSize: controlSize,
-                        gap: 6
-                    )
-	                let point = GameBoardLogic.clampedControlPointPreservingEdge(
-	                    rawPoint,
-                        edge: edge,
-	                    controlSize: controlSize,
-	                    boardSize: boardSize,
-	                    reservedBottomFraction: UI.GameBoard.SheetDetent.peekFraction,
-	                    padding: 10 * scale
-	                )
-
-	                return ZStack(alignment: .topLeading) {
-                    Group {
-                        if isVertical {
-                            VStack(spacing: spacing) {
-                                if showsUndo {
-                                    Menu {
-                                        Button("Undo Placement", role: .destructive, action: onUndo)
-                                    } label: {
-                                        UndoTurnBadge(size: badgeSize, scale: scale)
-                                    }
-                                    .menuStyle(.button)
-                                    .buttonStyle(.plain)
-                                    .disabled(!isInteractionEnabled)
-                                }
-
-                                if canRotate {
-                                    Button(action: onRotateCounterClockwise) {
-                                        RotateBadge(systemImage: "rotate.left", size: badgeSize, scale: scale)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(!isInteractionEnabled)
-
-                                    Button(action: onRotateClockwise) {
-                                        RotateBadge(systemImage: "rotate.right", size: badgeSize, scale: scale)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(!isInteractionEnabled)
-                                }
-
-                                Menu {
-                                    Button("Confirm Turn", action: onConfirmTurn)
-                                } label: {
-                                    ConfirmTurnCircleBadge(size: badgeSize, scale: scale, isEnabled: isConfirmEnabled)
-                                }
-                                .menuStyle(.button)
-                                .buttonStyle(.plain)
-                                .disabled(!isConfirmEnabled)
-                            }
-                        } else {
-	                        HStack(spacing: spacing) {
-	                            if showsUndo {
-                                    Menu {
-                                        Button("Undo Placement", role: .destructive, action: onUndo)
-                                    } label: {
-		                                    UndoTurnBadge(size: badgeSize, scale: scale)
-	                                }
-                                    .menuStyle(.button)
-		                                .buttonStyle(.plain)
-		                                .disabled(!isInteractionEnabled)
-	                            }
-
-                            if canRotate {
-                                Button(action: onRotateCounterClockwise) {
-                                    RotateBadge(systemImage: "rotate.left", size: badgeSize, scale: scale)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(!isInteractionEnabled)
-
-                                Button(action: onRotateClockwise) {
-                                    RotateBadge(systemImage: "rotate.right", size: badgeSize, scale: scale)
-                                }
-	                                .buttonStyle(.plain)
-	                                .disabled(!isInteractionEnabled)
-	                            }
-
-                                Menu {
-                                    Button("Confirm Turn", action: onConfirmTurn)
-                                } label: {
-	                                ConfirmTurnCircleBadge(size: badgeSize, scale: scale, isEnabled: isConfirmEnabled)
-	                            }
-                                .menuStyle(.button)
-		                            .buttonStyle(.plain)
-	                                .disabled(!isConfirmEnabled)
-		                        }
-                        }
-                    }
-                    .position(point)
-	                }
-	                .frame(width: boardSize.width, height: boardSize.height, alignment: .topLeading)
-	            }
-
-	            private struct UndoTurnBadge: View {
-	                let size: CGFloat
-	                let scale: CGFloat
-
-	                var body: some View {
-	                    Circle()
-	                        .fill(Color.black.opacity(0.7))
-	                        .frame(width: size, height: size)
-	                        .overlay(
-	                            Circle()
-	                                .stroke(Color.white.opacity(0.65), lineWidth: 2 * scale)
-	                        )
-	                        .overlay(
-	                            Image(systemName: "arrow.uturn.backward")
-	                                .font(.system(size: 10 * scale, weight: .bold))
-	                                .foregroundStyle(.white)
-	                        )
-	                        .contentShape(Circle())
-	                }
-	            }
-
-	            private struct ConfirmTurnCircleBadge: View {
-                let size: CGFloat
-                let scale: CGFloat
-                let isEnabled: Bool
-
-                var body: some View {
-                    let fill = isEnabled ? Color.black.opacity(0.7) : Color.black.opacity(0.45)
-                    let strokeOpacity = isEnabled ? 0.65 : 0.35
-                    let iconOpacity = isEnabled ? 1.0 : 0.45
-                    Circle()
-                        .fill(fill)
-                        .frame(width: size, height: size)
-                        .overlay(
-                            Circle()
-                                .stroke(Color.white.opacity(strokeOpacity), lineWidth: 2 * scale)
-                        )
-                        .overlay(
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 10 * scale, weight: .bold))
-                                .foregroundStyle(.white.opacity(iconOpacity))
-                        )
-                        .contentShape(Circle())
-                }
-            }
-
-            private struct RotateBadge: View {
-                let systemImage: String
-                let size: CGFloat
-                let scale: CGFloat
-
-                var body: some View {
-                    Circle()
-                        .fill(Color.black.opacity(0.7))
-                        .frame(width: size, height: size)
-                        .overlay(
-                            Circle()
-                                .stroke(Color.white.opacity(0.65), lineWidth: 2 * scale)
-                        )
-                        .overlay(
-                            Image(systemName: systemImage)
-                                .font(.system(size: 10 * scale, weight: .bold))
-                                .foregroundStyle(.white)
-                        )
-                        .contentShape(Circle())
-                }
-            }
-	        }
-
         @ViewBuilder
         private var meepleZoomHintBanner: some View {
             if state.phase == .meepleAction,
@@ -1351,54 +819,6 @@ extension UI.GameBoard {
             }
         }
 
-        @ViewBuilder
-        private var debugPanelOverlayView: some View {
-            if isDebugMenuVisible {
-                debugPanel
-                    .frame(maxWidth: 340, alignment: .leading)
-                    .padding(.leading)
-                    .padding(.top, 110)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-                    .zIndex(101)
-            }
-        }
-
-        @ViewBuilder
-        private var actionLogOverlayView: some View {
-            if isLogVisible {
-                ActionLogView(logs: state.logs)
-                    .overlay(alignment: .topTrailing) {
-                        Menu {
-                            Button("Export Minimal") {
-                                exportMinimalActionLog()
-                            }
-
-                            Button("Export Full (stdout/stderr)") {
-                                exportFullDiagnosticsLog()
-                            }
-                            .disabled(state.phase == .setup)
-                        } label: {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .padding(8)
-                                .background(.ultraThinMaterial)
-                                .clipShape(Circle())
-                                .shadow(radius: 4, y: 2)
-                                .accessibilityLabel("Export logs")
-                        }
-                        .padding(8)
-                    }
-                    .frame(maxWidth: 320, maxHeight: 400)
-                    .padding(.leading)
-                    .padding(.top, 230)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-                    .zIndex(102)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-        }
-
         private func exportMinimalActionLog() {
             do {
                 let url = try ActionLogExportService.exportMinimal(logs: state.logs)
@@ -1434,182 +854,221 @@ extension UI.GameBoard {
             }
         }
 
-        private struct CameraZoomHUD: View {
-            let canZoomIn: Bool
-            let canZoomOut: Bool
-            let isInteractionEnabled: Bool
-            let onZoomIn: () -> Void
-            let onZoomOut: () -> Void
-            let onReset: () -> Void
+        private func t(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
 
-            var body: some View {
-                VStack(spacing: 10) {
-                    HUDButton(
-                        systemImage: "plus",
-                        label: "Zoom in",
-                        isEnabled: isInteractionEnabled && canZoomIn,
-                        action: onZoomIn
-                    )
-                    HUDButton(
-                        systemImage: "minus",
-                        label: "Zoom out",
-                        isEnabled: isInteractionEnabled && canZoomOut,
-                        action: onZoomOut
-                    )
-                    HUDButton(
-                        systemImage: "scope",
-                        label: "Center board",
-                        isEnabled: isInteractionEnabled,
-                        action: onReset
-                    )
-                }
+        private var playerNames: [PlayerColor: String] {
+            state.setupPlayers.reduce(into: displayNameOverrides) { result, config in
+                if result[config.color] == nil { result[config.color] = config.name }
             }
+        }
 
-            private struct HUDButton: View {
-                let systemImage: String
-                let label: String
-                let isEnabled: Bool
-                let action: () -> Void
+        private var canChoose: Bool {
+            state.phase == .placement && isInputEnabled && state.currentTile != nil && resolvedPlacementOverlay == nil
+        }
 
-                var body: some View {
-                    Button(action: action) {
-                        Image(systemName: systemImage)
-                            .font(.system(size: 16))
-                            .foregroundStyle(.primary)
-                            .padding(10)
-                            .background(.ultraThinMaterial)
-                            .clipShape(Circle())
-                            .shadow(radius: 4, y: 2)
-                            .opacity(isEnabled ? 1 : 0.4)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!isEnabled)
-                    .accessibilityLabel(label)
+        private var canFinish: Bool {
+            state.phase == .meepleAction && isInputEnabled && !isMeepleRotationTemporarilyIllegal && !isCommittedRotationAwaitingAuthoritativeSync && state.pendingMeepleActionCommand == nil
+        }
+
+        private func refreshCells() {
+            placementCells = state.phase == .placement ? CampTablePresentation.cells(for: state.currentTile, on: state.boardSnapshot) : []
+        }
+
+        private func selectCell(_ cell: CampTablePresentation.Cell, reveal: Bool) {
+            guard canChoose, let rotation = cell.rotations.contains(draftRotation) ? draftRotation : cell.rotations.first else { return }
+            acknowledgeLastMoves()
+            setStagedDraftRotation(rotation, resetContinuity: true)
+            dragCoordinate = cell.coordinate
+            placementIsValid = true
+            if reveal {
+                let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
+                let center = GameBoardLogic.point(for: cell.coordinate, origin: origin, tileSize: tileSize, zoom: zoom)
+                let inset = tileSize * zoom / 2
+                if !CGRect(origin: .zero, size: boardSize).insetBy(dx: inset, dy: inset).contains(center) {
+                    animateCamera(to: zoom, offset: offsetCenteringTile(at: cell.coordinate, zoom: zoom))
                 }
             }
         }
 
-        private var topControls: some View {
-            HStack(alignment: .top, spacing: 12) {
-                HStack(spacing: 12) {
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            state.cycleLastMoveHighlightMode()
-                            singleModeCycleStart = .now
-                        }
-                    }) {
-                        Image(systemName: state.lastMoveHighlightMode.systemImageName)
-                            .font(.system(size: 20))
-                            .foregroundColor(state.lastMoveHighlightMode == .off ? .primary : .yellow)
-                            .padding(12)
-                            .background(.ultraThinMaterial)
-                            .clipShape(Circle())
-                            .shadow(radius: 4)
-                    }
-                    .accessibilityLabel(state.lastMoveHighlightMode.accessibilityLabel)
-
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            isDebugMenuVisible.toggle()
-                        }
-                    }) {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(isDebugMenuVisible ? .yellow : .primary)
-                            .padding(12)
-                            .background(.ultraThinMaterial)
-                            .clipShape(Circle())
-                            .shadow(radius: 4)
-                    }
-
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            isLogVisible.toggle()
-                        }
-                    }) {
-                        Image(systemName: isLogVisible ? "list.bullet.rectangle.portrait.fill" : "list.bullet.rectangle.portrait")
-                            .font(.system(size: 20))
-                            .foregroundColor(isLogVisible ? .yellow : .primary)
-                            .padding(12)
-                            .background(.ultraThinMaterial)
-                            .clipShape(Circle())
-                            .shadow(radius: 4)
-                    }
-                }
-
-                Spacer(minLength: 12)
-
-                CameraZoomHUD(
-                    canZoomIn: zoom < (maxZoom - 0.0001),
-                    canZoomOut: zoom > (minZoom + 0.0001),
-                    isInteractionEnabled: !isCameraAnimating,
-                    onZoomIn: zoomInViaHUD,
-                    onZoomOut: zoomOutViaHUD,
-                    onReset: resetCameraViaHUD
-                )
-            }
-            .padding(.horizontal)
-            .padding(.top, 50)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        private func selectNextCell() {
+            guard !placementCells.isEmpty else { return }
+            let index = dragCoordinate.flatMap { selected in placementCells.firstIndex { $0.coordinate == selected } } ?? -1
+            selectCell(placementCells[(index + 1) % placementCells.count], reveal: true)
         }
 
-	        @ViewBuilder
-	        private var currentTilePreviewOverlayView: some View {
-	            if shouldShowCurrentTilePreview {
-	                currentTilePreview
-                        .background {
-                            GeometryReader { geo in
-                                Color.clear.preference(
-                                    key: CurrentTilePreviewFramePreferenceKey.self,
-                                    value: geo.frame(in: .global)
-                                )
+        private func selectPoint(_ point: CGPoint) {
+            guard canChoose, let coordinate = GameBoardLogic.coordinate(for: point, boardSize: boardSize, boardOffset: boardOffset, tileSize: tileSize, zoom: zoom), let cell = placementCells.first(where: { $0.coordinate == coordinate }) else { return }
+            selectCell(cell, reveal: false)
+        }
+
+        private func placeFromTray() {
+            guard canChoose, placementIsValid else { return }
+            if state.autoZoomEnabled, zoomReturnState == nil { zoomReturnState = ZoomReturnState(zoom: zoom, offset: boardOffset) }
+            confirmStagedPlacement()
+        }
+
+        private var tableToolbar: some View {
+            HStack(spacing: 6) {
+                if !isMultiplayerMatchActive {
+                    tool(t("Camp", "Лагерь"), icon: "tent.2", id: "board.camp", action: onReturnToCamp)
+                }
+                Text("Tundra Clans").font(CampStyle.heading(22)).foregroundStyle(CampStyle.paper)
+                    .lineLimit(1).minimumScaleFactor(0.65).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                tool(t("Clans and scores", "Кланы и очки"), icon: "person.2", id: "board.players", action: onOpenPlayers)
+                tool(t("Chronicle", "Хроника"), icon: "book", id: "board.history") { isLogVisible = true }
+                tool(t("Settings", "Настройки"), icon: "slider.horizontal.3", id: "board.settings") { isDebugMenuVisible = true }
+            }
+            .padding(.horizontal, 10).frame(minHeight: 48).background(CampStyle.night)
+            .overlay(alignment: .bottom) { Rectangle().fill(CampStyle.line).frame(height: 1) }
+        }
+
+        private func tool(_ label: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+            Button(action: action) {
+                Image(systemName: icon).font(.system(size: 16, weight: .medium)).frame(width: 44, height: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(CampStyle.gold).help(label).accessibilityLabel(label).accessibilityIdentifier(id)
+        }
+
+        private var cameraTools: some View {
+            cameraBar.padding(9).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
+
+        @ViewBuilder private var cameraBar: some View {
+            if #available(macOS 26, iOS 26, *), !reduceTransparency, contrast == .standard {
+                cameraButtons.glassEffect(.regular, in: .capsule)
+            } else {
+                cameraButtons.background(CampStyle.surface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(CampStyle.line, lineWidth: 1))
+            }
+        }
+
+        private var cameraButtons: some View {
+            HStack(spacing: 0) {
+                tool(t("Zoom out", "Отдалить"), icon: "minus", id: "board.zoomOut", action: zoomOutViaHUD).disabled(zoom <= minZoom)
+                tool(t("Zoom in", "Приблизить"), icon: "plus", id: "board.zoomIn", action: zoomInViaHUD).disabled(zoom >= maxZoom)
+                tool(t("Center map", "К центру карты"), icon: "scope", id: "board.center", action: resetCameraViaHUD)
+            }
+        }
+
+        private var turnTray: some View {
+            let active = state.players.indices.contains(state.activePlayerIndex) ? state.players[state.activePlayerIndex] : nil
+            return VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 12) {
+                    if let tile = state.currentTile, state.phase == .placement {
+                        previewTile(for: tile)
+                            .accessibilityLabel(CampTablePresentation.landscape(tile, locale: locale))
+                            .accessibilityValue(CampTablePresentation.edges(tile, rotation: draftRotation, locale: locale))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(CampStyle.paper.opacity(0.36), lineWidth: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 4)).gesture(tileDragGesture)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let active {
+                            HStack(spacing: 7) {
+                                Circle().fill(active.id.tint).frame(width: 9, height: 9).accessibilityHidden(true)
+                                Text(CampTablePresentation.name(active.id, overrides: playerNames, locale: locale))
+                                    .font(CampStyle.heading(23)).foregroundStyle(CampStyle.paper)
+                                if state.phase != .finalScoring { Text(t("Clan turn", "Ход клана")).font(.caption).foregroundStyle(CampStyle.muted) }
+                            }.accessibilityElement(children: .combine).accessibilityIdentifier("board.turn")
+                        }
+                        Text(turnHint).font(.subheadline).foregroundStyle(CampStyle.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                if state.phase == .placement && isInputEnabled {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { placementControls }
+                        VStack(alignment: .leading, spacing: 6) { placementControls }
+                    }
+                } else if state.phase == .meepleAction && isInputEnabled {
+                    HStack(spacing: 8) {
+                        Menu {
+                            Button(t("Rotate clockwise", "Повернуть вправо"), action: rotateCommittedClockwise)
+                            Button(t("Rotate counterclockwise", "Повернуть влево"), action: rotateCommittedCounterClockwise)
+                            Button(t("Undo placement", "Снять тайл"), action: onUndo)
+                        } label: { Label(t("Tile", "Тайл"), systemImage: "rotate.3d") }
+                        .menuStyle(.button).buttonStyle(CampTableButton())
+                        .disabled(isCommittedRotationAwaitingAuthoritativeSync || state.pendingMeepleActionCommand != nil)
+                        if !state.meepleHighlights.anchors.isEmpty { followerChoices }
+                        Button(t("Pass", "Пропустить"), action: confirmMeepleAction)
+                            .buttonStyle(CampTableButton(primary: true)).disabled(!canFinish).accessibilityIdentifier("board.pass")
+                    }
+                }
+            }.padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading).background(CampStyle.surface)
+            .overlay(alignment: .top) { Rectangle().fill(CampStyle.line).frame(height: 1) }
+        }
+
+        @ViewBuilder private var placementControls: some View {
+            Button(action: rotateClockwise) { Label(t("Rotate", "Повернуть"), systemImage: "rotate.right") }
+                .buttonStyle(CampTableButton()).disabled(!canChoose).accessibilityIdentifier("board.rotate")
+            Button(t("Next cell", "Другая клетка"), action: selectNextCell)
+                .buttonStyle(CampTableButton()).disabled(!canChoose || placementCells.isEmpty).accessibilityIdentifier("board.nextCell")
+            Button(t("Place tile", "Положить тайл"), action: placeFromTray)
+                .buttonStyle(CampTableButton(primary: true)).disabled(!canChoose || !placementIsValid).accessibilityIdentifier("board.place")
+        }
+
+        private var turnHint: String {
+            if !isInputEnabled && isMultiplayerMatchActive { return t("Another clan is playing.", "Ход другого клана.") }
+            switch state.phase {
+            case .placement:
+                if let p = dragCoordinate {
+                    return placementIsValid ? t("Selected space (\(p.x), \(p.y)). Place your tile.", "Выбрана клетка (\(p.x), \(p.y)). Положите тайл.") : t("Rotate the tile until the edges match.", "Поверните тайл, чтобы края совпали.")
+                }
+                return t("Choose a + space. Rivers, forest and meadow must meet.", "Выберите клетку с плюсом. Реки, лес и луг должны совпасть.")
+            case .meepleAction: return isMeepleRotationTemporarilyIllegal ? t("Rotate the tile until the edges match.", "Поверните тайл, чтобы края совпали.") : t("Choose a role on your tile, or pass.", "Выберите роль на тайле или пропустите этот шаг.")
+            case .finalScoring: return t("The match is finished. Open the clan scores.", "Партия завершена. Итоговые очки — в списке кланов.")
+            case .immediateAction: return t("Resolving the tile’s special action.", "Разыгрывается особое действие тайла.")
+            case .scoring, .endTurn: return t("Counting this turn’s points…", "Подсчёт очков за ход…")
+            case .draft: return t("Drawing the next tile…", "Клан берёт следующий тайл…")
+            case .setup: return ""
+            }
+        }
+
+        private var followerChoices: some View {
+            Menu {
+                ForEach(Array(state.meepleHighlights.anchors.enumerated()), id: \.offset) { _, choice in
+                    Button {
+                        let coordinate = state.meepleHighlights.tileCoordinate
+                        switch choice.kind {
+                        case let .meeple(pose): onPlaceMeeple(.init(featureID: choice.featureID, pose: pose, coordinate: coordinate, connectionID: choice.connectionID))
+                        case .hut: onPlaceHut(.init(featureID: choice.featureID, coordinate: coordinate, connectionID: choice.connectionID))
+                        }
+                    } label: {
+                        Label(CampFollowerMarker.title(choice, rotation: activeCommittedRotation ?? .degrees0, locale: locale), systemImage: CampFollowerMarker.icon(choice))
+                    }.disabled(!CampFollowerMarker.available(choice, inventory: state.meepleOptions?.inventory))
+                }
+            } label: { Label(t("Choose a role", "Выбрать роль"), systemImage: "person.crop.circle.badge.plus") }
+            .menuStyle(.button).buttonStyle(CampTableButton()).disabled(!canFinish || state.isShamanSelectionActive)
+        }
+
+        @ViewBuilder private func panel(history: Bool) -> some View {
+            let title = history ? t("Chronicle", "Хроника") : t("Table settings", "Настройки стола")
+            let id = history ? "board.history" : "board.settings"
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text(title).font(CampStyle.heading(30)).accessibilityAddTraits(.isHeader).accessibilityIdentifier(id + ".title")
+                    Spacer()
+                    Button(t("Done", "Готово")) { isDebugMenuVisible = false; isLogVisible = false }
+                        .buttonStyle(CampTableButton()).accessibilityIdentifier(id + ".close")
+                }.padding()
+                Divider().overlay(CampStyle.line)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if history { BoardHistoryView(entries: state.logs, names: playerNames) }
+                        else { BoardPreferencesView(state: state) }
+                        if CampDeveloperTools.enabled {
+                            DisclosureGroup("Developer diagnostics") {
+                                Button("Export action log", action: exportMinimalActionLog)
+                                Button("Export diagnostics", action: exportFullDiagnosticsLog)
                             }
                         }
-                        .onPreferenceChange(CurrentTilePreviewFramePreferenceKey.self) { newFrame in
-                            currentTilePreviewFrame = newFrame
-                        }
-	                    .padding(.trailing)
-	                    // Keep the rotation controls clear of the peek bottom sheet while keeping the preview
-	                    // as low as possible.
-	                    .padding(.bottom, inHandPreviewBottomPadding)
-	                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-	                    .opacity(inHandPreviewShouldHide ? 0 : 1)
-	                    .allowsHitTesting(!inHandPreviewShouldHide)
-	                    .animation(.easeInOut(duration: 0.2), value: inHandPreviewShouldHide)
-	            }
-	        }
-
-	        private var inHandPreviewBottomPadding: CGFloat {
-	            guard boardSize != .zero else { return 160 }
-	            let peekHeight = boardSize.height * UI.GameBoard.SheetDetent.peekFraction
-	            return peekHeight + 24
-	        }
-
-        private var inHandPreviewShouldHide: Bool {
-            guard currentTilePreviewFrame != .zero else { return false }
-            guard boardSize != .zero else { return false }
-            guard boardFrame != .zero else { return false }
-
-            let previewRect = currentTilePreviewFrame.insetBy(dx: 1, dy: 1)
-            let scaledTileSize = tileSize * zoom
-            guard scaledTileSize > 0.0001 else { return false }
-
-            let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
-            let boardOriginGlobal = CGPoint(x: boardFrame.minX, y: boardFrame.minY)
-
-            for tile in state.tiles {
-                let center = GameBoardLogic.point(for: tile.coordinate, origin: origin, tileSize: tileSize, zoom: zoom)
-                let localRect = CGRect(
-                    x: center.x - (scaledTileSize / 2),
-                    y: center.y - (scaledTileSize / 2),
-                    width: scaledTileSize,
-                    height: scaledTileSize
-                )
-                let globalRect = localRect.offsetBy(dx: boardOriginGlobal.x, dy: boardOriginGlobal.y)
-                if globalRect.intersects(previewRect) { return true }
-            }
-
-            return false
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
+                }
+            }.foregroundStyle(CampStyle.paper).background(CampStyle.surface)
+#if os(macOS)
+            .frame(minWidth: 360, idealWidth: 455, minHeight: 340, idealHeight: 475)
+#endif
         }
 
         private func cancelOpponentFollow() {
@@ -1713,40 +1172,14 @@ extension UI.GameBoard {
 
         /// Zooms to the active tile for follower placement while preserving tile-centered framing.
         private func focusMeepleAction(on coordinate: Coordinate) {
-            guard boardSize != .zero else { return }
-
-            let desiredZoom = (boardSize.width * 0.8) / tileSize
-            let targetZoom = fittedCenteredZoomAcrossEdges(
-                at: coordinate,
-                desiredZoom: desiredZoom,
-                minimumZoom: max(zoom, minZoomForMeepleMenus),
-                edges: [.south, .east, .west, .north]
-            ) { candidateZoom, edge in
-                // Must mirror meepleActionTileControlsOverlay, which always renders
-                // undo + rotate + confirm; sizing the fit for fewer badges lets the real
-                // control stack overlap the tile or escape the safe area.
-                meepleControlsSize(
-                    for: candidateZoom,
-                    showsUndo: true,
-                    showsRotate: true,
-                    edge: edge
-                )
-            }
-            let targetOffset = offsetCenteringTile(at: coordinate, zoom: targetZoom)
-            animateCamera(to: targetZoom, offset: targetOffset)
+            guard boardSize.width > 0, boardSize.height > 0 else { return }
+            let available = min(boardSize.width, boardSize.height) * 0.62
+            let target = min(maxZoom, max(minZoomForMeepleMenus, available / tileSize))
+            animateCamera(to: target, offset: offsetCenteringTile(at: coordinate, zoom: target))
         }
 
         private var isCameraAnimating: Bool {
             cameraAnimation != nil
-        }
-
-        private var shouldShowCurrentTilePreview: Bool {
-            // Hide the in-hand / deck UI while the camera is in the “zoomed-in move” context.
-            //
-            // `zoomReturnState != nil` means we haven't restored back to the user's previous camera yet.
-            // This avoids layout jitter and prevents the deck UI from popping back in between chained
-            // zoom-in → zoom-out animations.
-            !isCameraAnimating && zoomReturnState == nil
         }
 
         /// Returns the `boardOffset` that centers a tile coordinate in the viewport at a given zoom.
@@ -1758,178 +1191,6 @@ extension UI.GameBoard {
                 height: CGFloat(coordinate.y) * tileSize * zoom
             )
         }
-
-        private func fittedCenteredZoom(
-            at coordinate: Coordinate,
-            desiredZoom: CGFloat,
-            minimumZoom: CGFloat,
-            controlSizeProvider: ((CGFloat) -> CGSize?)? = nil
-        ) -> CGFloat {
-            let floorZoom = max(minZoom, min(maxZoom, minimumZoom))
-            var candidate = max(floorZoom, min(maxZoom, desiredZoom))
-            while candidate >= floorZoom {
-                let controlSize = controlSizeProvider?(candidate)
-                if centeredLayoutFits(at: coordinate, zoom: candidate, controlSize: controlSize) {
-                    return candidate
-                }
-                candidate -= 0.05
-            }
-            return floorZoom
-        }
-
-        private func fittedCenteredZoomAcrossEdges(
-            at coordinate: Coordinate,
-            desiredZoom: CGFloat,
-            minimumZoom: CGFloat,
-            edges: [Direction],
-            controlSizeProvider: (CGFloat, Direction) -> CGSize?
-        ) -> CGFloat {
-            let floorZoom = max(minZoom, min(maxZoom, minimumZoom))
-            var candidate = max(floorZoom, min(maxZoom, desiredZoom))
-            while candidate >= floorZoom {
-                let fitsAllEdges = edges.allSatisfy { edge in
-                    centeredLayoutFits(
-                        at: coordinate,
-                        zoom: candidate,
-                        controlSize: controlSizeProvider(candidate, edge),
-                        edgeOverride: edge
-                    )
-                }
-                if fitsAllEdges {
-                    return candidate
-                }
-                candidate -= 0.05
-            }
-            return floorZoom
-        }
-
-        private func centeredLayoutFits(
-            at coordinate: Coordinate,
-            zoom: CGFloat,
-            controlSize: CGSize?,
-            edgeOverride: Direction? = nil
-        ) -> Bool {
-            guard boardSize != .zero else { return false }
-
-            let offset = offsetCenteringTile(at: coordinate, zoom: zoom)
-            let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: offset)
-            let center = GameBoardLogic.point(for: coordinate, origin: origin, tileSize: tileSize, zoom: zoom)
-            let scaledTileSize = tileSize * zoom
-            let tileRect = CGRect(
-                x: center.x - scaledTileSize / 2,
-                y: center.y - scaledTileSize / 2,
-                width: scaledTileSize,
-                height: scaledTileSize
-            )
-
-            let scale = max(0.5, min(3.0, zoom))
-            let padding = 10 * scale
-            let safeRect = CGRect(
-                x: padding,
-                y: padding,
-                width: boardSize.width - (padding * 2),
-                height: (boardSize.height * (1 - SheetDetent.peekFraction)) - (padding * 2)
-            )
-            guard safeRect.width > 0, safeRect.height > 0 else { return false }
-            guard safeRect.contains(tileRect) else { return false }
-            guard let controlSize else { return true }
-
-            let edge = edgeOverride ?? GameBoardLogic.tileControlsEdge(
-                for: coordinate,
-                board: state.boardSnapshot,
-                priority: state.tileControlsEdgePriority
-            )
-            let rawPoint = GameBoardLogic.edgeControlPoint(
-                for: edge,
-                tileRect: tileRect,
-                controlSize: controlSize,
-                gap: 6
-            )
-            let point = GameBoardLogic.clampedControlPointPreservingEdge(
-                rawPoint,
-                edge: edge,
-                controlSize: controlSize,
-                boardSize: boardSize,
-                reservedBottomFraction: SheetDetent.peekFraction,
-                padding: padding
-            )
-            let controlRect = CGRect(
-                x: point.x - (controlSize.width / 2),
-                y: point.y - (controlSize.height / 2),
-                width: controlSize.width,
-                height: controlSize.height
-            )
-
-            return safeRect.contains(controlRect) && !controlRect.intersects(tileRect)
-        }
-
-        private func stagedControlsSize(for zoom: CGFloat, edge: Direction) -> CGSize {
-            let scaledTileSize = tileSize * zoom
-            let scale = max(0.5, min(3.0, zoom))
-            let spacingRatio = CGFloat(10.0 / 32.0)
-            let isVertical = edge == .east || edge == .west
-            let maxButtonSize = scaledTileSize / (3 + (2 * spacingRatio))
-            let buttonSize = min(32 * scale, maxButtonSize)
-            let spacing = min(10 * scale, buttonSize * spacingRatio)
-            return CGSize(
-                width: isVertical ? buttonSize : ((buttonSize * 3) + (spacing * 2)),
-                height: isVertical ? ((buttonSize * 3) + (spacing * 2)) : buttonSize
-            )
-        }
-
-        private func meepleControlsSize(
-            for zoom: CGFloat,
-            showsUndo: Bool,
-            showsRotate: Bool,
-            edge: Direction
-        ) -> CGSize {
-            let scaledTileSize = tileSize * zoom
-            let scale = max(0.5, min(3.0, zoom))
-            let spacingRatio = CGFloat(10.0 / 28.0)
-            let isVertical = edge == .east || edge == .west
-            let itemCount = (showsUndo ? 1 : 0) + (showsRotate ? 2 : 0) + 1
-            let denominator = CGFloat(itemCount) + (CGFloat(max(0, itemCount - 1)) * spacingRatio)
-            let maxBadgeSize = scaledTileSize / max(1, denominator)
-            let badgeSize = min(28 * scale, maxBadgeSize)
-            let spacing = min(10 * scale, badgeSize * spacingRatio)
-            let horizontalWidth = CGFloat(itemCount) * badgeSize + CGFloat(max(0, itemCount - 1)) * spacing
-            return CGSize(
-                width: isVertical ? badgeSize : horizontalWidth,
-                height: isVertical
-                    ? (CGFloat(itemCount) * badgeSize) + (CGFloat(max(0, itemCount - 1)) * spacing)
-                    : badgeSize
-            )
-        }
-
-	        /// Zooms in and centers the tile that was just dropped.
-	        ///
-	        /// The target zoom aims for the tile width to be ~80% of the screen.
-	        private func zoomToPlacedTile(at coordinate: Coordinate) {
-            guard boardSize != .zero else { return }
-
-            let desiredZoom = (boardSize.width * 0.8) / tileSize
-            let targetZoom = max(zoom, min(maxZoom, max(minZoom, desiredZoom)))
-            let targetOffset = offsetCenteringTile(at: coordinate, zoom: targetZoom)
-
-	            animateCamera(to: targetZoom, offset: targetOffset)
-	        }
-
-	        /// Zooms in on the staged placement while keeping controls visible with tile-centered framing.
-	        private func zoomToStagedPlacement(at coordinate: Coordinate) {
-	            guard boardSize != .zero else { return }
-
-	            let desiredZoom = (boardSize.width * 0.8) / tileSize
-	            let targetZoom = fittedCenteredZoom(at: coordinate, desiredZoom: desiredZoom, minimumZoom: zoom) { candidateZoom in
-                    let edge = GameBoardLogic.tileControlsEdge(
-                        for: coordinate,
-                        board: state.boardSnapshot,
-                        priority: state.tileControlsEdgePriority
-                    )
-                    return stagedControlsSize(for: candidateZoom, edge: edge)
-                }
-	            let targetOffset = offsetCenteringTile(at: coordinate, zoom: targetZoom)
-	            animateCamera(to: targetZoom, offset: targetOffset)
-	        }
 
         /// Restores the pre-drop camera after the move completes and the game advances to a new turn.
         private func restoreCameraAfterTurnIfNeeded(for phase: GamePhase) {
@@ -1972,6 +1233,7 @@ extension UI.GameBoard {
         /// Uses `CADisplayLink` (via `DisplayLinkView`) to drive a cosine ease-in-out curve at refresh rate.
         /// This matches the smoothness of UIKit-driven gesture zoom/pan and avoids `Task.sleep` jitter.
         private func animateCamera(to targetZoom: CGFloat, offset targetOffset: CGSize) {
+            if reduceMotion { cameraAnimation = nil; zoom = targetZoom; boardOffset = targetOffset; return }
             let zoomDelta = abs(targetZoom - zoom)
             let offsetDelta = hypot(targetOffset.width - boardOffset.width, targetOffset.height - boardOffset.height)
             guard zoomDelta > 0.0001 || offsetDelta > 0.5 else { return }
@@ -2289,58 +1551,6 @@ extension UI.GameBoard {
 	                }
 	        }
         
-        private var currentTilePreview: some View {
-            let hasPendingPlacement = placementOverlay != nil || state.optimisticPlacement != nil
-            let isPreviewSuppressedByTileID: Bool = {
-                guard let suppressedPreviewTileID else { return false }
-                return state.currentTile?.id == suppressedPreviewTileID
-            }()
-            // Keep the preview out of the hierarchy while auto-zooming to prevent layout jitter and to ensure
-            // the “next tile” doesn't reappear until the camera has fully restored.
-            let shouldHidePreviewTile = isDraggingTile || hasPendingPlacement || isCameraAnimating
-            let isPreviewInteractionEnabled = isInputEnabled && !hasPendingPlacement && !isCameraAnimating
-	            return VStack(alignment: .trailing, spacing: 12) {
-	                if let tile = state.currentTile {
-                        let activePlayerTint: SwiftUI.Color = {
-                            guard state.players.indices.contains(state.activePlayerIndex) else { return .clear }
-                            return state.players[state.activePlayerIndex].id.tint
-                        }()
-                        let borderScale = max(0.5, min(3.0, previewSize / tileSize))
-	                    previewTile(for: tile)
-	                        .frame(width: previewSize, height: previewSize)
-                            .overlay {
-                                Rectangle()
-                                    .strokeBorder(activePlayerTint, lineWidth: 3 * borderScale)
-                                    .allowsHitTesting(false)
-                            }
-	                        .opacity((shouldHidePreviewTile || isPreviewSuppressedByTileID) ? 0 : 1)
-                        .gesture(tileDragGesture)
-                        .allowsHitTesting(isPreviewInteractionEnabled)
-                    HStack {
-                        Button(action: rotateCounterClockwise) {
-                            Label("Rotate", systemImage: "rotate.left")
-                        }
-                        Button(action: rotateClockwise) {
-                            Label("Rotate", systemImage: "rotate.right")
-                        }
-                    }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.bordered)
-                    .disabled(!isInputEnabled)
-                } else {
-                    Text("Waiting for next tile...")
-                        .foregroundStyle(.secondary)
-                        .padding(8)
-                        .background(.ultraThinMaterial)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-            }
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded {
-                acknowledgeLastMoves()
-            })
-        }
-        
         private func color(for debugColor: GameBoardLogic.DebugColor) -> SwiftUI.Color {
             switch debugColor {
                 case .red: return .red
@@ -2351,7 +1561,7 @@ extension UI.GameBoard {
         }
         
         private var previewSize: CGFloat {
-            tileSize * zoom
+            55
         }
         
         private var placementMessageBanner: some View {
@@ -2530,7 +1740,7 @@ extension UI.GameBoard {
                     )
                     let overlayColor: Color = placementIsValid ? .white.opacity(0.2) : .red.opacity(0.35)
                     drawingContext.fill(Path(rect), with: .color(overlayColor))
-                    let borderColor: Color = placementIsValid ? .green : .red
+                    let borderColor: Color = placementIsValid ? CampStyle.gold : .red
 	                    drawingContext.stroke(Path(rect), with: .color(borderColor), lineWidth: 3 * scale)
 	                }
 	            }
@@ -2608,7 +1818,7 @@ extension UI.GameBoard {
             let scale = max(0.5, tileSize / self.tileSize)
             let rect = CGRect(x: center.x - tileSize / 2, y: center.y - tileSize / 2, width: tileSize, height: tileSize)
             
-	            if state.renderMode == .assets {
+	            if state.renderMode == .assets && state.databaseMode == .new {
 	                // Asset Mode
 	                var layerContext = context
 	                layerContext.translateBy(x: center.x, y: center.y)
@@ -2647,7 +1857,7 @@ extension UI.GameBoard {
             // Common Overlays (Meeples, Anchors)
             // In Asset mode, we might not need connection lines, but anchors/meeples are needed.
             // Let's draw visual anchors and occupants on top of assets too.
-            if state.renderMode == .skeleton {
+            if CampDeveloperTools.enabled && state.renderMode == .skeleton {
                 drawVisualAnchors(for: tile, in: rect, scale: scale, context: &context)
             }
             drawMeepleOccupants(for: tile, in: rect, scale: scale, topology: topology, context: &context)
@@ -2721,7 +1931,7 @@ extension UI.GameBoard {
             let selections = GameBoardOccupantRenderSelectionLogic.selections(
                 for: tile.instance.coordinate,
                 topology: topology,
-                replicateAcrossFeature: state.replicateOccupantsAcrossFeature,
+                replicateAcrossFeature: CampDeveloperTools.enabled && state.replicateOccupantsAcrossFeature,
                 isShamanSelectionActive: state.isShamanSelectionActive
             )
 
@@ -2827,7 +2037,7 @@ extension UI.GameBoard {
                 }
             }()
 
-            let backgroundFill = Color.appSystemBackground.opacity(colorScheme == .dark ? 0.55 : 0.78)
+            let backgroundFill = CampStyle.night
             context.drawLayer { layer in
                 let shadowColor = Color.black.opacity(colorScheme == .dark ? 0.65 : 0.30)
                 layer.addFilter(
@@ -2867,8 +2077,10 @@ extension UI.GameBoard {
         private func occupantMarkerSystemImage(for piece: Piece) -> String {
             switch piece {
             case .hut:
-                return "house.fill"
-            case .tribeMember:
+                return "tent.fill"
+            case .tribeMember(.lying):
+                return "pawprint.fill"
+            case .tribeMember(.standing):
                 return "person.fill"
             }
         }
@@ -2956,16 +2168,6 @@ extension UI.GameBoard {
             rotateCommitted { $0.rotatedCounterClockwise }
         }
         
-        private var debugPanel: some View {
-            DebugPanelView(
-                state: state,
-                turnNotificationsToggleBinding: turnNotificationsToggleBinding,
-                turnNotificationsAuthorization: turnNotificationsAuthorization,
-                isTurnNotificationsAuthorizationRequestInFlight: isTurnNotificationsAuthorizationRequestInFlight,
-                onOpenTurnNotificationsSettings: TurnFeedbackService.openNotificationSettings
-            )
-        }
-
         private var turnNotificationsToggleBinding: Binding<Bool> {
             Binding(
                 get: {
@@ -3024,12 +2226,12 @@ extension UI.GameBoard {
         private var finalScoringBanner: some View {
             Group {
                 if GameBoardLogic.shouldShowFinalScoring(state.phase) {
-                    Text("Final scoring in progress")
+                    Text(t("Final scores", "Итоги партии"))
                         .font(.callout.bold())
                         .foregroundColor(.white)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 8)
-                        .background(Color.orange.opacity(0.9))
+                        .background(CampStyle.surface)
                         .clipShape(Capsule())
                         .shadow(radius: 8)
                 }

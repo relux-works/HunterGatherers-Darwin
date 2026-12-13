@@ -11,9 +11,12 @@ struct SharedNativeBoard: View {
     let onPin: (TablePoint) -> Void
     @State private var selected: TablePlacement?
     @State private var action: String?
-    @State private var zoom: CGFloat = 66
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var zoom: CGFloat = 72
     @State private var inspected: TableTile?
-    private let colors: [Color] = [.orange, .red, .green, .blue, .purple]
+    private let colors: [Color] = [CampStyle.gold, .pink, .mint, .cyan, .purple]
+    private func words(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
     private var canAct: Bool {
         model.connected && !model.busy && room.seat == game.current && game.phase != .finished
     }
@@ -30,17 +33,17 @@ struct SharedNativeBoard: View {
 
     var body: some View {
         GeometryReader { geo in
-            if geo.size.width > 720 {
+            if geo.size.width >= 720 && !typeSize.isAccessibilitySize {
                 HStack(spacing: 0) {
                     board
                     Divider()
-                    ScrollView { controls.padding() }.frame(width: min(300, geo.size.width * 0.32))
+                    ScrollView { controls.padding(12) }.frame(width: min(345, geo.size.width * 0.36))
                 }
             } else {
                 VStack(spacing: 0) {
-                    board.frame(height: max(160, geo.size.height * 0.52))
+                    board.frame(height: min(geo.size.height * 0.55, max(130, geo.size.height * 0.43)))
                     Divider()
-                    ScrollView { controls.padding() }
+                    ScrollView { controls.padding(10) }
                 }
             }
         }
@@ -52,7 +55,8 @@ struct SharedNativeBoard: View {
             VStack(spacing: 16) {
                 image(item.tile.id).rotationEffect(.degrees(Double(item.tile.rotation) * 90)).frame(
                     width: 140, height: 140)
-                Text(verbatim: item.tile.id).font(.caption).textSelection(.enabled)
+                Text(verbatim: words("Map square ", "Клетка поля ") + "(\(item.tile.x), \(-item.tile.y))")
+                    .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 if let p = item.tile.occupant, game.players.indices.contains(p.player) {
                     Label {
                         Text(verbatim: game.players[p.player].name) + Text(" · ") + Text(role(p.role))
@@ -111,7 +115,7 @@ struct SharedNativeBoard: View {
                                         x: CGFloat(tile.x - e.x) * zoom, y: CGFloat(tile.y - e.y) * zoom)
                             }
                             ForEach(Array(game.legalActions.enumerated()), id: \.element.id) { index, a in
-                                if a.role != "pass", let x = a.x, let y = a.y, let anchor = a.anchor,
+                                if canAct, a.role != "pass", let x = a.x, let y = a.y, let anchor = a.anchor,
                                     let tile = game.board.first(where: { $0.x == x && $0.y == y })
                                 {
                                     let position = rotate(anchor, tile.rotation)
@@ -122,7 +126,7 @@ struct SharedNativeBoard: View {
                                         Text(verbatim: String(index + 1)).font(.caption2.weight(.bold))
                                             .foregroundStyle(.white)
                                             .padding(3).background(
-                                                action == a.id ? Color.orange : Color.teal, in: Circle())
+                                                action == a.id ? CampStyle.gold : CampStyle.raised, in: Circle())
                                     }.buttonStyle(.plain)
                                         .position(
                                             x: (CGFloat(x - e.x) + position.x) * zoom + offset,
@@ -131,19 +135,19 @@ struct SharedNativeBoard: View {
                                         .accessibilityLabel(Text(role(a.role)) + Text(verbatim: " (\(x), \(-y))"))
                                 }
                             }
-                            ForEach(places, id: \.self) { p in
+                            ForEach(canAct ? places : [], id: \.self) { p in
                                 Button {
                                     select(p)
                                 } label: {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 5).strokeBorder(
-                                            .teal, style: StrokeStyle(lineWidth: 1.5, dash: [4]))
+                                            selected?.point == p ? CampStyle.gold : CampStyle.muted, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
                                         if let hand = game.hand, selected?.point == p {
                                             image(hand).rotationEffect(
                                                 .degrees(Double(selected?.rotation ?? 0) * 90)
                                             ).opacity(0.82)
                                         } else {
-                                            Image(systemName: "plus").foregroundStyle(.teal)
+                                            Image(systemName: "plus").foregroundStyle(CampStyle.muted)
                                         }
                                     }.frame(width: zoom - 2, height: zoom - 2)
                                 }.buttonStyle(.plain).disabled(!canAct)
@@ -161,7 +165,7 @@ struct SharedNativeBoard: View {
                 }
                 HStack {
                     Button {
-                        zoom = max(38, zoom - 12)
+                        zoom = max(44, zoom - 12)
                     } label: {
                         Label("Zoom out", systemImage: "minus.magnifyingglass")
                     }
@@ -175,9 +179,23 @@ struct SharedNativeBoard: View {
                     } label: {
                         Label("Last tile", systemImage: "scope")
                     }
-                }.labelStyle(.iconOnly).buttonStyle(.bordered).background(.regularMaterial, in: Capsule()).padding(
-                    8)
-            }.background(Color.teal.opacity(0.10))
+                }
+                .labelStyle(.iconOnly).buttonStyle(.bordered)
+                .controlSize(.large).tint(CampStyle.gold)
+                .padding(4).background(CampStyle.surface, in: Capsule()).padding(8)
+            }
+            .background {
+                Canvas { context, size in
+                    var path = Path()
+                    for x in stride(from: CGFloat.zero, through: size.width, by: zoom) {
+                        path.move(to: .init(x: x, y: 0)); path.addLine(to: .init(x: x, y: size.height))
+                    }
+                    for y in stride(from: CGFloat.zero, through: size.height, by: zoom) {
+                        path.move(to: .init(x: 0, y: y)); path.addLine(to: .init(x: size.width, y: y))
+                    }
+                    context.stroke(path, with: .color(CampStyle.line.opacity(0.43)), lineWidth: 0.7)
+                }.background(CampStyle.raised).accessibilityHidden(true)
+            }
                 .onChange(of: selected) { _, p in if let p { reader.scrollTo(p.point, anchor: .center) } }
                 .onAppear {
                     reader.scrollTo(focus ?? game.board.last?.point ?? .init(x: 0, y: 0), anchor: .center)
@@ -188,94 +206,132 @@ struct SharedNativeBoard: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if game.phase == .finished {
-                Text("Final scores").font(.title2.bold())
-                ForEach(game.winners, id: \.self) { i in
-                    if game.players.indices.contains(i) {
-                        Label(game.players[i].name, systemImage: "trophy.fill").foregroundStyle(.orange)
-                    }
-                }
-            } else {
-                Text(verbatim: game.players[game.current].name).font(.title2.bold()).accessibilityIdentifier(
-                    "shared.turn.name")
-                if room.seat != game.current {
-                    Text("Waiting for the other clan.").foregroundStyle(.secondary).accessibilityIdentifier(
-                        "shared.turn.waiting")
-                }
-                if game.phase == .place, let hand = game.hand {
-                    HStack {
-                        image(hand).rotationEffect(.degrees(Double(selected?.rotation ?? 0) * 90)).frame(
-                            width: 58, height: 58)
-                        Text("Choose a highlighted square, then confirm.").font(.subheadline)
-                    }
-                    if canAct {
-                        HStack {
-                            Button("Next square") {
-                                guard !places.isEmpty else { return }
-                                let i = selected.flatMap { places.firstIndex(of: $0.point) } ?? -1
-                                select(places[(i + 1) % places.count])
-                            }
-                            .accessibilityIdentifier("shared.next")
-                            Button("Rotate") {
-                                guard let s = selected else { return }
-                                let options = game.legalPlacements.filter { $0.point == s.point }
-                                if let i = options.firstIndex(of: s) {
-                                    selected = options[(i + 1) % options.count]
-                                }
-                            }.disabled(selected == nil)
+            TablePanel {
+                if game.phase == .finished {
+                    Label("Final scores", systemImage: "trophy").font(.title2.weight(.medium))
+                    ForEach(game.winners, id: \.self) { i in
+                        if game.players.indices.contains(i) {
+                            Label(game.players[i].name, systemImage: "trophy.fill").foregroundStyle(CampStyle.gold)
                         }
-                        Button("Place tile") { if let selected { model.play(.init(placement: selected)) } }
-                            .accessibilityIdentifier("shared.place")
-                            .buttonStyle(.borderedProminent).disabled(selected == nil)
                     }
-                }
-                if game.phase == .action, canAct {
-                    Text("Choose a role or pass.").font(.subheadline)
-                    ForEach(Array(game.legalActions.enumerated()), id: \.element.id) { index, a in
-                        Button {
-                            action = a.id
-                        } label: {
-                            HStack {
-                                Image(systemName: symbol(a.role))
-                                Text(role(a.role))
-                                if a.anchor != nil { Text(verbatim: "· \(index+1)").font(.caption) }
-                                if a.role == "recall", let x = a.x, let y = a.y {
-                                    Text(verbatim: "(\(x), \(-y))").font(.caption)
-                                }
-                                Spacer()
-                                if action == a.id { Image(systemName: "checkmark.circle.fill") }
+                } else if game.players.indices.contains(game.current) {
+                    if room.seat == game.current {
+                        Text(verbatim: words("Your turn", "Ваш ход")).font(.caption.weight(.semibold))
+                            .foregroundStyle(CampStyle.muted)
+                    } else {
+                        Text("Waiting for the other clan.").font(.caption).foregroundStyle(CampStyle.muted)
+                            .accessibilityIdentifier("shared.turn.waiting")
+                    }
+                    Text(verbatim: game.players[game.current].name)
+                        .font(.system(.title2, design: .serif, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("shared.turn.name")
+                    if game.phase == .place, let hand = game.hand {
+                        HStack(spacing: 12) {
+                            image(hand).rotationEffect(.degrees(Double(selected?.rotation ?? 0) * 90))
+                                .frame(width: 56, height: 56)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: words("Land tile", "Тайл местности")).font(.headline)
+                                Text(verbatim: words("Tiles left: ", "Осталось тайлов: ") + String(game.remaining))
+                                    .font(.footnote).foregroundStyle(CampStyle.muted)
                             }
-                        }.buttonStyle(.bordered).accessibilityIdentifier("shared.action." + a.id)
+                        }
+                        if canAct { placementControls }
                     }
-                    Button("Confirm action") { if let action { model.play(.init(action: action)) } }.buttonStyle(
-                        .borderedProminent
-                    ).disabled(action == nil).accessibilityIdentifier("shared.confirm")
+                    if game.phase == .action, canAct { roleControls }
                 }
-                LabeledContent("Regular tiles remaining", value: String(game.remaining))
             }
-            if !game.events.isEmpty {
+            TablePanel {
+                Text("Clans at the table").font(.system(.title3, design: .serif, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(game.players.indices, id: \.self) { i in
+                    HStack {
+                        Image(systemName: i == game.current && game.phase != .finished ? "chevron.right.circle.fill" : "circle.fill")
+                            .font(.footnote).foregroundStyle(colors[i % colors.count]).accessibilityHidden(true)
+                        Text(verbatim: game.players[i].name)
+                        if game.players[i].camp != nil {
+                            Image(systemName: "tent.2.fill").accessibilityLabel("Winter camp")
+                        }
+                        Spacer()
+                        Text(verbatim: String(game.players[i].score)).font(.headline.monospacedDigit())
+                            .foregroundStyle(CampStyle.gold)
+                    }.accessibilityElement(children: .combine)
+                }
                 ForEach(Array(game.events.enumerated()), id: \.offset) { _, event in
                     ForEach(event.players, id: \.self) { seat in
                         if game.players.indices.contains(seat) {
-                            Text(verbatim: game.players[seat].name + " +" + String(event.points))
-                                .font(.footnote.weight(.semibold))
+                            Label(game.players[seat].name + " +" + String(event.points), systemImage: "sparkle")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(CampStyle.muted)
                         }
                     }
                 }
             }
-            Divider()
-            ForEach(game.players.indices, id: \.self) { i in
-                HStack {
-                    Circle().fill(colors[i % colors.count]).frame(width: 10, height: 10)
-                    Text(verbatim: game.players[i].name)
-                    if game.players[i].camp != nil {
-                        Image(systemName: "tent.2.fill").accessibilityLabel("Winter camp")
+        }
+        .foregroundStyle(CampStyle.paper)
+    }
+
+    private var placementControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Choose a highlighted square, then confirm.").font(.subheadline).foregroundStyle(CampStyle.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack { nextSquare; rotateTile }
+                VStack(alignment: .leading) { nextSquare; rotateTile }
+            }
+            Button {
+                if let selected { model.play(.init(placement: selected)) }
+            } label: { Label("Place tile", systemImage: "square.on.square").frame(maxWidth: .infinity) }
+            .accessibilityIdentifier("shared.place").buttonStyle(CampButtonStyle(primary: true))
+            .disabled(selected == nil)
+        }
+    }
+
+    private var nextSquare: some View {
+        Button {
+            guard !places.isEmpty else { return }
+            let i = selected.flatMap { places.firstIndex(of: $0.point) } ?? -1
+            select(places[(i + 1) % places.count])
+        } label: { Label("Next square", systemImage: "scope") }
+        .accessibilityIdentifier("shared.next").buttonStyle(CampButtonStyle())
+        .keyboardShortcut("n", modifiers: [.command, .shift])
+    }
+    private var rotateTile: some View {
+        Button {
+            guard let s = selected else { return }
+            let options = game.legalPlacements.filter { $0.point == s.point }
+            if let i = options.firstIndex(of: s) { selected = options[(i + 1) % options.count] }
+        } label: { Label("Rotate", systemImage: "arrow.clockwise") }
+        .buttonStyle(CampButtonStyle()).disabled(selected == nil)
+        .keyboardShortcut("r", modifiers: [.command, .shift])
+    }
+
+    @ViewBuilder private var roleControls: some View {
+        Text("Choose a role or pass.").font(.subheadline).foregroundStyle(CampStyle.muted)
+        ForEach(Array(game.legalActions.enumerated()), id: \.element.id) { index, a in
+            Button {
+                action = a.id
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: symbol(a.role))
+                    Text(role(a.role))
+                    if a.anchor != nil { Text(verbatim: "· \(index + 1)").font(.caption) }
+                    if a.role == "recall", let x = a.x, let y = a.y {
+                        Text(verbatim: "(\(x), \(-y))").font(.caption)
                     }
                     Spacer()
-                    Text(verbatim: String(game.players[i].score)).font(.headline)
+                    if action == a.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(CampStyle.gold) }
                 }
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(action == a.id ? CampStyle.gold : CampStyle.line) }
             }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(action == a.id ? [.isSelected] : [])
+            .accessibilityIdentifier("shared.action." + a.id)
+        }
+        Button {
+            if let action { model.play(.init(action: action)) }
+        } label: { Text("Confirm action").frame(maxWidth: .infinity) }
+        .buttonStyle(CampButtonStyle(primary: true)).disabled(action == nil)
+        .accessibilityIdentifier("shared.confirm")
     }
 
     private func select(_ p: TablePoint) {

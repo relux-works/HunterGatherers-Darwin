@@ -50,6 +50,7 @@ struct BoardGestureView: UIViewRepresentable {
     @Binding var zoom: CGFloat
     @Binding var offset: CGSize
     @Binding var doubleTapDragZoomDirection: UI.GameBoard.DoubleTapDragZoomDirection
+    var onTap: (CGPoint) -> Void = { _ in }
 
     // Zoom limits matching the original GameBoardView logic
     private let minZoom: CGFloat = 0.25
@@ -79,12 +80,14 @@ struct BoardGestureView: UIViewRepresentable {
         doubleTapDragZoom.delegate = context.coordinator
         view.addGestureRecognizer(doubleTapDragZoom)
 
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.require(toFail: doubleTapDragZoom)
+        view.addGestureRecognizer(tap)
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        // We don't need to push state updates to the view here,
-        // as the view acts as a source of truth for the gesture processing.
+        context.coordinator.parent = self
     }
 
     func makeCoordinator() -> Coordinator {
@@ -97,6 +100,11 @@ struct BoardGestureView: UIViewRepresentable {
 
         init(_ parent: BoardGestureView) {
             self.parent = parent
+        }
+
+        @objc func handleTap(_ tap: UITapGestureRecognizer) {
+            guard tap.state == .ended, let view = tap.view else { return }
+            parent.onTap(tap.location(in: view))
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -381,6 +389,11 @@ struct BoardGestureView: UIViewRepresentable {
 
                 if duration <= maxTapDuration, movement <= maxTapMovement {
                     phase = .awaitingSecondTap(firstTapEndTime: timestamp, firstTapLocation: location)
+                    // Release the dependent single-tap recognizer even when a second touch never arrives.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + maxInterTapInterval) { [weak self] in
+                        guard let self, case let .awaitingSecondTap(start, _) = self.phase, start == timestamp else { return }
+                        self.state = .failed
+                    }
                 } else {
                     state = .failed
                 }
@@ -418,6 +431,7 @@ struct BoardGestureView: NSViewRepresentable {
     // Kept for API parity with the iOS backend. The Maps-style double-tap-drag-zoom has no macOS
     // analog (trackpad magnify + scroll-to-zoom cover the same need), so the direction is unused.
     @Binding var doubleTapDragZoomDirection: UI.GameBoard.DoubleTapDragZoomDirection
+    var onTap: (CGPoint) -> Void = { _ in }
 
     fileprivate let minZoom: CGFloat = 0.25
     fileprivate let maxZoom: CGFloat = 4.0
@@ -479,6 +493,8 @@ struct BoardGestureView: NSViewRepresentable {
         weak var coordinator: Coordinator?
         var scrollZoomSensitivity: CGFloat = 0.01
         private var lastDragLocation: CGPoint?
+        private var pressLocation: CGPoint?
+        private var didPan = false
 
         override var isFlipped: Bool { true }
         override var acceptsFirstResponder: Bool { true }
@@ -515,17 +531,26 @@ struct BoardGestureView: NSViewRepresentable {
         // ZStack, so they receive their clicks first; only empty-board clicks reach here.
         override func mouseDown(with event: NSEvent) {
             lastDragLocation = location(of: event)
+            pressLocation = lastDragLocation
+            didPan = false
         }
 
         override func mouseDragged(with event: NSEvent) {
             guard let coordinator, let last = lastDragLocation else { return }
             let point = location(of: event)
+            if let pressLocation, hypot(point.x - pressLocation.x, point.y - pressLocation.y) > 4 { didPan = true }
+            guard didPan else { return }
             coordinator.applyPan(dx: point.x - last.x, dy: point.y - last.y)
             lastDragLocation = point
         }
 
         override func mouseUp(with event: NSEvent) {
+            let point = location(of: event)
+            if !didPan, let pressLocation, hypot(point.x - pressLocation.x, point.y - pressLocation.y) <= 4 {
+                coordinator?.parent.onTap(point)
+            }
             lastDragLocation = nil
+            pressLocation = nil
         }
     }
 }

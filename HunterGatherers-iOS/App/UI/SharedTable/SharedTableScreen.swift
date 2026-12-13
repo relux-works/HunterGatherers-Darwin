@@ -7,6 +7,9 @@ struct SharedTableScreen: View {
     @ObservedObject var model: SharedTablePresentation
     @State private var segment = 0
     @State private var lastRead = 0
+    @State private var replying: TableChatEvent?
+    @State private var hiddenMembers = Set<String>()
+    @State private var chatDraft = ""
     @State private var joining = false
     @State private var showGuide = false
     @State private var confirmForget = false
@@ -17,6 +20,12 @@ struct SharedTableScreen: View {
     @AppStorage("tundra.shared.skin") private var skin = "automatic"
     @AppStorage("tundra.shared.language") private var language = "system"
     @Environment(\.locale) private var systemLocale
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func words(_ en: String, _ ru: String) -> String {
+        CampStyle.text(language == "system" ? systemLocale : Locale(identifier: language), en, ru)
+    }
 
     var body: some View {
         NavigationStack {
@@ -36,16 +45,11 @@ struct SharedTableScreen: View {
                             .font(.footnote.weight(.semibold)).padding(8)
                             .background(.orange.opacity(0.18))
                         }
-                        Picker("View", selection: $segment) {
-                            Text("Table").tag(0)
-                            let unread = model.messages.filter {
-                                $0.seq > lastRead && $0.memberId != room.memberId
-                            }.count
-                            (Text("Campfire") + Text(verbatim: unread > 0 ? " · \(unread)" : "")).tag(1)
-                        }.pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 6)
+                        roomBar(room)
                         if segment == 1 {
                             TableCampfire(
-                                model: model, pinned: $pinned,
+                                model: model, pinned: $pinned, replying: $replying, hiddenMembers: $hiddenMembers, text: $chatDraft,
+                                readThrough: { lastRead = $0 },
                                 locate: { point in
                                     focusedPoint = point
                                     segment = 0
@@ -65,7 +69,9 @@ struct SharedTableScreen: View {
                     admission
                 }
             }
-            .navigationTitle(model.table?.mode == .classic ? "HG Classic" : "Tundra Clans")
+            .background(CampStyle.night)
+            .foregroundStyle(CampStyle.paper)
+            .navigationTitle(model.table == nil ? "Shared table" : model.table?.mode == .classic ? "HG Classic" : "Tundra Clans")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
@@ -74,6 +80,7 @@ struct SharedTableScreen: View {
                         Label("Return to camp", systemImage: "chevron.backward")
                     }
                 }
+                ToolbarItem { SharedVoiceMute(voice: model.voice) }
                 ToolbarItem {
                     Menu {
                         Button {
@@ -95,12 +102,18 @@ struct SharedTableScreen: View {
                 }
             }
         }
-        .onChange(of: segment) { _, value in if value == 1 { lastRead = model.messages.last?.seq ?? 0 } }
-        .onChange(of: model.messages.last?.seq) { _, seq in if segment == 1 { lastRead = seq ?? 0 } }
+        .tint(CampStyle.gold)
+        .preferredColorScheme(.dark)
+        #if os(macOS)
+        .frame(minWidth: 520, idealWidth: 940, minHeight: 500, idealHeight: 680)
+        #endif
         .onChange(of: model.table?.tableId) { _, _ in
             lastRead = 0
             pinned = nil
             focusedPoint = nil
+            replying = nil
+            chatDraft = ""
+            hiddenMembers.removeAll()
         }
         .sheet(isPresented: $showGuide) { settings }
         .alert(
@@ -126,90 +139,199 @@ struct SharedTableScreen: View {
         .environment(\.locale, language == "system" ? systemLocale : Locale(identifier: language))
     }
 
+    private func roomBar(_ room: TableRoom) -> some View {
+        let unread = model.messages.filter { $0.seq > lastRead && $0.memberId != room.memberId }.count
+        return HStack(spacing: 6) {
+            roomTab(0, title: "Table", symbol: "square.grid.2x2", count: 0, id: "shared.table.tab")
+                .keyboardShortcut("1", modifiers: [.command])
+            roomTab(1, title: "Campfire", symbol: "flame", count: unread, id: "shared.campfire.tab")
+                .keyboardShortcut("2", modifiers: [.command])
+            Spacer(minLength: 0)
+            #if os(macOS)
+            if room.phase != .lobby {
+                Text(verbatim: room.code).font(.caption.monospaced().weight(.medium))
+                    .foregroundStyle(CampStyle.muted).textSelection(.enabled)
+            }
+            #endif
+        }
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .overlay(alignment: .bottom) { Rectangle().fill(CampStyle.line).frame(height: 1) }
+    }
+
+    private func roomTab(_ index: Int, title: LocalizedStringKey, symbol: String, count: Int, id: String) -> some View {
+        Button {
+            segment = index
+        } label: {
+            HStack(spacing: 7) {
+                Label(title, systemImage: symbol)
+                if count > 0 {
+                    Text(verbatim: String(count)).font(.caption2.weight(.bold)).monospacedDigit()
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .foregroundStyle(CampStyle.night).background(CampStyle.gold, in: Capsule())
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(segment == index ? CampStyle.paper : CampStyle.muted)
+            .padding(.horizontal, 9).frame(minHeight: 44)
+            .overlay(alignment: .bottom) {
+                if segment == index { Rectangle().fill(CampStyle.gold).frame(height: 2) }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(segment == index ? [.isSelected] : [])
+        .accessibilityIdentifier(id)
+    }
+
     private func invite(_ room: TableRoom) -> URL? { try? model.joinedAddress?.invitation(room.code) }
 
     private var admission: some View {
-        Form {
-            Section {
-                AppleCampBanner()
-                Label("One shared table", systemImage: "mountain.2.fill").font(.title2.bold())
-                Text("Play with friends on Apple, Android or the web. Invite them to the same server and room.")
-                    .foregroundStyle(.secondary)
-            }
-            if model.pendingAdmission {
-                Section {
-                    Label("Recovering your seat", systemImage: "arrow.triangle.2.circlepath")
-                    Button("Reconnect") { model.reconnect() }
-                }
-            } else {
-                Section("Your table") {
-                    Picker("Connection", selection: $joining) {
-                        Text("Create room").tag(false)
-                        Text("Join room").tag(true)
-                    }.pickerStyle(.segmented)
-                    TextField("HTTPS game server", text: $model.server).accessibilityIdentifier("shared.server")
-                        .focused($input, equals: .server)
-                        .autocorrectionDisabled().textContentType(.URL)
-                    TextField("Clan name", text: $model.name).accessibilityIdentifier("shared.clan").focused(
-                        $input, equals: .clan)
-                    if joining {
-                        TextField("Six-character room code", text: $model.code).accessibilityIdentifier(
-                            "shared.code"
-                        ).autocorrectionDisabled()
-                        DisclosureGroup("Paste an invitation") {
-                            TextField("Invitation link", text: $invitationText).autocorrectionDisabled().focused(
-                                $input, equals: .invitation)
-                            Button("Read invitation") {
-                                if let url = URL(string: invitationText) { model.openInvitation(url) }
-                            }
-                        }
-                    } else {
-                        Picker("Ruleset", selection: $model.mode) {
-                            Text("Tundra Clans").tag(TableRules.tundra)
-                            Text("HG Classic").tag(TableRules.classic)
+        GeometryReader { geo in
+            let wide = geo.size.width >= 760 && !typeSize.isAccessibilitySize
+            ScrollView {
+                let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+                                  : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                layout {
+                    AppleCampBanner(
+                        title: "Shared table",
+                        description: "Play with friends on Apple, Android or the web. Invite them to the same server and room.",
+                        tall: wide
+                    )
+                    .frame(maxWidth: wide ? .infinity : nil)
+                    TablePanel {
+                        if model.pendingAdmission {
+                            Label("Recovering your seat", systemImage: "person.crop.circle.badge.clock")
+                                .font(.headline)
+                            Button("Reconnect") { model.reconnect() }
+                                .buttonStyle(CampButtonStyle(primary: true))
+                        } else {
+                            admissionFields
                         }
                     }
-                    Button(joining ? "Join room" : "Create room") { model.admit(joining: joining) }
-                        .accessibilityIdentifier("shared.admit")
-                        .buttonStyle(.borderedProminent)
-                        .disabled(
-                            model.busy || model.archiveError || model.server.isEmpty
-                                || model.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .frame(maxWidth: wide ? min(430, geo.size.width * 0.48) : .infinity)
                 }
-                Section { Button("Field guide & settings") { showGuide = true } }
+                .padding(wide ? 24 : 14)
+                .frame(maxWidth: 1050)
+                .frame(maxWidth: .infinity)
             }
-        }.submitLabel(.done).onSubmit { input = nil }.onAppear { if !model.code.isEmpty { joining = true } }
-            .onChange(of: model.code) { _, value in if !value.isEmpty { joining = true } }
+        }
+        .submitLabel(.done).onSubmit { input = nil }
+        .onAppear { if !model.code.isEmpty { joining = true } }
+        .onChange(of: model.code) { _, value in if !value.isEmpty { joining = true } }
+    }
+
+    @ViewBuilder private var admissionFields: some View {
+        Picker("Connection", selection: $joining) {
+            Text("Create room").tag(false)
+            Text("Join room").tag(true)
+        }.pickerStyle(.segmented)
+
+        if joining {
+            DisclosureGroup("Paste an invitation") {
+                VStack(alignment: .leading, spacing: 8) {
+                    TableField(title: "Invitation link") {
+                        TextField("Invitation link", text: $invitationText).focused($input, equals: .invitation)
+                            .autocorrectionDisabled().textContentType(.URL)
+                    }
+                    Button("Read invitation") {
+                        if let url = URL(string: invitationText.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                            model.openInvitation(url)
+                            input = nil
+                        }
+                    }.disabled(invitationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.padding(.top, 6)
+            }
+        }
+        TableField(title: "HTTPS game server") {
+            TextField("HTTPS game server", text: $model.server).accessibilityIdentifier("shared.server")
+                .focused($input, equals: .server).autocorrectionDisabled().textContentType(.URL)
+                #if os(iOS)
+                .keyboardType(.URL).textInputAutocapitalization(.never)
+                #endif
+        }
+        TableField(title: "Clan name") {
+            TextField("Clan name", text: $model.name).accessibilityIdentifier("shared.clan")
+                .focused($input, equals: .clan)
+        }
+        if joining {
+            TableField(title: "Six-character room code") {
+                TextField("Six-character room code", text: $model.code)
+                    .accessibilityIdentifier("shared.code").focused($input, equals: .code)
+                    .font(.body.monospaced()).autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.characters)
+                    #endif
+            }
+        } else {
+            Picker("Ruleset", selection: $model.mode) {
+                Text("Tundra Clans").tag(TableRules.tundra)
+                Text("HG Classic").tag(TableRules.classic)
+            }.pickerStyle(.menu)
+        }
+        Button {
+            input = nil
+            model.admit(joining: joining)
+        } label: {
+            Label(joining ? "Join room" : "Create room", systemImage: joining ? "arrow.right" : "plus")
+                .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("shared.admit")
+        .buttonStyle(CampButtonStyle(primary: true))
+        .disabled(model.busy || model.archiveError || model.server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  || model.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  || (joining && model.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        Button { showGuide = true } label: {
+            Label("Field guide & settings", systemImage: "book").font(.subheadline)
+        }.buttonStyle(.plain).foregroundStyle(CampStyle.muted)
     }
 
     private func lobby(_ room: TableRoom) -> some View {
-        List {
-            Section("Invitation") {
-                Text(verbatim: room.code).accessibilityIdentifier("shared.lobby.code").font(
-                    .system(.largeTitle, design: .monospaced).bold()
-                ).textSelection(.enabled)
-                if let url = invite(room) {
-                    ShareLink(item: url) { Label("Share invitation", systemImage: "square.and.arrow.up") }
-                }
-            }
-            Section("Clans at the table") {
-                ForEach(Array(room.players.enumerated()), id: \.element.id) { index, member in
-                    HStack {
-                        Image(systemName: member.connected ? "circle.fill" : "circle").foregroundStyle(.teal)
-                        Text(verbatim: member.name)
-                        if index == room.seat { Text("You").font(.caption).foregroundStyle(.secondary) }
+        GeometryReader { geo in
+            let wide = geo.size.width >= 700 && !typeSize.isAccessibilitySize
+            ScrollView {
+                let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                                  : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                layout {
+                    TablePanel {
+                        Label("Invitation", systemImage: "envelope.open").font(.headline)
+                        Text(verbatim: room.code)
+                            .font(.system(.largeTitle, design: .monospaced, weight: .semibold))
+                            .tracking(3).foregroundStyle(CampStyle.gold).textSelection(.enabled)
+                            .accessibilityIdentifier("shared.lobby.code")
+                        if let url = invite(room) {
+                            ShareLink(item: url) { Label("Share invitation", systemImage: "square.and.arrow.up") }
+                                .buttonStyle(CampButtonStyle())
+                        }
+                    }
+                    TablePanel {
+                        Label("Clans at the table", systemImage: "person.2").font(.headline)
+                        ForEach(Array(room.players.enumerated()), id: \.element.id) { index, member in
+                            HStack {
+                                Image(systemName: member.connected ? "person.crop.circle.fill" : "person.crop.circle.badge.clock")
+                                    .foregroundStyle(member.connected ? CampStyle.gold : CampStyle.muted)
+                                    .accessibilityLabel(member.connected ? Text(verbatim: words("Connected", "В сети"))
+                                                                        : Text(verbatim: words("Offline", "Не в сети")))
+                                Text(verbatim: member.name).fontWeight(.medium)
+                                Spacer()
+                                if index == room.seat { Text("You").font(.caption).foregroundStyle(CampStyle.muted) }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                        if room.host {
+                            Button { model.start() } label: {
+                                Label("Start match", systemImage: "play.fill").frame(maxWidth: .infinity)
+                            }
+                            .accessibilityIdentifier("shared.start").buttonStyle(CampButtonStyle(primary: true))
+                            .disabled(!model.connected || room.players.count < 2 || model.busy)
+                            if room.players.count < 2 {
+                                Text(verbatim: words("Invite one more clan to start.", "Пригласите ещё один клан, чтобы начать."))
+                                    .font(.footnote).foregroundStyle(CampStyle.muted)
+                            }
+                        } else { Text("The host starts once everyone has joined.").font(.subheadline) }
                     }
                 }
-            }
-            Section {
-                if room.host {
-                    Button("Start match") { model.start() }.accessibilityIdentifier("shared.start").buttonStyle(
-                        .borderedProminent
-                    )
-                    .disabled(!model.connected || room.players.count < 2 || model.busy)
-                } else {
-                    Text("The host starts once everyone has joined.")
-                }
+                .padding(wide ? 24 : 14)
+                .frame(maxWidth: 970)
+                .frame(maxWidth: .infinity)
             }
         }
     }
@@ -237,7 +359,7 @@ struct SharedTableScreen: View {
                         Text("Match theme").tag("automatic")
                         Text("Northern paintings").tag("tundra")
                         ForEach(TileSkin.allCases.filter { $0 != .northern }) { x in
-                            Text(verbatim: x.displayName).tag(x.rawValue)
+                            Text(LocalizedStringKey(x.displayName)).tag(x.rawValue)
                         }
                     }
                     Picker("Language", selection: $language) {
@@ -254,12 +376,11 @@ struct SharedTableScreen: View {
                         "Campfire messages can include a board square. Voice is optional. Joining voice starts in listen-only mode."
                     )
                     if let room = model.table {
-                        LabeledContent("Confirmed revision", value: String(room.revision))
-                        LabeledContent(
-                            "Ruleset", value: room.mode.rawValue + " · v" + String(room.record?.version ?? 1))
+                        LabeledContent("Ruleset", value: room.mode == .tundra ? "Tundra Clans" : "HG Classic")
                     }
                 }
-            }.navigationTitle("Field guide & settings")
+            }.scrollContentBackground(.hidden).background(CampStyle.night)
+               .navigationTitle("Field guide & settings")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showGuide = false } } }
         }
     }
@@ -268,123 +389,175 @@ struct SharedTableScreen: View {
 private struct TableCampfire: View {
     @ObservedObject var model: SharedTablePresentation
     @Binding var pinned: TablePoint?
+    @Binding var replying: TableChatEvent?
+    @Binding var hiddenMembers: Set<String>
+    @Binding var text: String
+    let readThrough: (Int) -> Void
     let locate: (TablePoint) -> Void
-    @State private var replying: TableChatEvent?
-    @State private var hiddenMembers = Set<String>()
-    @State private var text = ""
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var voiceConsent = false
+    @State private var voicePanel = false
+    private func words(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
+    private var visibleMessages: [TableChatEvent] { model.messages.filter { !hiddenMembers.contains($0.memberId) } }
 
     var body: some View {
-        VStack {
-            List {
-                Section {
-                    TableVoiceControls(
-                        model: model, voice: model.voice, handoff: model.handoff, consent: $voiceConsent)
-                }
-                Section("Conversation") {
-                    if !model.conversationReady {
-                        Text("Waiting for conversation history. Confirmed messages are available offline.")
-                            .font(.footnote).foregroundStyle(.secondary)
+        GeometryReader { geo in
+            if geo.size.width >= 780 && !typeSize.isAccessibilitySize {
+                HStack(alignment: .top, spacing: 14) {
+                    conversation
+                    ScrollView { voiceControls }.frame(width: min(295, geo.size.width * 0.34))
+                }.padding(14)
+            } else {
+                VStack(spacing: 8) {
+                    Picker("Campfire", selection: $voicePanel) {
+                        Text("Conversation").tag(false)
+                        Text(verbatim: words("Voice", "Голос")).tag(true)
                     }
-                    if model.messages.isEmpty { Text("Start the conversation.").foregroundStyle(.secondary) }
-                    if !hiddenMembers.isEmpty {
-                        Button("Show hidden messages") { hiddenMembers.removeAll() }
-                    }
-                    ForEach(model.messages.filter { !hiddenMembers.contains($0.memberId) }) { event in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(verbatim: event.name).font(.headline)
-                                Spacer()
-                                Text(Date(timeIntervalSince1970: Double(event.at) / 1000), style: .time).font(
-                                    .caption
-                                ).foregroundStyle(.secondary)
-                            }
-                            if let parent = event.replyTo {
-                                Text(verbatim: model.messages.first(where: { $0.seq == parent })?.name ?? "↩")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            if event.type == .pin, let x = event.x, let y = event.y {
-                                Button {
-                                    locate(.init(x: x, y: y))
-                                } label: {
-                                    Label("(\(x), \(-y))", systemImage: "mappin.circle.fill")
-                                }
-                            }
-                            if let text = event.text { Text(verbatim: text).textSelection(.enabled) }
-                            if let reaction = event.reaction { Text(reactionName(reaction)) }
-                            HStack {
-                                Button("Reply") { replying = event }.font(.caption).disabled(
-                                    !model.conversationReady)
-                                if event.memberId != model.table?.memberId {
-                                    Menu {
-                                        Button("Hide messages from this clan") {
-                                            hiddenMembers.insert(event.memberId)
-                                        }
-                                    } label: {
-                                        Image(systemName: "ellipsis")
-                                    }.accessibilityLabel("Message options")
-                                }
-                            }.buttonStyle(.borderless)
-                        }
-                    }
+                    .pickerStyle(.segmented).padding(.horizontal, 12)
+                    if voicePanel {
+                        ScrollView { voiceControls.padding(12) }
+                    } else { conversation.padding(.horizontal, 10) }
                 }
             }
-            if let draft = model.pendingMessage {
-                Button("Retry last message") {
-                    model.send {
-                        if text.trimmingCharacters(in: .whitespacesAndNewlines) == (draft.text ?? "") { text = "" }
-                        if pinned?.x == draft.x && pinned?.y == draft.y { pinned = nil }
-                        if replying?.seq == draft.replyTo { replying = nil }
-                    }
-                }.disabled(!model.conversationReady || model.sendingMessage)
-            }
-            if let replying {
-                HStack {
-                    Text("Reply to") + Text(verbatim: " " + replying.name)
-                    Button("Cancel reply") { self.replying = nil }
-                }
-            }
-            if let point = pinned {
-                HStack {
-                    Label("(\(point.x), \(-point.y))", systemImage: "mappin")
-                    Button("Remove pin") { pinned = nil }
-                }
-            }
-            HStack {
-                Menu {
-                    ForEach(["hello", "nice", "thanks", "wait"], id: \.self) { code in
-                        Button(reactionName(code)) { model.send(type: .reaction, reaction: code) }
-                    }
-                } label: {
-                    Image(systemName: "hand.wave")
-                }.accessibilityLabel("Quick reactions")
-                TextField("Message", text: $text, axis: .vertical).accessibilityIdentifier("shared.message")
-                    .textFieldStyle(.roundedBorder).lineLimit(1...4)
-                Button {
-                    let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let originalPin = pinned
-                    let originalReply = replying?.id
-                    model.send(
-                        type: pinned == nil ? .text : .pin, text: clean.isEmpty ? nil : clean, pin: pinned,
-                        replyTo: replying?.seq
-                    ) {
-                        if text.trimmingCharacters(in: .whitespacesAndNewlines) == clean { text = "" }
-                        if pinned == originalPin { pinned = nil }
-                        if replying?.id == originalReply { replying = nil }
-                    }
-                } label: {
-                    Label("Send", systemImage: "paperplane.fill")
-                }
-                .disabled(
-                    (text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pinned == nil)
-                        || text.unicodeScalars.count > 280)
-            }.disabled(!model.conversationReady || model.sendingMessage || model.pendingMessage != nil).padding(
-                .horizontal)
         }
+        .onChange(of: pinned) { _, value in if value != nil { voicePanel = false } }
         .confirmationDialog("Join voice in listen-only mode?", isPresented: $voiceConsent) {
             Button("Join voice") { model.joinVoice() }
-        } message: {
-            Text("Other players cannot hear you until you turn on your microphone.")
+        } message: { Text("Other players cannot hear you until you turn on your microphone.") }
+    }
+
+    private var voiceControls: some View {
+        TablePanel {
+            Label { Text(verbatim: words("Voice", "Голос")).font(.system(.title2, design: .serif)) }
+                  icon: { Image(systemName: "headphones").foregroundStyle(CampStyle.gold) }
+                .accessibilityAddTraits(.isHeader)
+            TableVoiceControls(model: model, voice: model.voice, handoff: model.handoff, consent: $voiceConsent)
+        }
+    }
+
+    private var conversation: some View {
+        VStack(spacing: 0) {
+            if !model.conversationReady {
+                Label("Waiting for conversation history. Confirmed messages are available offline.",
+                      systemImage: "clock.arrow.circlepath")
+                    .font(.footnote).foregroundStyle(CampStyle.muted).padding(10)
+            }
+            if !hiddenMembers.isEmpty {
+                Button("Show hidden messages") { hiddenMembers.removeAll() }.padding(6)
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if visibleMessages.isEmpty {
+                        Text("Start the conversation.").foregroundStyle(CampStyle.muted).padding(.vertical, 16)
+                    }
+                    ForEach(visibleMessages) { event in message(event) }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            }
+            .defaultScrollAnchor(.bottom)
+            Divider()
+            composer.padding(12)
+        }
+        .background(CampStyle.surface, in: RoundedRectangle(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(CampStyle.line).allowsHitTesting(false) }
+        .padding(.bottom, 6)
+        .onAppear { readThrough(model.messages.last?.seq ?? 0) }
+        .onChange(of: model.messages.last?.seq) { _, seq in readThrough(seq ?? 0) }
+    }
+
+    private func message(_ event: TableChatEvent) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: event.name).font(.subheadline.weight(.bold))
+                    .foregroundStyle(event.memberId == model.table?.memberId ? CampStyle.gold : CampStyle.paper)
+                Spacer()
+                Text(Date(timeIntervalSince1970: Double(event.at) / 1000), style: .time)
+                    .font(.caption.monospacedDigit()).foregroundStyle(CampStyle.muted)
+            }
+            if let seq = event.replyTo {
+                let prior = model.messages.first { $0.seq == seq && !hiddenMembers.contains($0.memberId) }
+                HStack(spacing: 5) {
+                    Image(systemName: "arrowshape.turn.up.left")
+                    Text(verbatim: prior.map { $0.name + ($0.text.map { " · " + $0 } ?? "") }
+                         ?? words("Earlier message", "Предыдущее сообщение"))
+                        .lineLimit(1)
+                }.font(.caption).foregroundStyle(CampStyle.muted)
+            }
+            if event.type == .pin, let x = event.x, let y = event.y {
+                Button { locate(.init(x: x, y: y)) } label: {
+                    Label { Text(verbatim: words("Map square ", "Клетка поля ") + "(\(x), \(-y))") }
+                          icon: { Image(systemName: "mappin.circle.fill") }
+                }.buttonStyle(.borderless)
+            }
+            if let text = event.text {
+                Text(verbatim: text).textSelection(.enabled).accessibilityIdentifier("shared.chat.body")
+            }
+            if let reaction = event.reaction { Text(reactionName(reaction)).italic() }
+            HStack {
+                Button("Reply") { replying = event }.disabled(!model.conversationReady)
+                if event.memberId != model.table?.memberId {
+                    Menu {
+                        Button("Hide messages from this clan") { hiddenMembers.insert(event.memberId) }
+                    } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel("Message options")
+                }
+            }.font(.caption).buttonStyle(.borderless)
+            Divider()
+        }
+    }
+
+    @ViewBuilder private var composer: some View {
+        if let draft = model.pendingMessage {
+            Button("Retry last message") {
+                model.send {
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines) == (draft.text ?? "") { text = "" }
+                    if pinned?.x == draft.x && pinned?.y == draft.y { pinned = nil }
+                    if replying?.seq == draft.replyTo { replying = nil }
+                }
+            }.disabled(!model.conversationReady || model.sendingMessage)
+        }
+        if let replying {
+            HStack {
+                Label { Text(verbatim: replying.name) } icon: { Image(systemName: "arrowshape.turn.up.left") }
+                Spacer()
+                Button("Cancel reply") { self.replying = nil }
+            }.font(.footnote)
+        }
+        if let pinned {
+            HStack {
+                Label { Text(verbatim: "(\(pinned.x), \(-pinned.y))") } icon: { Image(systemName: "mappin") }
+                Spacer()
+                Button("Remove pin") { self.pinned = nil }
+            }.font(.footnote)
+        }
+        HStack(alignment: .bottom, spacing: 6) {
+            Menu {
+                ForEach(["hello", "nice", "thanks", "wait"], id: \.self) { code in
+                    Button(reactionName(code)) { model.send(type: .reaction, reaction: code) }
+                }
+            } label: { Image(systemName: "hand.wave").frame(minWidth: 32, minHeight: 40) }
+            .accessibilityLabel("Quick reactions")
+            TextField("Message", text: $text, axis: .vertical)
+                .textFieldStyle(.roundedBorder).lineLimit(1...4).accessibilityIdentifier("shared.message")
+            Button { send() } label: { Label("Send", systemImage: "paperplane.fill").labelStyle(.iconOnly) }
+                .buttonStyle(CampButtonStyle(primary: true)).accessibilityLabel("Send")
+                .accessibilityIdentifier("shared.send")
+                .keyboardShortcut(.return, modifiers: [.command])
+                .disabled((text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pinned == nil)
+                          || text.unicodeScalars.count > 280)
+        }
+        .disabled(!model.conversationReady || model.sendingMessage || model.pendingMessage != nil)
+    }
+
+    private func send() {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let originalPin = pinned
+        let originalReply = replying?.id
+        model.send(type: pinned == nil ? .text : .pin, text: clean.isEmpty ? nil : clean,
+                   pin: pinned, replyTo: replying?.seq) {
+            if text.trimmingCharacters(in: .whitespacesAndNewlines) == clean { text = "" }
+            if pinned == originalPin { pinned = nil }
+            if replying?.id == originalReply { replying = nil }
         }
     }
 
@@ -394,6 +567,19 @@ private struct TableCampfire: View {
         case "nice": return "Nice move"
         case "thanks": return "Thanks"
         default: return "One moment"
+        }
+    }
+}
+
+private struct SharedVoiceMute: View {
+    @ObservedObject var voice: AppleTableVoice
+
+    var body: some View {
+        if voice.status == .speaking {
+            Button { voice.requestMicrophone(false) } label: {
+                Label("Mute microphone", systemImage: "mic.fill")
+            }
+            .accessibilityIdentifier("shared.voice.quickMute")
         }
     }
 }

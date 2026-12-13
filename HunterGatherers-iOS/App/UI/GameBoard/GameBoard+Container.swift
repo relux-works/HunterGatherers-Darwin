@@ -2,7 +2,6 @@ import SwiftUI
 import Relux
 import HunterGatherersCore
 import HunterGatherersGameLoop
-import DeviceOrientation
 import SwiftUIRelux
 
 #if canImport(UIKit)
@@ -13,7 +12,6 @@ extension UI.GameBoard {
     @MainActor
     struct Container: Relux.UI.Container {
         @EnvironmentObject private var state: GameBoardState
-        @EnvironmentObject private var orientationState: OrientationState
         @EnvironmentObject private var multiplayerState: MultiplayerState
         @Environment(\.scenePhase) private var scenePhase
 
@@ -24,6 +22,9 @@ extension UI.GameBoard {
 
         private let placementValidator = PlacementValidator()
         @State private var lastSignaledTurnStart: TurnStartSignature?
+        #if os(iOS)
+        @State private var showPlayers = false
+        #endif
 #if os(macOS)
         // Shared with the app-level menu / ⌘⌥S toggle via the same AppStorage key.
         @AppStorage("macSidebarVisible") private var isSidebarVisible: Bool = true
@@ -33,19 +34,19 @@ extension UI.GameBoard {
             boardAndHUD
             .onAppear {
                 updateIdleTimer()
-                if state.phase != .setup {
+                if CampDeveloperTools.enabled && state.phase != .setup {
                     Task { await StdIOCaptureService.shared.startNewMatchCapture() }
                 }
             }
             .onDisappear {
                 restoreDefaultIdleTimer()
-                Task { await StdIOCaptureService.shared.stopCapture() }
+                if CampDeveloperTools.enabled { Task { await StdIOCaptureService.shared.stopCapture() } }
             }
             .onChange(of: state.phase) { oldPhase, newPhase in
                 updateIdleTimer()
-                if oldPhase == .setup, newPhase != .setup {
+                if CampDeveloperTools.enabled, oldPhase == .setup, newPhase != .setup {
                     Task { await StdIOCaptureService.shared.startNewMatchCapture() }
-                } else if oldPhase != .setup, newPhase == .setup {
+                } else if CampDeveloperTools.enabled, oldPhase != .setup, newPhase == .setup {
                     Task { await StdIOCaptureService.shared.stopCapture() }
                 }
                 if newPhase == .meepleAction {
@@ -86,49 +87,32 @@ extension UI.GameBoard {
 
         @ViewBuilder
         private var boardAndHUD: some View {
-            #if os(macOS)
-            HStack(spacing: 0) {
-                if !state.isSetupPhase && isSidebarVisible {
-                    UI.GameBoard.HUDSidebar(
-                        state: state,
-                        isInputEnabled: isGameInputEnabled,
-                        shouldShowMeepleActions: isGameInputEnabled,
-                        multiplayerHUD: multiplayerHUDInfo,
-                        onEndMatch: endMatch,
-                        onLeaveSession: leaveSession,
-                        onForceResync: forceResync,
-                        onReturnMeeple: returnMeeple,
-                        onHide: { withAnimation(.easeInOut(duration: 0.22)) { isSidebarVisible = false } }
-                    )
-                    .frame(width: 320)
-                    .transition(.move(edge: .leading))
-                    Divider()
-                }
-                ZStack(alignment: .topLeading) {
-                    boardView
-                    if state.isSetupPhase {
-                        macSetupCard
-                    } else if !isSidebarVisible {
-                        showSidebarButton
+            if state.isSetupPhase {
+                UI.GameBoard.PlayerSetupContainer(state: state)
+            } else {
+                #if os(macOS)
+                HStack(spacing: 0) {
+                    if isSidebarVisible {
+                        UI.GameBoard.HUDSidebar(
+                            state: state, isInputEnabled: isGameInputEnabled,
+                            shouldShowMeepleActions: isGameInputEnabled, multiplayerHUD: multiplayerHUDInfo,
+                            onEndMatch: endMatch, onLeaveSession: leaveSession, onForceResync: forceResync,
+                            onReturnMeeple: returnMeeple, onHide: { isSidebarVisible = false }
+                        ).frame(width: 290)
+                        Rectangle().fill(CampStyle.line).frame(width: 1)
                     }
+                    boardView
+                }.background(CampStyle.night)
+                #else
+                boardView.sheet(isPresented: $showPlayers) {
+                    UI.GameBoard.GameSheetView(state: state, isInputEnabled: isGameInputEnabled,
+                        shouldShowMeepleActions: isGameInputEnabled, multiplayerHUD: multiplayerHUDInfo,
+                        onEndMatch: endMatch, onLeaveSession: leaveSession, onForceResync: forceResync,
+                        onReturnMeeple: returnMeeple, onFoldSheet: { showPlayers = false })
+                    .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
                 }
+                #endif
             }
-            #else
-            ZStack {
-                boardView
-                SheetPresenter(
-                    state: state,
-                    orientation: orientationState.current.orientation,
-                    isInputEnabled: isGameInputEnabled,
-                    shouldShowMeepleActions: isGameInputEnabled,
-                    multiplayerHUD: multiplayerHUDInfo,
-                    onEndMatch: endMatch,
-                    onLeaveSession: leaveSession,
-                    onForceResync: forceResync,
-                    onReturnMeeple: returnMeeple
-                )
-            }
-            #endif
         }
 
         private var boardView: some View {
@@ -138,16 +122,15 @@ extension UI.GameBoard {
                 isMultiplayerPaused: multiplayerHUDInfo?.pauseOverlay != nil,
                 isInputEnabled: isGameInputEnabled,
                 viewerPlayerColor: viewerPlayerColor,
-                displayNameOverrides: multiplayerHUDInfo?.playerDisplayNames ?? [:],
+                displayNameOverrides: multiplayerHUDInfo?.playerDisplayNames ?? Dictionary(uniqueKeysWithValues: state.setupPlayers.map { ($0.color, $0.name) }),
                 onPlaceTile: placeTile,
                 onRotatePlacedTile: rotatePlacedTile,
                 onPlaceMeeple: placeMeeple,
                 onPlaceHut: placeHut,
                 onReturnMeeple: returnMeeple,
                 onPassMeepleAction: passMeepleAction,
-                onUndo: undo
+                onUndo: undo, onReturnToCamp: returnToCamp, onOpenPlayers: openPlayers
             )
-            .ignoresSafeArea()
         }
 
         private var viewerPlayerColor: PlayerColor? {
@@ -156,44 +139,21 @@ extension UI.GameBoard {
             return state.players[state.activePlayerIndex].id
         }
 
-#if os(macOS)
-        private var macSetupCard: some View {
-            UI.GameBoard.PlayerSetupContainer(
-                state: state,
-                orientation: orientationState.current.orientation,
-                onRequestSheetDetent: { _ in }
-            )
-            .frame(maxWidth: 480, maxHeight: 640)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(24)
+        private func openPlayers() {
+            #if os(macOS)
+            isSidebarVisible = true
+            #else
+            showPlayers = true
+            #endif
         }
 
-        private var showSidebarButton: some View {
-            Button {
-                withAnimation(.easeInOut(duration: 0.22)) { isSidebarVisible = true }
-            } label: {
-                Image(systemName: "sidebar.left")
-                    .font(.title3)
-                    .frame(width: 34, height: 34)
-            }
-            .buttonStyle(.plain)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-            )
-            .padding(.top, 68)
-            .padding(.leading, 16)
-            .help("Show scores")
+        private func returnToCamp() {
+            guard !isMultiplayerMatchActive, !state.isHotseatRestoreInProgress else { return }
+            #if os(iOS)
+            showPlayers = false
+            #endif
+            Task { await actions { UI.GameBoard.Action.resetToSetup } }
         }
-#endif
 
         private func signalLocalTurnIfNeeded() {
             guard let sessionID = multiplayerState.snapshot.manifest?.sessionID else {
@@ -550,98 +510,4 @@ extension UI.GameBoard {
             }
         }
     }
-}
-
-extension UI.GameBoard.Container {
-#if os(iOS)
-    /// Owns the sheet detent as local UI state.
-    ///
-    /// Keeping detent selection out of `GameBoardState` avoids triggering full-board Canvas redraws while the
-    /// user drags between detents (a late-game performance + memory hazard).
-    struct SheetPresenter: View {
-        @ObservedObject var state: UI.GameBoard.GameBoardState
-        let orientation: DeviceOrientation
-        let isInputEnabled: Bool
-        let shouldShowMeepleActions: Bool
-        let multiplayerHUD: UI.GameBoard.MultiplayerHUDInfo?
-	        let onEndMatch: () -> Void
-	        let onLeaveSession: () -> Void
-	        let onForceResync: () -> Void
-	        let onReturnMeeple: (ShamanTarget) -> Void
-
-        @State private var isSheetPresented: Bool = true
-        @State private var sheetDetent: PresentationDetent = .large
-
-        var body: some View {
-            Color.clear
-                .allowsHitTesting(false)
-                .sheet(isPresented: $isSheetPresented) {
-	                    UI.GameBoard.GameSheetView(
-	                        state: state,
-	                        orientation: orientation,
-	                        isInputEnabled: isInputEnabled,
-	                        shouldShowMeepleActions: shouldShowMeepleActions,
-	                        multiplayerHUD: multiplayerHUD,
-	                        onEndMatch: onEndMatch,
-	                        onLeaveSession: onLeaveSession,
-	                        onForceResync: onForceResync,
-	                        onReturnMeeple: onReturnMeeple,
-	                        onFoldSheet: foldSheet,
-	                        onRequestSheetDetent: setSheetDetent
-	                    )
-                        .presentationDetents(state.availableDetents, selection: $sheetDetent)
-                        .presentationDragIndicator(.hidden)
-                        .presentationBackgroundInteraction(.enabled)
-                        .interactiveDismissDisabled(true)
-                }
-                .onAppear {
-                    initializeDetentIfNeeded()
-                    normalizeDetent(in: state.availableDetents)
-                }
-                .onChange(of: state.availableDetents) { _, newDetents in
-                    normalizeDetent(in: newDetents)
-                }
-                .onChange(of: state.phase) { oldPhase, newPhase in
-                    if newPhase == .setup {
-                        setSheetDetent(.large)
-                        return
-                    }
-
-                    if oldPhase == .setup && newPhase != .setup {
-                        setSheetDetent(.fraction(UI.GameBoard.SheetDetent.peekFraction))
-                    }
-                }
-        }
-
-        private func initializeDetentIfNeeded() {
-            if state.phase == .setup {
-                sheetDetent = .large
-                return
-            }
-
-            sheetDetent = .fraction(UI.GameBoard.SheetDetent.peekFraction)
-        }
-
-        private func foldSheet() {
-            setSheetDetent(.fraction(UI.GameBoard.SheetDetent.peekFraction))
-        }
-
-        private func setSheetDetent(_ detent: PresentationDetent) {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                sheetDetent = detent
-            }
-        }
-
-        private func normalizeDetent(in detents: Set<PresentationDetent>) {
-            guard !detents.contains(sheetDetent) else { return }
-            if detents.contains(.large) {
-                sheetDetent = .large
-            } else if detents.contains(.medium) {
-                sheetDetent = .medium
-            } else if let first = detents.first {
-                sheetDetent = first
-            }
-        }
-    }
-#endif
 }

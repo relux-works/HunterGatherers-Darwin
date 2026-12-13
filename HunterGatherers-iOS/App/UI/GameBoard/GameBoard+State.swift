@@ -71,7 +71,7 @@ extension UI.GameBoard {
 // MARK: - Player Configuration (Setup Phase)
 
 extension UI.GameBoard {
-    struct PlayerConfig: Identifiable, Equatable, Sendable {
+    struct PlayerConfig: Identifiable, Equatable, Sendable, Codable {
         let id: UUID
         var name: String
         var color: PlayerColor
@@ -91,8 +91,7 @@ extension UI.GameBoard {
         static var defaultSetup: [PlayerConfig] {
             [
                 PlayerConfig(color: .yellow),
-                PlayerConfig(color: .red),
-                PlayerConfig(color: .blue)
+                PlayerConfig(color: .red)
             ]
         }
 

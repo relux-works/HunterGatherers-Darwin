@@ -917,6 +917,7 @@ public actor GameLoopSaga: Relux.Saga {
 
     private func logSlotNotation(for tile: BoardTile) async {
 #if DEBUG
+        guard ProcessInfo.processInfo.environment["TUNDRA_DEVELOPER_TOOLS"] == "1" else { return }
         let rotation = tile.instance.rotation
         let connectionLines = tile.definition.connections.map { connection -> String in
             let slots = resolveSlots(connection, rotation: rotation).sorted { $0.rawValue < $1.rawValue }

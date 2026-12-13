@@ -21,36 +21,50 @@ struct HunterGatherers: App {
     @AppStorage("macSidebarVisible") private var sidebarVisible: Bool = true
 #endif
 
+    @AppStorage("tundra.shared.language") private var language = "system"
+    @Environment(\.locale) private var systemLocale
+    private var locale: Locale { language == "system" ? systemLocale : Locale(identifier: language) }
+
     var body: some Scene {
-        WindowGroup {
-            Group {
-                if isRunningUnitTests {
-                    Color.clear
-                        .ignoresSafeArea()
-                } else {
-                    Relux.Resolver(
-                        splash: splash,
-                        content: appContent,
-                        resolver: resolveModules
-                    )
-                }
-            }
-            #if os(macOS)
-            .frame(minWidth: 820, minHeight: 540)
-            #endif
-        }
         #if os(macOS)
-        .defaultSize(width: 1200, height: 800)
+        Window("Tundra Clans", id: "camp.main") {
+            gameWindow.frame(minWidth: 720, minHeight: 480)
+        }
+        .defaultSize(width: 1180, height: 790)
         .windowResizability(.contentMinSize)
-        .commands { macCommands }
+        .commands { CampMacCommands(); macCommands }
+        Settings {
+            let module = HunterGatherers.Registry.optionalResolve(UI.GameBoard.Module.self)
+            CampSettings(state: module?.states.compactMap { $0 as? UI.GameBoard.GameBoardState }.first)
+                .environment(\.locale, locale)
+                .frame(minWidth: 410, idealWidth: 490, minHeight: 380, idealHeight: 540)
+        }
+        Window(Text(verbatim: CampStyle.text(locale, "Field guide", "Полевой справочник")), id: "camp.guide") {
+            CampGuide().environment(\.locale, locale).preferredColorScheme(.dark)
+                .frame(minWidth: 340, minHeight: 360)
+        }.defaultSize(width: 600, height: 640)
+        #else
+        WindowGroup { gameWindow }
         #endif
+    }
+
+    private var gameWindow: some View {
+        Group {
+            if isRunningUnitTests {
+                Color.clear.ignoresSafeArea()
+            } else {
+                Relux.Resolver(splash: splash, content: appContent, resolver: resolveModules)
+            }
+        }
+        .environment(\.locale, locale)
+        .preferredColorScheme(.dark)
     }
 
 #if os(macOS)
     @CommandsBuilder
     private var macCommands: some Commands {
         CommandGroup(after: .sidebar) {
-            Button(sidebarVisible ? "Hide Scores Sidebar" : "Show Scores Sidebar") {
+            Button(sidebarVisible ? CampStyle.text(locale, "Hide clans sidebar", "Скрыть панель кланов") : CampStyle.text(locale, "Show clans sidebar", "Показать панель кланов")) {
                 sidebarVisible.toggle()
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
@@ -103,14 +117,14 @@ struct HunterGatherers: App {
 extension UI {
     struct Splash: View {
         var body: some View {
-            #if os(iOS)
-            ProgressView()
-                .navigationBarBackButtonHidden()
-                .navigationBarHidden(true)
-            #else
-            // macOS has no navigation bar chrome to hide.
-            ProgressView()
-            #endif
+            ZStack {
+                CampStyle.night.ignoresSafeArea()
+                VStack(spacing: 16) {
+                    CampMark().frame(width: 46)
+                    Text(verbatim: "Tundra Clans").font(CampStyle.heading(38)).foregroundStyle(CampStyle.paper)
+                    ProgressView().tint(CampStyle.gold)
+                }
+            }
         }
     }
 }

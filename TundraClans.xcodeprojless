@@ -272,6 +272,37 @@
             "variable": "TUNDRA_APPLE_TEST_SERVER",
             "value": "$(TUNDRA_APPLE_TEST_SERVER)",
             "isEnabled": true
+          },
+          {
+            "variable": "TUNDRA_VISUAL_CONTEXT",
+            "value": "$(TUNDRA_VISUAL_CONTEXT)",
+            "isEnabled": true
+          }
+        ]
+      },
+      "run": {
+        "config": "Debug"
+      }
+    },
+    "app-macos-visual": {
+      "build": {
+        "targets": {
+          "app-macos": "all",
+          "app-macos-visual-tests": [
+            "test"
+          ]
+        }
+      },
+      "test": {
+        "config": "Debug",
+        "targets": [
+          "app-macos-visual-tests"
+        ],
+        "environmentVariables": [
+          {
+            "variable": "TUNDRA_VISUAL_PRODUCTS",
+            "value": "$(BUILT_PRODUCTS_DIR)",
+            "isEnabled": true
           }
         ]
       },
@@ -858,6 +889,35 @@
           "GENERATE_INFOPLIST_FILE": "YES",
           "TEST_TARGET_NAME": "app-ios",
           "SWIFT_VERSION": "6.0"
+        }
+      }
+    },
+    "app-macos-visual-tests": {
+      "type": "bundle.ui-testing",
+      "platform": "macOS",
+      "deploymentTarget": "14.0",
+      "sources": [
+        {
+          "path": "HunterGatherers-iOS/UITests/WindowCapture.swift"
+        },
+        {
+          "path": "HunterGatherers-iOS/UITests/VisualLocalWindowTests.swift"
+        }
+      ],
+      "dependencies": [
+        {
+          "target": "app-macos"
+        }
+      ],
+      "settings": {
+        "base": {
+          "PRODUCT_BUNDLE_IDENTIFIER": "org.tundraclans.visual.mac-tests",
+          "GENERATE_INFOPLIST_FILE": "YES",
+          "TEST_TARGET_NAME": "app-macos",
+          "SWIFT_VERSION": "6.0",
+          "CODE_SIGN_IDENTITY": "-",
+          "CODE_SIGN_STYLE": "Manual",
+          "DEVELOPMENT_TEAM": ""
         }
       }
     }

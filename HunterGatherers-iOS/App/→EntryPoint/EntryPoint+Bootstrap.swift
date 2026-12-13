@@ -8,26 +8,21 @@ extension EntryPoint {
     /// The game starts when the user presses "Start Game" in the setup sheet.
     @MainActor
     static func prepareGameData() async {
-        guard await GameDataLoader.shared.shouldLoad else { return }
-        do {
-            try await GameDataLoader.shared.loadTileData()
-        } catch {
-            print("[GameDataLoader] failed: \(error)")
-        }
+        let mode = UserDefaults.standard.string(forKey: GameBoardPreferenceKey.tileDatabaseMode.rawValue)
+            .flatMap(TileDatabaseMode.init(rawValue:)) ?? .new
+        _ = try? await GameDataLoader.shared.definitions(named: mode.filename)
     }
 
-    /// Starts a game with the given player configurations.
+    /// Validate the requested edition before replacing a stored game or changing the visible table.
     @MainActor
-    static func startGame(with playerConfigs: [UI.GameBoard.PlayerConfig]) async {
-        do {
-            let setup = try await GameDataLoader.shared.makeSetup(players: playerConfigs.map { $0.toPlayer() })
-            await HotseatGameStore.shared.startNewGame(setup: setup)
-            await actions {
-                GameEffect.startGame(setup)
-            }
-        } catch {
-            print("[GameDataLoader] startGame failed: \(error)")
-        }
+    static func startGame(with clans: [UI.GameBoard.PlayerConfig], rules: GameRuleset, resourceName: String,
+                          replacing: Bool, store: HotseatGameStore = .shared,
+                          beforeStart: @MainActor () -> Void) async throws {
+        let setup = try await GameDataLoader.shared.makeSetup(players: clans.map { $0.toPlayer() },
+                                                              rules: rules, resourceName: resourceName)
+        try await store.startConfiguredGame(setup: setup, players: clans, replacing: replacing)
+        beforeStart()
+        await actions { GameEffect.startGame(setup) }
     }
 
     /// Restarts the game with the current player setup (used for database mode changes).
@@ -35,12 +30,15 @@ extension EntryPoint {
     static func restartGame() async {
         do {
             // Reload tile data in case database mode changed
-            try await GameDataLoader.shared.reloadTileData()
+            let mode = UserDefaults.standard.string(forKey: GameBoardPreferenceKey.tileDatabaseMode.rawValue)
+                .flatMap(TileDatabaseMode.init(rawValue:)) ?? .new
+            let rules = UserDefaults.standard.string(forKey: GameBoardPreferenceKey.sharedRuleset.rawValue)
+                .flatMap(GameRuleset.init(rawValue:)) ?? .classic
             let setup = try await GameDataLoader.shared.makeSetup(players: [
                 Player(color: .yellow),
                 Player(color: .red),
                 Player(color: .blue)
-            ])
+            ], rules: rules, resourceName: mode.filename)
             await HotseatGameStore.shared.startNewGame(setup: setup)
             await actions {
                 GameEffect.startGame(setup)
@@ -56,8 +54,10 @@ extension EntryPoint {
     }
 
     @MainActor
-    static func continueSavedHotseatGame() async {
+    static func continueSavedHotseatGame(beforeRestore: @MainActor (HotseatSave, [UI.GameBoard.PlayerConfig]?) -> Void) async {
         guard let save = await HotseatGameStore.shared.load() else { return }
+        let profiles = await HotseatGameStore.shared.savedPlayers()
+        beforeRestore(save, profiles)
         await restoreHotseatGame(save)
     }
 
@@ -133,66 +133,19 @@ extension EntryPoint {
 private actor GameDataLoader {
     static let shared = GameDataLoader()
 
-    private var didLoad = false
-    private var cachedDefinitions: [TileDefinition]?
-    private var cachedDecks: TileDeckSet?
+    private var cached: (name: String, definitions: [TileDefinition])?
 
-    var shouldLoad: Bool {
-        get async {
-            guard !didLoad else { return false }
-            didLoad = true
-            return true
-        }
+    func definitions(named resourceName: String) async throws -> [TileDefinition] {
+        if let cached, cached.name == resourceName { return cached.definitions }
+        let definitions = try await TileDefinitionLoader(bundle: .main, resourceName: resourceName).loadDefinitions()
+        guard definitions.contains(where: { $0.id == "START_01" }) else { throw TileDataError.missingStartTile }
+        cached = (resourceName, definitions)
+        return definitions
     }
 
-    func loadTileData() async throws {
-        let savedMode = UserDefaults.standard.string(forKey: "tileDatabaseMode")
-        let mode = savedMode.flatMap(TileDatabaseMode.init(rawValue:)) ?? .new
-        let resourceName = mode.filename
-
-        print("[GameDataLoader] Loading DB: \(resourceName)")
-
-        let loader = TileDefinitionLoader(bundle: .main, resourceName: resourceName)
-        let startTileID = "START_01"
-        let definitions = try await loader.loadDefinitions()
-
-        guard definitions.first(where: { $0.id == startTileID }) != nil else {
-            throw TileDataError.missingStartTile
-        }
-
-        let decks = try TileDeckBuilder().makeDecks(
-            from: definitions,
-            startTileID: startTileID
-        )
-
-        cachedDefinitions = definitions
-        cachedDecks = decks
-    }
-
-    func reloadTileData() async throws {
-        cachedDefinitions = nil
-        cachedDecks = nil
-        try await loadTileData()
-    }
-
-    func makeSetup(players: [Player]) async throws -> GameSetup {
-        let rules = GameRuleset(rawValue: UserDefaults.standard.string(forKey: GameBoardPreferenceKey.sharedRuleset.rawValue) ?? "") ?? .classic
-        guard let definitions = cachedDefinitions, let decks = cachedDecks else {
-            try await loadTileData()
-            guard let definitions = cachedDefinitions, let decks = cachedDecks else {
-                throw TileDataError.missingStartTile
-            }
-            return GameSetup(
-                tileDefinitions: definitions,
-                decks: decks,
-                players: players, ruleset: rules
-            )
-        }
-
-        return GameSetup(
-            tileDefinitions: definitions,
-            decks: decks,
-            players: players, ruleset: rules
-        )
+    func makeSetup(players: [Player], rules: GameRuleset, resourceName: String) async throws -> GameSetup {
+        let definitions = try await definitions(named: resourceName)
+        let decks = try TileDeckBuilder().makeDecks(from: definitions, startTileID: "START_01")
+        return GameSetup(tileDefinitions: definitions, decks: decks, players: players, ruleset: rules)
     }
 }

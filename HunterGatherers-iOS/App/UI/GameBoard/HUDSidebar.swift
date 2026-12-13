@@ -1,6 +1,5 @@
 #if os(macOS)
 import SwiftUI
-import AppKit
 import HunterGatherersCore
 import HunterGatherersGameLoop
 
@@ -20,6 +19,7 @@ extension UI.GameBoard {
         let onReturnMeeple: (ShamanTarget) -> Void
         let onHide: () -> Void
 
+        @Environment(\.locale) private var locale
         var body: some View {
             VStack(spacing: 0) {
                 header
@@ -38,13 +38,14 @@ extension UI.GameBoard {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             // Opaque, not a live-blur material: a solid fill can't shimmer over the animated board.
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(CampStyle.surface)
         }
 
         private var header: some View {
             HStack(spacing: 8) {
-                Text("Match")
-                    .font(.headline)
+                Label(CampStyle.text(locale, "At the table", "За столом"), systemImage: "tent.2")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(CampStyle.gold)
                 Spacer(minLength: 0)
                 Button(action: onHide) {
                     Image(systemName: "sidebar.left")
@@ -53,7 +54,8 @@ extension UI.GameBoard {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Hide sidebar")
+                .help(CampStyle.text(locale, "Hide scores", "Скрыть очки"))
+                .accessibilityLabel(CampStyle.text(locale, "Hide scores", "Скрыть очки"))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

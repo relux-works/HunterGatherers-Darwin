@@ -13,6 +13,7 @@ extension UI.GameBoard.BoardView {
         let tileSize: CGFloat
         let onReturnMeeple: (ShamanTarget) -> Void
 
+        @Environment(\.locale) private var locale
         var body: some View {
             let origin = GameBoardLogic.boardOrigin(size: boardSize, offset: boardOffset)
             let scale = max(0.5, min(3.0, zoom))
@@ -21,13 +22,14 @@ extension UI.GameBoard.BoardView {
                 ForEach(targets) { target in
                     if let point = menuPoint(for: target, origin: origin) {
                         Menu {
-                            Button("Return Meeple") {
+                            Button(CampStyle.text(locale, "Recall clan member", "Вернуть жителя")) {
                                 onReturnMeeple(target)
                             }
                         } label: {
                             ShamanTargetBadge(scale: scale)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(CampStyle.text(locale, "Recall clan member", "Вернуть жителя"))
                         .position(point)
                     }
                 }
@@ -113,13 +115,13 @@ extension UI.GameBoard.BoardView {
                 let size = 26 * scale
 
                 return Circle()
-                    .fill(Color.purple.opacity(0.18))
+                    .fill(CampStyle.night)
                     .frame(width: size, height: size)
-                    .overlay(Circle().stroke(Color.purple.opacity(0.9), lineWidth: 2 * scale))
+                    .overlay(Circle().stroke(CampStyle.gold, lineWidth: 2 * scale))
                     .overlay(
                         Image(systemName: "arrow.uturn.backward")
                             .font(.system(size: 10 * scale, weight: .bold))
-                            .foregroundStyle(Color.purple.opacity(0.95))
+                            .foregroundStyle(CampStyle.gold)
                     )
                     .contentShape(Circle())
             }

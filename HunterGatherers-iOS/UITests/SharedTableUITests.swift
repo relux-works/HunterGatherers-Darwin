@@ -21,6 +21,7 @@ final class SharedTableUITests: XCTestCase {
             item.tap()
         }
         tap("shared.entry")
+        try attachWindow(app, after: "shared.server", named: "ios-shared-setup")
         let server = app.textFields["shared.server"]
         let name = app.textFields["shared.clan"]
         XCTAssertTrue(server.waitForExistence(timeout: 15))
@@ -37,6 +38,7 @@ final class SharedTableUITests: XCTestCase {
         expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)
         waitForExpectations(timeout: 30)
         tap("shared.start")
+        try attachWindow(app, after: "shared.next", named: "ios-shared-board")
         tap("shared.next")
         tap("shared.place")
         tap("shared.action.pass")
@@ -49,5 +51,17 @@ final class SharedTableUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["shared.turn.waiting"].waitForExistence(timeout: 30))
         XCTAssertEqual(app.staticTexts["shared.turn.name"].label, "Browser")
         XCTAssertFalse(button("shared.admit").exists)
+
+        tap("shared.campfire.tab")
+        let message = app.descendants(matching: .any)["shared.message"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 20))
+        message.tap()
+        let greeting = "Greetings from the valley"
+        message.typeText(greeting)
+        tap("shared.send")
+        let received = app.staticTexts.matching(identifier: "shared.chat.body")
+            .matching(NSPredicate(format: "label == %@", greeting)).firstMatch
+        XCTAssertTrue(received.waitForExistence(timeout: 25))
+        try attachWindow(app, after: "shared.message", named: "ios-shared-chat")
     }
 }

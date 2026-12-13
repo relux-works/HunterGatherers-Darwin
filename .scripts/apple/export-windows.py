@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Export only named game-window PNGs from this run's XCUI test bundle."""
+import json
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+
+LOCAL = {"home", "local-setup", "first-turn", "settings", "chronicle"}
+EXPECTED = {"macos-local": LOCAL, "ios-local": LOCAL, "ios-shared": {"shared-setup", "shared-board", "shared-chat"}}
+
+
+def export(result, destination, group, complete):
+    platform = group.split("-")[0]
+    required = {f"{platform}-{stage}" for stage in EXPECTED[group]}
+    found = set()
+    destination.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=result.parent) as tmp:
+        tmp = Path(tmp)
+        subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", str(result),
+                        "--output-path", str(tmp)], check=True)
+        for test in json.loads((tmp / "manifest.json").read_text()):
+            for attachment in test.get("attachments", []):
+                name = attachment["suggestedHumanReadableName"]
+                # Xcode can append an ordinal and UUID to the suggested attachment name.
+                match = re.fullmatch(r"tundra-window-([a-z-]+)(?:_[0-9]+_[a-fA-F0-9-]+)?(?:\.png)?", name)
+                if not match or match[1] not in required:
+                    continue
+                stage = match[1]
+                source = (tmp / attachment["exportedFileName"]).resolve()
+                if source.parent != tmp or stage in found:
+                    raise ValueError(f"Unexpected attachment for {stage}")
+                with source.open("rb") as stream:
+                    header = stream.read(24)
+                if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+                    raise ValueError(f"Expected a PNG window for {stage}")
+                if min(struct.unpack(">II", header[16:24])) < 100:
+                    raise ValueError(f"Empty or implausibly small game window for {stage}")
+                shutil.copyfile(source, destination / (stage + ".png"))
+                found.add(stage)
+    if complete and found != required:
+        raise ValueError(f"Missing game windows: {', '.join(sorted(required - found))}")
+    print(f"Exported {len(found)} game windows in {destination}")
+
+
+if __name__ == "__main__":
+    result, dest, group, outcome = sys.argv[1:]
+    export(Path(result).resolve(), Path(dest).resolve(), group, outcome == "0")

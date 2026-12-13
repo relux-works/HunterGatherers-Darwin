@@ -4,8 +4,16 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 cd "$root"
 mode=${1:-preflight}
-usage(){ echo "Usage: .scripts/apple/check-mac.sh preflight | macos | ios-build | ios-test [template-simulator-UUID]" >&2; exit 2; }
-case "$mode" in preflight|macos|ios-build) [[ $# -le 1 ]] || usage ;; ios-test) [[ $# -le 2 ]] || usage ;; *) usage ;; esac
+usage(){ echo "Usage: .scripts/apple/check-mac.sh preflight | macos | macos-visual | ios-build | ios-test [template-simulator-UUID]" >&2; exit 2; }
+case "$mode" in preflight|macos|macos-visual|ios-build) [[ $# -le 1 ]] || usage ;; ios-test) [[ $# -le 2 ]] || usage ;; *) usage ;; esac
+if [[ $mode == macos-visual ]]; then
+    [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == macOS ]] || {
+        echo "Desktop visual tests require a disposable GitHub-hosted macOS runner." >&2; exit 2
+    }
+    [[ ! -e "$HOME/Library/Containers/org.tundraclans.visual.app-macos" ]] || {
+        echo "The dedicated visual-test sandbox already exists. Select a fresh runner." >&2; exit 2
+    }
+fi
 for tool in xcgen xcodegen node swift; do command -v "$tool" >/dev/null || { echo "Missing $tool (see Docs/11_Apple_Shared_Tables.md)" >&2; exit 1; }; done
 mkdir -p "$root/.temp/apple"
 # A vendor's released Package.swift still uses a git@github.com URL for public Swift Collections.
@@ -22,9 +30,28 @@ swift test --package-path Modules/HunterGatherersCore --scratch-path "$root/.tem
 if [[ $mode == preflight ]]; then exit 0; fi
 [[ $(uname -s) == Darwin ]] || { echo "The Apple build steps require macOS and Xcode." >&2; exit 1; }
 scratch="$root/.temp/apple"
-base=(xcodebuild -project "$root/TundraClans.xcodeproj" -configuration Debug -scmProvider system -clonedSourcePackagesDirPath "$scratch/SourcePackages" -derivedDataPath "$scratch/DerivedData")
+derived="$scratch/DerivedData"
+if [[ $mode == macos-visual ]]; then derived="$scratch/MacVisualDerivedData"; fi
+base=(xcodebuild -project "$root/TundraClans.xcodeproj" -configuration Debug -scmProvider system -clonedSourcePackagesDirPath "$scratch/SourcePackages" -derivedDataPath "$derived")
+window_test() {
+    local group=$1 result=$2 status=0 export_status=0
+    shift 2
+    "$@" -parallel-testing-enabled NO -resultBundlePath "$result" test || status=$?
+    if [[ -d $result ]]; then
+        python3 "$root/.scripts/apple/export-windows.py" "$result" "$fixture/windows" "$group" "$status" || export_status=$?
+    else
+        export_status=1
+    fi
+    if (( status != 0 )); then return "$status"; fi
+    return "$export_status"
+}
 case "$mode" in
  macos) "${base[@]}" -scheme app-macos -destination 'platform=macOS' build ;;
+ macos-visual)
+   fixture=$(mktemp -d "$scratch/ui.XXXXXX")
+   window_test macos-local "$fixture/MacWindows.xcresult" "${base[@]}" -scheme app-macos-visual \
+       -destination 'platform=macOS' PROJECT_BUNDLE_ID_BASE=org.tundraclans.visual
+   ;;
  ios-build) "${base[@]}" -scheme app-ios -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build ;;
  ios-test)
    template=${2:-}
@@ -56,7 +83,12 @@ PYDEVICE
    for ((i=0;i<80;i++)); do [[ -s "$fixture/server-url" ]] && break; kill -0 "$fixture_pid"; sleep 0.1; done
    [[ -s "$fixture/server-url" ]]
    endpoint=$(cat "$fixture/server-url")
-   "${base[@]}" -scheme app-ios -testPlan TundraClans -destination "id=$serial" -resultBundlePath "$fixture/AppleTests.xcresult" test
-   "${base[@]}" -scheme app-ios-shared-table -destination "id=$serial" -parallel-testing-enabled NO -resultBundlePath "$fixture/RoomUI.xcresult" "TUNDRA_APPLE_TEST_SERVER=$endpoint" test
+   suite_status=0
+   "${base[@]}" -scheme app-ios -testPlan TundraClans -destination "id=$serial" -resultBundlePath "$fixture/AppleTests.xcresult" test || suite_status=$?
+   window_test ios-shared "$fixture/RoomUI.xcresult" "${base[@]}" -scheme app-ios-shared-table -destination "id=$serial" \
+       -only-testing:app-ios-room-ui-tests/SharedTableUITests "TUNDRA_APPLE_TEST_SERVER=$endpoint" || suite_status=$?
+   window_test ios-local "$fixture/LocalWindows.xcresult" "${base[@]}" -scheme app-ios-shared-table -destination "id=$serial" \
+       -only-testing:app-ios-room-ui-tests/VisualLocalWindowTests TUNDRA_VISUAL_CONTEXT=disposable-simulator || suite_status=$?
+   exit "$suite_status"
    ;;
 esac

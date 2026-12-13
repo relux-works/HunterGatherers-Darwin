@@ -2,7 +2,6 @@ import SwiftUI
 import Relux
 import HunterGatherersCore
 import HunterGatherersGameLoop
-import DeviceOrientationAPI
 import MultiplayerCore
 import MultiplayerAPI
 import MultiplayerSharePlay
@@ -26,8 +25,6 @@ extension UI.GameBoard {
         }
 
         @ObservedObject var state: GameBoardState
-        let orientation: DeviceOrientation
-        let onRequestSheetDetent: (PresentationDetent) -> Void
         @EnvironmentObject private var multiplayerState: MultiplayerState
         @StateObject private var groupStateObserver = GroupStateObserver()
         @State private var sharePlaySessionID: UUID = UUID()
@@ -105,7 +102,6 @@ extension UI.GameBoard {
                 canRemovePlayer: state.canRemovePlayer,
                 canAddPlayer: state.canAddPlayer,
                 canStartGame: state.canStartGame && !isMultiplayerConnected,
-                orientation: orientation,
                 hasSavedHotseatGame: hasSavedHotseatGame,
                 sharePlayStatusText: sharePlayStatusText(from: mpSnapshot, isSelected: isSharePlaySelected),
                 sharePlayParticipantCount: isSharePlaySelected ? participantCount : 0,
@@ -127,7 +123,6 @@ extension UI.GameBoard {
                 availableLobbyColors: availableLobbyColors,
                 onAddPlayer: addPlayer,
                 onRemovePlayer: removePlayer,
-                onUpdateName: updateName,
                 onUpdateColor: updateColor,
                 onUpdateSymbol: updateSymbol,
                 onStartGame: startGame,
@@ -144,7 +139,8 @@ extension UI.GameBoard {
                 onlineRoomCode: onlineRoomCode,
                 isOnlineConnecting: isOnlineConnecting,
                 isInOnlineSession: isOnlineConnected,
-                canStartOnlineMatch: isOnlineSelected && canStartMultiplayerMatch
+                canStartOnlineMatch: isOnlineSelected && canStartMultiplayerMatch,
+                state: state
             )
             .task(id: isSharePlayConnected) {
                 hasSavedHotseatGame = await EntryPoint.hasSavedHotseatGame()
@@ -165,10 +161,6 @@ extension UI.GameBoard {
             }
         }
 
-        private func updateName(id: UUID, name: String) {
-            Task { await actions { UI.GameBoard.Action.updatePlayerName(id: id, name: name) } }
-        }
-
         private func updateColor(id: UUID, color: PlayerColor) {
             Task { await actions { UI.GameBoard.Action.updatePlayerColor(id: id, color: color) } }
         }
@@ -177,19 +169,23 @@ extension UI.GameBoard {
             Task { await actions { UI.GameBoard.Action.updatePlayerSymbol(id: id, symbol: symbol) } }
         }
 
-        private func startGame() {
-            guard state.canStartGame else { return }
-            let ruleset = UserDefaults.standard.string(forKey:GameBoardPreferenceKey.sharedRuleset.rawValue).flatMap(GameRuleset.init(rawValue:)) ?? .classic
-            state.prepareArtwork(for:ruleset)
-            let configs = state.setupPlayers
-            Task {
-                await EntryPoint.startGame(with: configs)
-            }
+        private func startGame(_ clans: [PlayerConfig], _ rules: GameRuleset, _ edition: TileDatabaseMode, _ replace: Bool) async throws {
+            guard state.isSetupPhase, state.canStartGame, !multiplayerConnectionInfo.isConnected else { throw CampSaveError.sessionChanged }
+            try await EntryPoint.startGame(with: clans, rules: rules, resourceName: edition.filename,
+                                           replacing: replace, beforeStart: {
+                state.setupPlayers = clans
+                state.databaseMode = edition
+                state.prepareArtwork(for: rules)
+            })
         }
 
         private func continueSavedHotseatGame() {
             Task { @MainActor in
-                await EntryPoint.continueSavedHotseatGame()
+                guard state.isSetupPhase, !multiplayerConnectionInfo.isConnected else { return }
+                await EntryPoint.continueSavedHotseatGame { save, profiles in
+                    state.setupPlayers = profiles ?? save.setup.players.map { PlayerConfig(color: $0.id) }
+                    state.prepareArtwork(for: save.setup.ruleset)
+                }
                 hasSavedHotseatGame = await EntryPoint.hasSavedHotseatGame()
             }
         }
@@ -311,6 +307,8 @@ extension UI.GameBoard {
         case sharePlay
         case online
         case savedGames
+        case guide
+        case settings
     }
 
     struct PlayerSetupView: View {
@@ -319,7 +317,6 @@ extension UI.GameBoard {
         let canRemovePlayer: Bool
         let canAddPlayer: Bool
         let canStartGame: Bool
-        let orientation: DeviceOrientation
         let hasSavedHotseatGame: Bool
         let sharePlayStatusText: String
         let sharePlayParticipantCount: Int
@@ -341,10 +338,9 @@ extension UI.GameBoard {
         let availableLobbyColors: [PlayerColor]
         let onAddPlayer: () -> Void
         let onRemovePlayer: (UUID) -> Void
-        let onUpdateName: (UUID, String) -> Void
         let onUpdateColor: (UUID, PlayerColor) -> Void
         let onUpdateSymbol: (UUID, String) -> Void
-        let onStartGame: () -> Void
+        let onStartGame: ([PlayerConfig], GameRuleset, TileDatabaseMode, Bool) async throws -> Void
         let onContinueSavedHotseatGame: () -> Void
         let onDiscardSavedHotseatGame: () -> Void
         let onStartSharePlay: () -> Void
@@ -360,35 +356,45 @@ extension UI.GameBoard {
         let isInOnlineSession: Bool
         let canStartOnlineMatch: Bool
 
+        @ObservedObject var state: GameBoardState
+        @EnvironmentObject private var sharedTable: SharedTablePresentation
+        @EnvironmentObject private var multiplayer: MultiplayerState
+        @Environment(\.locale) private var locale
+        @AppStorage(GameBoardPreferenceKey.sharedRuleset.rawValue) private var ruleset = GameRuleset.tundra.rawValue
         @State private var navigationPath: [SetupRoute] = []
+        #if os(macOS)
+        @Environment(\.openSettings) private var openMacSettings
+        @Environment(\.openWindow) private var openWindow
+        #endif
+
+        private var appleTransportIsActive: Bool {
+            switch multiplayer.snapshot.connection {
+            case .connecting, .connected: true
+            case .idle, .disconnected: false
+            }
+        }
 
         var body: some View {
             NavigationStack(path: $navigationPath) {
-                ModeSelectionView(
-                    playerCount: players.count,
-                    sharePlayStatusText: sharePlayStatusText,
-                    sharePlayParticipantCount: sharePlayParticipantCount,
-                    isSharePlayConnected: isSharePlayConnected,
-                    hasSavedHotseatGame: hasSavedHotseatGame
-                )
-                .navigationTitle("Game Setup")
-                .platformNavigationBarTitleDisplayMode(.large)
+                CampHome(ruleset: $ruleset, hasSave: hasSavedHotseatGame,
+                         canOpenShared: !appleTransportIsActive,
+                         startLocal: { navigationPath.append(.hotseat) }, openShared: sharedTable.show,
+                         resume: onContinueSavedHotseatGame, savedGames: { navigationPath.append(.savedGames) },
+                         openGuide: showGuide, openSettings: showSettings,
+                         openSharePlay: { navigationPath.append(.sharePlay) }, openRelay: { navigationPath.append(.online) })
+                .navigationTitle("Tundra Clans")
+                #if os(iOS)
+                .toolbar(.hidden, for: .navigationBar)
+                #endif
                 .navigationDestination(for: SetupRoute.self) { route in
                     switch route {
+                    case .guide: CampGuide().platformNavigationBarTitleDisplayMode(.inline)
+                    case .settings: CampSettings(state: state).platformNavigationBarTitleDisplayMode(.inline)
                     case .hotseat:
-                        HotseatSetupView(
-                            players: players,
-                            availableColorsProvider: availableColorsProvider,
-                            canRemovePlayer: canRemovePlayer,
-                            canAddPlayer: canAddPlayer,
-                            canStartGame: canStartGame,
-                            onAddPlayer: onAddPlayer,
-                            onRemovePlayer: onRemovePlayer,
-                            onUpdateName: onUpdateName,
-                            onUpdateColor: onUpdateColor,
-                            onUpdateSymbol: onUpdateSymbol,
-                            onStartGame: onStartGame
-                        )
+                        CampLocalSetup(players: players, availableColors: availableColorsProvider,
+                            canRemove: canRemovePlayer, canAdd: canAddPlayer, canStart: canStartGame,
+                            add: onAddPlayer, remove: onRemovePlayer, changeColor: onUpdateColor,
+                            changeSymbol: onUpdateSymbol, begin: onStartGame, ruleset: $ruleset, edition: state.databaseMode)
                     case .sharePlay:
                         SharePlaySetupView(
                             sharePlayStatusText: sharePlayStatusText,
@@ -450,278 +456,31 @@ extension UI.GameBoard {
                     }
                 }
             }
+            .tint(CampStyle.gold).preferredColorScheme(.dark)
+            #if os(macOS)
+            .focusedSceneValue(\.campNewGame, navigationPath.isEmpty && !appleTransportIsActive ? { navigationPath.append(.hotseat) } : nil)
+            #endif
+        }
+
+        private func showGuide() {
+            #if os(macOS)
+            openWindow(id: "camp.guide")
+            #else
+            navigationPath.append(.guide)
+            #endif
+        }
+
+        private func showSettings() {
+            #if os(macOS)
+            openMacSettings()
+            #else
+            navigationPath.append(.settings)
+            #endif
         }
     }
 }
 
-// MARK: - Setup Flow Views
-
 extension UI.GameBoard.PlayerSetupView {
-    struct ModeSelectionView: View {
-        @EnvironmentObject private var multiplayer: MultiplayerState
-        private var appleTransportIsActive: Bool {
-            switch multiplayer.snapshot.connection {
-            case .connecting, .connected: return true
-            case .idle, .disconnected: return false
-            }
-        }
-        @EnvironmentObject private var sharedTable: SharedTablePresentation
-        let playerCount: Int
-        let sharePlayStatusText: String
-        let sharePlayParticipantCount: Int
-        let isSharePlayConnected: Bool
-        let hasSavedHotseatGame: Bool
-
-        var body: some View {
-            let appVersionText = Self.appVersionText()
-            ScrollView {
-                VStack(spacing: 16) {
-                    AppleCampBanner()
-                    Button {
-                        sharedTable.show()
-                    } label: {
-                        Label("Shared table · Web, Android & Apple", systemImage: "person.3.sequence.fill")
-                            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(appleTransportIsActive)
-                    .accessibilityIdentifier("shared.entry")
-                    ModeCard(
-                        title: "Hot-seat",
-                        subtitle: "Pass & play on one device • \(playerCount) players",
-                        systemImage: "person.2.fill",
-                        tint: .blue,
-                        route: .hotseat
-                    )
-
-                    ModeCard(
-                        title: "SharePlay",
-                        subtitle: sharePlaySubtitle,
-                        systemImage: "shareplay",
-                        tint: .indigo,
-                        route: .sharePlay
-                    )
-
-                    ModeCard(
-                        title: "Classic Apple relay",
-                        subtitle: "Join an earlier Apple-only relay table",
-                        systemImage: "network",
-                        tint: .teal,
-                        route: .online
-                    )
-
-                    SavedGamesEntry(isEnabled: hasSavedHotseatGame)
-                }
-                .padding()
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 8) {
-                    Divider()
-                    Footer(
-                        appVersionText: appVersionText,
-                        protocolVersion: MultiplayerProtocolVersion.current,
-                        authorCreditText: Self.authorCreditText
-                    )
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 12)
-                .background(.ultraThinMaterial)
-            }
-        }
-
-        private var sharePlaySubtitle: String {
-            if isSharePlayConnected {
-                return "\(sharePlayStatusText) • \(sharePlayParticipantCount) players"
-            }
-            return "Play online with friends in FaceTime"
-        }
-
-	        private static var authorCreditText: String {
-	            "Game by Ivan Oparin and Alesia Cherniavskaia"
-	        }
-
-        private static func appVersionText(bundle: Bundle = .main) -> String {
-            let shortVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-
-            let versionText = shortVersion?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let buildText = build?.trimmingCharacters(in: .whitespacesAndNewlines)
-
-            let resolvedVersion = (versionText?.isEmpty == false) ? (versionText ?? "") : "0"
-            guard let buildText, buildText.isEmpty == false else { return resolvedVersion }
-            return "\(resolvedVersion) (\(buildText))"
-        }
-
-        private struct Footer: View {
-            let appVersionText: String
-            let protocolVersion: Int
-            let authorCreditText: String
-
-            var body: some View {
-                VStack(spacing: 2) {
-                    Text("v\(appVersionText) • Multiplayer protocol \(protocolVersion)")
-                    // Author credit hidden for now (kept plumbed for easy restore).
-                    // Text(authorCreditText)
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-            }
-        }
-    }
-
-    struct ModeCard: View {
-        let title: String
-        let subtitle: String
-        let systemImage: String
-        let tint: Color
-        let route: UI.GameBoard.SetupRoute
-
-        var body: some View {
-            NavigationLink(value: route) {
-                HStack(spacing: 14) {
-                    Image(systemName: systemImage)
-                        .font(.title2)
-                        .foregroundColor(.white)
-                        .frame(width: 44, height: 44)
-                        .background(tint)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(LocalizedStringKey(title))
-                            .font(.headline)
-                        Text(LocalizedStringKey(subtitle))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.body.weight(.semibold))
-                        .foregroundColor(.secondary)
-                }
-                .padding(16)
-                .background(Color.appSecondarySystemBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(tint.opacity(0.18), lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    struct SavedGamesEntry: View {
-        let isEnabled: Bool
-
-        var body: some View {
-            NavigationLink(value: UI.GameBoard.SetupRoute.savedGames) {
-                HStack(spacing: 12) {
-                    Image(systemName: "tray.full.fill")
-                        .font(.title3)
-                        .foregroundColor(.secondary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.secondary.opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Saved Games")
-                            .font(.headline)
-                        Text(isEnabled ? "Continue where you left off" : "No unfinished games")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.body.weight(.semibold))
-                        .foregroundColor(.secondary.opacity(isEnabled ? 1 : 0.2))
-                }
-                .padding(16)
-                .background(Color.appSecondarySystemBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-            }
-            .buttonStyle(.plain)
-            .disabled(!isEnabled)
-            .opacity(isEnabled ? 1 : 0.4)
-        }
-    }
-
-    struct HotseatSetupView: View {
-        let players: [UI.GameBoard.PlayerConfig]
-        let availableColorsProvider: (PlayerColor) -> [PlayerColor]
-        let canRemovePlayer: Bool
-        let canAddPlayer: Bool
-        let canStartGame: Bool
-        let onAddPlayer: () -> Void
-        let onRemovePlayer: (UUID) -> Void
-        let onUpdateName: (UUID, String) -> Void
-        let onUpdateColor: (UUID, PlayerColor) -> Void
-        let onUpdateSymbol: (UUID, String) -> Void
-        let onStartGame: () -> Void
-
-        @AppStorage(GameBoardPreferenceKey.sharedRuleset.rawValue) private var ruleset = GameRuleset.classic.rawValue
-
-        var body: some View {
-            ScrollView {
-                VStack(spacing: 20) {
-                    Picker("Ruleset", selection: $ruleset) {
-                        Text("HG Classic").tag(GameRuleset.classic.rawValue)
-                        Text("Tundra Clans").tag(GameRuleset.tundra.rawValue)
-                    }
-                    .pickerStyle(.segmented)
-                    if ruleset == GameRuleset.tundra.rawValue {
-                        Text("Your first hut becomes a winter camp. Each neighboring tile scores one extra point at the end.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    PlayerListSection(
-                        players: players,
-                        availableColorsProvider: availableColorsProvider,
-                        canRemovePlayer: canRemovePlayer,
-                        canAddPlayer: canAddPlayer,
-                        onAddPlayer: onAddPlayer,
-                        onRemovePlayer: onRemovePlayer,
-                        onUpdateName: onUpdateName,
-                        onUpdateColor: onUpdateColor,
-                        onUpdateSymbol: onUpdateSymbol
-                    )
-                }
-                .padding()
-            }
-            .navigationTitle("Hot-seat")
-            .platformNavigationBarTitleDisplayMode(.inline)
-            #if os(iOS)
-            .toolbar {
-                ToolbarItem(placement: .bottomBar) {
-                    StartGameButton(
-                        canStartGame: canStartGame,
-                        playerCount: players.count,
-                        onStart: onStartGame
-                    )
-                }
-            }
-            #else
-            // macOS has no bottom toolbar; pin the Start CTA to the bottom of the content.
-            .safeAreaInset(edge: .bottom) {
-                StartGameButton(
-                    canStartGame: canStartGame,
-                    playerCount: players.count,
-                    onStart: onStartGame
-                )
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .background(.bar)
-            }
-            #endif
-        }
-    }
-
     struct OnlineSetupView: View {
         let isInSession: Bool
         let isConnecting: Bool
@@ -1212,7 +971,7 @@ extension UI.GameBoard.PlayerSetupView.SharePlayLobbySection {
                     onSelect: onUpdateColor
                 )
 
-                UI.GameBoard.PlayerSetupView.PlayerConfigRow.NameField(
+                CampLobbyNameField(
                     name: displayName,
                     accentColor: (preferredColor?.tint ?? .indigo),
                     onCommit: onUpdateName
@@ -1486,245 +1245,3 @@ private struct SharePlayInviteSheet: View {
     }
 }
 #endif
-
-// MARK: - Player List Section
-
-extension UI.GameBoard.PlayerSetupView {
-    struct PlayerListSection: View {
-        let players: [UI.GameBoard.PlayerConfig]
-        let availableColorsProvider: (PlayerColor) -> [PlayerColor]
-        let canRemovePlayer: Bool
-        let canAddPlayer: Bool
-        let onAddPlayer: () -> Void
-        let onRemovePlayer: (UUID) -> Void
-        let onUpdateName: (UUID, String) -> Void
-        let onUpdateColor: (UUID, PlayerColor) -> Void
-        let onUpdateSymbol: (UUID, String) -> Void
-
-        var body: some View {
-            VStack(spacing: 12) {
-                ForEach(players) { config in
-                    PlayerConfigRow(
-                        config: config,
-                        availableColors: availableColorsProvider(config.color),
-                        canRemove: canRemovePlayer,
-                        onRemove: { onRemovePlayer(config.id) },
-                        onUpdateName: { onUpdateName(config.id, $0) },
-                        onUpdateColor: { onUpdateColor(config.id, $0) },
-                        onUpdateSymbol: { onUpdateSymbol(config.id, $0) }
-                    )
-                    .transition(.asymmetric(
-                        insertion: .scale(scale: 0.8).combined(with: .opacity),
-                        removal: .scale(scale: 0.8).combined(with: .opacity)
-                    ))
-                }
-
-                if canAddPlayer {
-                    AddPlayerButton(onAdd: onAddPlayer)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                }
-            }
-        }
-    }
-
-    struct AddPlayerButton: View {
-        let onAdd: () -> Void
-
-        var body: some View {
-            Button(action: onAdd) {
-                HStack {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.title2)
-                    Text("Add Player")
-                        .font(.headline)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(Color.green.opacity(0.15))
-                .foregroundColor(.green)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.green.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [6]))
-                )
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
-// MARK: - Start Game Button
-
-extension UI.GameBoard.PlayerSetupView {
-    struct StartGameButton: View {
-        let canStartGame: Bool
-        let playerCount: Int
-        let onStart: () -> Void
-
-        var body: some View {
-            Button(action: onStart) {
-                HStack(spacing: 8) {
-                    Image(systemName: "play.fill")
-                    Text("Start Local Game")
-                    Text("(\(playerCount) players)")
-                        .foregroundColor(.white.opacity(0.7))
-                }
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.blue)
-            .disabled(!canStartGame)
-        }
-    }
-}
-
-// MARK: - Player Config Row
-
-extension UI.GameBoard.PlayerSetupView {
-    struct PlayerConfigRow: View {
-        let config: UI.GameBoard.PlayerConfig
-        let availableColors: [PlayerColor]
-        let canRemove: Bool
-        let onRemove: () -> Void
-        let onUpdateName: (String) -> Void
-        let onUpdateColor: (PlayerColor) -> Void
-        let onUpdateSymbol: (String) -> Void
-
-        var body: some View {
-            HStack(spacing: 12) {
-                ColorPicker(
-                    selectedColor: config.color,
-                    availableColors: availableColors,
-                    onSelect: onUpdateColor
-                )
-
-                NameField(
-                    name: config.name,
-                    accentColor: config.color.tint,
-                    onCommit: onUpdateName
-                )
-
-                SymbolPicker(
-                    selectedSymbol: config.symbol,
-                    tintColor: config.color.tint,
-                    onSelect: onUpdateSymbol
-                )
-
-                if canRemove {
-                    RemoveButton(onRemove: onRemove)
-                }
-            }
-            .padding(14)
-            .background(config.color.tint.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(config.color.tint.opacity(0.25), lineWidth: 1)
-            )
-        }
-    }
-}
-
-// MARK: - Player Config Row Components
-
-extension UI.GameBoard.PlayerSetupView.PlayerConfigRow {
-    struct ColorPicker: View {
-        let selectedColor: PlayerColor
-        let availableColors: [PlayerColor]
-        let onSelect: (PlayerColor) -> Void
-
-        var body: some View {
-            Menu {
-                ForEach(availableColors, id: \.self) { color in
-                    Button { onSelect(color) } label: {
-                        Label(color.defaultName, systemImage: "circle.fill")
-                            .foregroundColor(color.tint)
-                    }
-                }
-            } label: {
-                Circle()
-                    .fill(selectedColor.tint)
-                    .frame(width: 40, height: 40)
-                    .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 2))
-                    .shadow(color: selectedColor.tint.opacity(0.4), radius: 4, y: 2)
-            }
-        }
-    }
-
-    struct NameField: View {
-        let name: String
-        let accentColor: Color
-        let onCommit: (String) -> Void
-
-        @State private var editingName: String = ""
-        @FocusState private var isFocused: Bool
-
-        var body: some View {
-            TextField("Player Name", text: $editingName)
-                .font(.body.weight(.medium))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Color.appSystemBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(isFocused ? accentColor : Color.secondary.opacity(0.2), lineWidth: isFocused ? 2 : 1)
-                )
-                .focused($isFocused)
-                .onAppear { editingName = name }
-                .onChange(of: name) { _, newValue in editingName = newValue }
-                .onChange(of: isFocused) { _, focused in
-                    if !focused && editingName != name {
-                        onCommit(editingName)
-                    }
-                }
-                .onSubmit {
-                    if editingName != name {
-                        onCommit(editingName)
-                    }
-                }
-                .animation(.easeInOut(duration: 0.15), value: isFocused)
-        }
-    }
-
-    struct SymbolPicker: View {
-        let selectedSymbol: String
-        let tintColor: Color
-        let onSelect: (String) -> Void
-
-        var body: some View {
-            Menu {
-                ForEach(UI.GameBoard.PlayerConfig.symbols, id: \.self) { symbol in
-                    Button { onSelect(symbol) } label: {
-                        Label(symbol, systemImage: symbol)
-                    }
-                }
-            } label: {
-                Image(systemName: selectedSymbol)
-                    .font(.title2)
-                    .foregroundColor(tintColor)
-                    .frame(width: 40, height: 40)
-                    .background(Color.appSystemBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-        }
-    }
-
-    struct RemoveButton: View {
-        let onRemove: () -> Void
-
-        var body: some View {
-            Button(action: onRemove) {
-                Image(systemName: "trash.fill")
-                    .font(.body)
-                    .foregroundColor(.red.opacity(0.8))
-                    .frame(width: 40, height: 40)
-                    .background(Color.red.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}

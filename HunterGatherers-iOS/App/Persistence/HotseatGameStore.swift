@@ -1,7 +1,21 @@
 import Foundation
 import HunterGatherersGameLoop
 
+enum CampSaveError: Error { case existingTable, sessionChanged }
+
 actor HotseatGameStore {
+    // Keep the original HotseatSave keys at the top level, readable by older
+    // installations. Clan names and emblems belong to the same atomic record.
+    private struct Roster: Codable { let campPlayers: [UI.GameBoard.PlayerConfig]? }
+    private struct Record: Encodable {
+        let game: HotseatSave
+        let players: [UI.GameBoard.PlayerConfig]?
+        func encode(to encoder: any Encoder) throws {
+            try game.encode(to: encoder)
+            try Roster(campPlayers: players).encode(to: encoder)
+        }
+    }
+
     private enum Keys {
         static let hotseatSave = "com.tundraclans.huntergatherers.hotseat.save"
     }
@@ -32,7 +46,16 @@ actor HotseatGameStore {
     }
 
     func save(_ save: HotseatSave) {
-        guard let data = try? encoder.encode(save) else { return }
+        try? persist(save, players: savedPlayers())
+    }
+
+    func savedPlayers() -> [UI.GameBoard.PlayerConfig]? {
+        guard let data = defaults.data(forKey: Keys.hotseatSave) else { return nil }
+        return (try? decoder.decode(Roster.self, from: data))?.campPlayers
+    }
+
+    private func persist(_ game: HotseatSave, players: [UI.GameBoard.PlayerConfig]?) throws {
+        let data = try encoder.encode(Record(game: game, players: players))
         defaults.set(data, forKey: Keys.hotseatSave)
     }
 
@@ -41,7 +64,12 @@ actor HotseatGameStore {
     }
 
     func startNewGame(setup: GameSetup) {
-        save(.init(setup: setup, moves: []))
+        try? persist(.init(setup: setup, moves: []), players: nil)
+    }
+
+    func startConfiguredGame(setup: GameSetup, players: [UI.GameBoard.PlayerConfig], replacing: Bool) throws {
+        guard replacing || !hasSave() else { throw CampSaveError.existingTable }
+        try persist(.init(setup: setup, moves: []), players: players)
     }
 
     func appendMove(_ move: HotseatMove) {

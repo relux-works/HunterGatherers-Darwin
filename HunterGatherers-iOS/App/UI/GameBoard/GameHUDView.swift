@@ -29,429 +29,88 @@ extension UI.GameBoard {
 	        let onReturnMeeple: (ShamanTarget) -> Void
 	        let onFoldSheet: () -> Void
 
+        @Environment(\.locale) private var locale
+        private func t(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
+        private var names: [PlayerColor: String] {
+            state.setupPlayers.reduce(into: multiplayerHUD?.playerDisplayNames ?? [:]) { result, config in
+                if result[config.color] == nil { result[config.color] = config.name }
+            }
+        }
+        private func name(_ color: PlayerColor) -> String { CampTablePresentation.name(color, overrides: names, locale: locale) }
+
         var body: some View {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 22) {
                     if let overlay = multiplayerHUD?.pauseOverlay {
-                        MultiplayerPauseBanner(overlay: overlay, onEndMatch: onEndMatch)
+                        Label(overlay.title, systemImage: "pause.circle").font(.headline)
+                        Text(overlay.detail).font(.subheadline)
                     }
-
-                    if shouldShowMeepleActions, state.phase == .meepleAction, let options = state.meepleOptions {
-                        meepleActionSection(options: options)
+                    if !state.players.isEmpty { standings }
+                    if state.phase != .setup { decks }
+                    if let event = state.lastScoreEvent, !event.winners.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(t("Last score", "Последние очки"), systemImage: "sparkles").foregroundStyle(CampStyle.gold)
+                            Text("\(CampTablePresentation.featureName(event.featureType, locale: locale)) · +\(event.totalPoints)").font(.headline)
+                            Text(event.winners.map(name).joined(separator: ", ")).foregroundStyle(CampStyle.muted)
+                        }.font(.subheadline)
                     }
-
-                    scoreboardSection
-
-                    Divider()
-
-                    deckSection
-
-                    if multiplayerHUD != nil {
-                        Divider()
-                        multiplayerControlsSection
+                    if shouldShowMeepleActions, state.phase == .meepleAction, let options = state.meepleOptions, !options.shamanTargets.isEmpty {
+                        Button {
+                            state.isShamanSelectionActive.toggle()
+                            if state.isShamanSelectionActive { onFoldSheet() }
+                        } label: { Label(state.isShamanSelectionActive ? t("Cancel recall", "Отменить возврат") : t("Recall a clan member", "Вернуть жителя"), systemImage: "arrow.uturn.backward") }
+                        .buttonStyle(CampTableButton()).disabled(!isInputEnabled)
                     }
-
-                    if let bonus = state.bonusStatus {
-                        bonusBanner(for: bonus)
+                    if let hud = multiplayerHUD {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("SharePlay").font(CampStyle.heading(21))
+                            Button(t("Reconnect to table", "Обновить стол"), action: onForceResync)
+                            Button(hud.isLocalHost ? t("End SharePlay", "Завершить SharePlay") : t("Leave SharePlay", "Выйти из SharePlay"), action: onLeaveSession)
+                            if hud.isLocalHost { Button(t("End this match", "Завершить партию"), role: .destructive, action: onEndMatch) }
+                        }.buttonStyle(CampTableButton())
                     }
-
-                    if let scoreEvent = state.lastScoreEvent {
-                        lastScoreEventView(scoreEvent)
-                    }
-
-                    if GameBoardLogic.shouldShowFinalScoring(state.phase) {
-                        finalScoringIndicator
-                    }
-                }
-                .padding()
-            }
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            }.foregroundStyle(CampStyle.paper).background(CampStyle.surface)
         }
 
-        private struct MultiplayerPauseBanner: View {
-            let overlay: MultiplayerPauseOverlayInfo
-            let onEndMatch: () -> Void
-
-            var body: some View {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Image(systemName: overlay.isHostDisconnected ? "crown.fill" : "person.crop.circle.badge.xmark")
-                            .foregroundColor(.yellow)
-                        Text(overlay.title)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                    }
-
-                    Text(overlay.detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    HStack(spacing: 12) {
-                        Button("Wait") {}
-                            .buttonStyle(.bordered)
-                            .tint(.gray)
-
-                        Button("End Match", action: onEndMatch)
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
-                    }
-                }
-                .padding(12)
-                .background(
-                    LinearGradient(
-                        colors: [Color.orange.opacity(0.35), Color.red.opacity(0.25)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-        }
-
-        @ViewBuilder
-        private var multiplayerControlsSection: some View {
-            if let multiplayerHUD {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Multiplayer")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-
-                    if multiplayerHUD.isLocalHost {
-                        Button(role: .destructive, action: onEndMatch) {
-                            Label("End Match (Everyone)", systemImage: "xmark.circle.fill")
-                                .frame(maxWidth: .infinity)
+        private var standings: some View {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(state.phase == .finalScoring ? t("Final scores", "Итоги партии") : t("Clans", "Кланы"))
+                    .font(CampStyle.heading(27)).accessibilityAddTraits(.isHeader)
+                ForEach(Array(state.players.enumerated()), id: \.element.id) { index, player in
+                    let active = index == state.activePlayerIndex && state.phase != .finalScoring
+                    let winner = state.phase == .finalScoring && player.score == state.players.map(\.score).max()
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(systemName: winner ? "crown.fill" : active ? "location.north.fill" : "diamond.fill")
+                                .font(.caption).foregroundStyle(player.id.tint).accessibilityHidden(true)
+                            Text(name(player.id)).font(.headline).foregroundStyle(CampStyle.paper)
+                            Spacer(minLength: 4)
+                            Text("\(player.score)").font(CampStyle.heading(26)).monospacedDigit().foregroundStyle(CampStyle.gold)
+                                .accessibilityLabel(t("\(player.score) points", "Очки: \(player.score)"))
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
-                    }
-
-                    Button(role: .destructive, action: onLeaveSession) {
-                        Label(
-                            multiplayerHUD.isLocalHost ? "End SharePlay (Everyone)" : "Leave SharePlay",
-                            systemImage: "rectangle.portrait.and.arrow.right"
-                        )
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-
-                    // Manual recovery escape hatch for SharePlay delivery/participant-event glitches.
-                    Button(action: onForceResync) {
-                        Label("Force Resync", systemImage: "arrow.triangle.2.circlepath")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Text(
-                        multiplayerHUD.isLocalHost
-                            ? "Ends the SharePlay session for everyone."
-                            : "Leaving pauses the match for other players until you reconnect or the host ends the match."
-                    )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text("Force Resync restarts your local match state from the host's authoritative log.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            if active { Text(t("Playing", "Ходит")).foregroundStyle(CampStyle.gold) }
+                            if winner { Text(t("Winner", "Победа")).foregroundStyle(CampStyle.gold) }
+                            Label("\(player.inventory.meepleCount)", systemImage: "person.fill").accessibilityLabel(t("Clan members: \(player.inventory.meepleCount)", "Жители: \(player.inventory.meepleCount)"))
+                            Label("\(player.inventory.hutCount)", systemImage: "tent.fill").accessibilityLabel(t("Huts: \(player.inventory.hutCount)", "Хижины: \(player.inventory.hutCount)"))
+                        }.font(.caption).foregroundStyle(CampStyle.muted)
+                    }.padding(10).background(active ? CampStyle.raised : CampStyle.night.opacity(0.48), in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
 
-        // MARK: - Meeple Action Section
-
-        private func meepleActionSection(options: MeeplePlacementOptions) -> some View {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Place Follower")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    inventoryBadges(options: options)
+        private var decks: some View {
+            let info = GameBoardLogic.deckDisplay(deckState: state.deckState, currentTile: state.currentTile, activePlayerColor: nil)
+            return VStack(alignment: .leading, spacing: 9) {
+                Text(t("Draw piles", "Колоды")).font(CampStyle.heading(21)).accessibilityAddTraits(.isHeader)
+                HStack(alignment: .top, spacing: 8) {
+                    DeckStackView(type: .regular, remaining: info.remainingRegular, total: info.totalRegular, inHand: info.inHandRegular, isActive: !info.isBonus)
+                    DeckStackView(type: .menhir, remaining: info.remainingMenhir, total: info.totalMenhir, inHand: info.inHandMenhir, isActive: info.isBonus)
                 }
-
-                actionButtons(options: options)
+                if info.isBonus { Text(t("Menhir bonus turn", "Дополнительный ход за менгир")).font(.caption.weight(.medium)).foregroundStyle(CampStyle.gold) }
             }
-            .padding(12)
-            .background(
-                LinearGradient(
-                    colors: [Color.blue.opacity(0.4), Color.purple.opacity(0.3)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-
-        private func inventoryBadges(options: MeeplePlacementOptions) -> some View {
-            HStack(spacing: 12) {
-                Label("\(options.inventory.meepleCount)", systemImage: "person.fill")
-                    .font(.caption)
-                    .foregroundStyle(options.inventory.meepleCount > 0 ? Color.primary : Color.secondary)
-                Label("\(options.inventory.hutCount)", systemImage: "house.fill")
-                    .font(.caption)
-                    .foregroundStyle(options.inventory.hutCount > 0 ? Color.primary : Color.secondary)
-            }
-        }
-
-	        private func actionButtons(options: MeeplePlacementOptions) -> some View {
-	            VStack(alignment: .leading, spacing: 8) {
-	                if !options.shamanTargets.isEmpty {
-	                    Button(action: toggleShamanSelection) {
-	                        Label(
-	                            state.isShamanSelectionActive ? "Cancel" : "Shaman",
-	                            systemImage: state.isShamanSelectionActive ? "xmark.circle" : "person.crop.circle.badge.xmark"
-	                        )
-	                            .frame(maxWidth: .infinity)
-	                    }
-	                    .buttonStyle(.bordered)
-	                    .tint(state.isShamanSelectionActive ? .gray : .purple)
-	                    .disabled(!isInputEnabled)
-	                }
-
-	                if state.isShamanSelectionActive {
-	                    Text("Tap a highlighted meeple on the board to return it.")
-	                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-
-	        // MARK: - Meeple Action Helpers
-
-	        private func returnMeeple(_ target: ShamanTarget) {
-	            guard isInputEnabled else { return }
-	            foldSheet()
-	            onReturnMeeple(target)
-        }
-
-        private func toggleShamanSelection() {
-            guard isInputEnabled else { return }
-            withAnimation(.easeInOut(duration: 0.2)) {
-                state.isShamanSelectionActive.toggle()
-            }
-            if state.isShamanSelectionActive {
-                foldSheet()
-            }
-        }
-
-        private func foldSheet() {
-            onFoldSheet()
-        }
-
-        // MARK: - Scoreboard Section
-
-        private var scoreboardSection: some View {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Scores")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Spacer()
-
-                    if let multiplayerHUD, let hostName = multiplayerHUD.hostDisplayName {
-                        Label(multiplayerHUD.isLocalHost ? "Host: You" : "Host: \(hostName)", systemImage: "crown.fill")
-                            .font(.caption)
-                            .foregroundColor(.yellow)
-                    }
-                }
-
-                ForEach(Array(state.players.enumerated()), id: \.offset) { entry in
-                    scoreboardRow(for: entry.element, index: entry.offset)
-                }
-            }
-        }
-
-        private func scoreboardRow(for player: Player, index: Int) -> some View {
-            let vm = GameBoardLogic.scoreRows(
-                players: state.players,
-                activeIndex: state.activePlayerIndex,
-                scoreDeltas: state.scoreDeltas,
-                displayNameOverrides: multiplayerHUD?.playerDisplayNames ?? [:]
-            )[index]
-
-            let isHost = (multiplayerHUD?.hostPlayerColor == vm.color)
-            let isLocalPlayer = (multiplayerHUD?.localPlayerColor == vm.color)
-
-            return VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(vm.color.tint)
-                        .frame(width: 10, height: 10)
-                    HStack(spacing: 6) {
-                        Text(vm.displayName)
-                            .foregroundStyle(.primary)
-                            .fontWeight(vm.isActive ? .bold : .regular)
-
-                        if isHost {
-                            Image(systemName: "crown.fill")
-                                .font(.caption)
-                                .foregroundColor(.yellow)
-                        }
-
-                        if isLocalPlayer {
-                            Text("You")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.primary.opacity(0.12))
-                                .clipShape(Capsule())
-                        }
-                    }
-                    Spacer()
-                    Text("\(vm.score)")
-                        .foregroundStyle(.primary)
-                        .fontWeight(.semibold)
-                    if let delta = vm.delta, delta != 0 {
-                        Text(delta > 0 ? "+\(delta)" : "\(delta)")
-                            .font(.caption)
-                            .foregroundColor(delta > 0 ? .green : .red)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    inventoryInlineBadges(for: player.inventory)
-                }
-                ProgressView(value: vm.progress, total: 1.0)
-                    .progressViewStyle(.linear)
-                    .tint(vm.color.tint)
-            }
-            .padding(8)
-            .background(Color.primary.opacity(vm.isActive ? 0.12 : 0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-        }
-
-        private func inventoryInlineBadges(for inventory: PlayerInventory) -> some View {
-            HStack(spacing: 10) {
-                HStack(spacing: 3) {
-                    Image(systemName: "person.fill")
-                    Text("\(inventory.meepleCount)")
-                }
-                .foregroundStyle(inventory.meepleCount > 0 ? Color.secondary : Color.secondary.opacity(0.45))
-
-                HStack(spacing: 3) {
-                    Image(systemName: "house.fill")
-                    Text("\(inventory.hutCount)")
-                }
-                .foregroundStyle(inventory.hutCount > 0 ? Color.secondary : Color.secondary.opacity(0.45))
-            }
-            .font(.caption2)
-        }
-
-        // MARK: - Deck Section
-
-        private var deckSection: some View {
-            let activePlayerColor = state.players.indices.contains(state.activePlayerIndex)
-                ? state.players[state.activePlayerIndex].id
-                : nil
-            let display = GameBoardLogic.deckDisplay(
-                deckState: state.deckState,
-                currentTile: state.currentTile,
-                activePlayerColor: activePlayerColor
-            )
-            let activeTint = display.activePlayerColor?.tint ?? .clear
-
-            return VStack(alignment: .leading, spacing: 8) {
-                Text("Decks")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-
-                HStack(spacing: 20) {
-                    HStack(spacing: 6) {
-                        if !display.isBonus {
-                            turnIndicatorDot(color: activeTint)
-                        }
-                        DeckStackView(
-                            type: .regular,
-                            remaining: display.remainingRegular,
-                            total: display.totalRegular,
-                            inHand: display.inHandRegular,
-                            isActive: !display.isBonus
-                        )
-                    }
-
-                    HStack(spacing: 6) {
-                        if display.isBonus {
-                            turnIndicatorDot(color: activeTint)
-                        }
-                        DeckStackView(
-                            type: .menhir,
-                            remaining: display.remainingMenhir,
-                            total: display.totalMenhir,
-                            inHand: display.inHandMenhir,
-                            isActive: display.isBonus
-                        )
-                    }
-                }
-            }
-        }
-
-        private func turnIndicatorDot(color: Color) -> some View {
-            Circle()
-                .fill(color)
-                .frame(width: 10, height: 10)
-                .shadow(color: .black.opacity(0.5), radius: 1, x: 0, y: 1)
-                .overlay(Circle().stroke(Color.primary.opacity(0.45), lineWidth: 1))
-        }
-
-        // MARK: - Bonus Banner
-
-        private func bonusBanner(for status: BonusStatus) -> some View {
-            let banner = GameBoardLogic.bonusBanner(status: status)
-            return HStack(spacing: 8) {
-                Image(systemName: "sparkles")
-                    .foregroundColor(.yellow)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(banner.title)
-                        .font(.caption.bold())
-                        .foregroundStyle(.primary)
-                    Text(banner.detail)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .padding(10)
-            .background(
-                LinearGradient(
-                    colors: [Color.purple.opacity(0.55), Color.blue.opacity(0.45)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-        }
-
-        // MARK: - Last Score Event
-
-        private func lastScoreEventView(_ event: ScoreEvent) -> some View {
-            let vm = GameBoardLogic.scoreEventBanner(event)
-            return HStack {
-                Image(systemName: vm.icon)
-                VStack(alignment: .leading) {
-                    Text(vm.headline)
-                    Text(vm.subline)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .font(.caption)
-            .padding(8)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-
-        // MARK: - Final Scoring Indicator
-
-        private var finalScoringIndicator: some View {
-            HStack {
-                Image(systemName: "flag.checkered")
-                Text("Final Scoring")
-                    .font(.headline)
-            }
-            .foregroundStyle(.primary)
-            .padding()
-            .frame(maxWidth: .infinity)
-            .background(Color.orange.opacity(0.8))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
     }
 }

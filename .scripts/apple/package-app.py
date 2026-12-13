@@ -12,6 +12,7 @@ import tempfile
 
 TARGETS = {
     "macos": ("do.waio.hg.app-macos", "MacOSX", "macosx", "MACOS", "macOS", "DerivedData/Build/Products/Debug"),
+    "iphoneos": ("do.waio.hg.app-ios", "iPhoneOS", "iphoneos", "IOS", "iOS-Device", None),
     "simulator": ("do.waio.hg.app-ios", "iPhoneSimulator", "iphonesimulator", "IOSSIMULATOR", "iOS-Simulator", "SimulatorBuild/Build/Products/Debug-iphonesimulator"),
 }
 PRIVATE_NAMES = {".git", ".temp", ".env", ".ssh", ".netrc", ".npmrc", "credentials.json", "seat.json", "room.json", "server-url", "xcuserdata",
@@ -66,6 +67,8 @@ def bundle_executable(app, target):
         verify_mac_icon(contents / "Resources", info)
     if target == "simulator" and 1 not in info.get("UIDeviceFamily", []):
         raise ValueError("Simulator application does not support iPhone")
+    if target == "iphoneos" and set(info.get("UIDeviceFamily", [])) != {1, 2}:
+        raise ValueError("Device application must declare both iPhone and iPad")
     exe = contents / "MacOS/TundraClans" if target == "macos" else contents / "TundraClans"
     if not exe.is_file() or exe.is_symlink() or not os.access(exe, os.X_OK):
         raise ValueError("Missing or nonexecutable game binary")
@@ -98,8 +101,7 @@ def inspect_files(app):
     return entries
 
 
-def inspect_signed_app(app, target):
-    binary = bundle_executable(app, target)
+def binary_architectures(binary, target):
     archs = subprocess.check_output(["xcrun", "lipo", "-archs", str(binary)], text=True).split()
     if not archs or len(archs) != len(set(archs)) or not set(archs) <= {"x86_64", "arm64", "arm64e"}:
         raise ValueError("Unexpected application architecture")
@@ -107,22 +109,34 @@ def inspect_signed_app(app, target):
         commands = subprocess.check_output(["xcrun", "vtool", "-arch", arch, "-show-build", str(binary)], text=True)
         if re.findall(r"^\s*platform\s+(\S+)\s*$", commands, re.M) != [TARGETS[target][3]]:
             raise ValueError("Executable does not target the expected Apple platform")
+    return sorted(archs)
+
+
+def inspect_signed_app(app, target):
+    archs = binary_architectures(bundle_executable(app, target), target)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
     identity = subprocess.check_output(["codesign", "--display", "--verbose=4", str(app)], stderr=subprocess.STDOUT, text=True)
     if not re.search(r"^Signature=adhoc$", identity, re.M):
         raise ValueError("QA application must have an ad-hoc signature")
-    return sorted(archs), inspect_files(app)
+    return archs, inspect_files(app)
 
 
 def package(target, scratch):
+    if target not in ("macos", "simulator"):
+        raise ValueError("Only signed Mac and Simulator applications may be exported")
     product = scratch / TARGETS[target][5] / "TundraClans.app"
     app = product.resolve(strict=True)
     if product.is_symlink() or not app.is_relative_to(scratch.resolve(strict=True)):
         raise ValueError("Selected app must come directly from this build tree")
+    return package_product(app, target, scratch / "app-zips", "QA")
+
+
+def package_product(app, target, output, edition):
+    if target not in ("macos", "simulator"):
+        raise ValueError("Only signed Mac and Simulator applications may be exported")
     archs, original = inspect_signed_app(app, target)
-    output = scratch / "app-zips"
     output.mkdir(exist_ok=True)
-    name = "Tundra-Clans-" + TARGETS[target][4] + "-QA-" + "-".join(archs) + ".zip"
+    name = "Tundra-Clans-" + TARGETS[target][4] + "-" + edition + "-" + "-".join(archs) + ".zip"
     with tempfile.TemporaryDirectory(dir=output) as temp:
         temp = Path(temp)
         archive = temp / name
@@ -139,6 +153,6 @@ def package(target, scratch):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=TARGETS)
+    parser.add_argument("target", choices=("macos", "simulator"))
     args = parser.parse_args()
     print(package(args.target, Path(__file__).resolve().parents[2] / ".temp/apple"))

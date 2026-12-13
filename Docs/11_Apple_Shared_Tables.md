@@ -118,3 +118,18 @@ The tablet result is `.temp/apple/ui.*/IPadWindows.xcresult`. The app-only captu
 The separate iOS Simulator ZIP, for example `Tundra-Clans-iOS-Simulator-QA-arm64.zip`, contains the standalone simulator app. Select a booted iPhone simulator with a matching architecture and run `xcrun simctl install SIMULATOR_UDID /absolute/path/to/TundraClans.app`. A physical iPhone requires a device build and its own signing.
 
 To reproduce the files on a Mac, run `.scripts/apple/check-mac.sh macos` followed by `python3 .scripts/apple/package-app.py macos`. Use `.scripts/apple/check-mac.sh ios-build` and `python3 .scripts/apple/package-app.py simulator` for the iPhone Simulator ZIP. Both archives land in `.temp/apple/app-zips/`. Packaging verifies the original and extracted bundles, including code signatures, the executable's Mach-O platform, file contents, executable permissions and internal framework symlinks.
+
+## Optimized Apple builds
+
+The manual **Native Apple game** workflow includes a separate **Optimized Apple builds** job on a fresh macOS runner. To run it locally after installing the pinned project generators, use the following commands at the repository root.
+
+```sh
+.scripts/apple/check-mac.sh preflight
+python3 .scripts/apple/test-optimized.py -v
+python3 .scripts/apple/optimized-build.py macos
+python3 .scripts/apple/optimized-build.py iphoneos
+```
+
+The Mac command builds the ordinary Release target for arm64 and x86_64 using the checked-in local sandbox entitlements and an ad-hoc signature. It checks every shipped Mach-O, including both native LiveKit frameworks, and verifies the extracted ZIP against the signed app. The archive is `.temp/apple/app-zips/Tundra-Clans-macOS-Optimized-arm64-x86_64.zip`. It is a local QA build without Developer ID distribution or notarization. Local sandbox entitlements provide microphone and network access. The production capability file remains the signing source for a normal configured Release build in Xcode. Apple describes how to validate both slices of a universal application. [Apple universal binary guide](https://developer.apple.com/documentation/apple-silicon/building-a-universal-macos-binary)
+
+The generic iPhoneOS command uses an arm64 device destination and disables Xcode signing for that invocation. It verifies the real device SDK, iPhone and iPad family, deployed game catalogs, compiled paintings, overview textures and embedded framework architecture. Each command removes its temporary build products after verification. The workflow retains `.temp/apple/optimized-results/macos.json` and `.temp/apple/optimized-results/iphoneos.json` as **optimized-apple-verification**. A signed device archive, hardware execution, an Intel hardware run and distribution still require their own qualification.

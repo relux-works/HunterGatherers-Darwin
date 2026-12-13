@@ -667,5 +667,5 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
               capture == nil || capture?.trackState == .stopped else { throw Failure.stillPublished }
     }
     func disconnect() async { await room.disconnect() }
-    func denied(_ error: Error) -> Bool { (error as? LiveKitError)?.type == .deviceAccessDenied }
+    func denied(_ error: any Error) -> Bool { (error as? LiveKitError)?.type == .deviceAccessDenied }
 }

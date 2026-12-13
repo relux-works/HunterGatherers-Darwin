@@ -42,7 +42,7 @@ import AVFoundation
         if current === publication { current = nil }
     }
     func disconnect() async { disconnects += 1; connected = false }
-    func denied(_ error: Error) -> Bool { (error as? Failure) == .denied }
+    func denied(_ error: any Error) -> Bool { (error as? Failure) == .denied }
     func finishOpen() { let waiter = opening; opening = nil; suspended = false; waiter?.resume() }
     func finishStop() { let waiter = stopping; stopping = nil; pauseStop = false; waiter?.resume() }
 }

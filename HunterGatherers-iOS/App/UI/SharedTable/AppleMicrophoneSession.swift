@@ -8,7 +8,7 @@ import Foundation
     func setEnabled(_ enabled: Bool) async throws -> Publication?
     func stopCapture(_ publication: Publication) async throws
     func disconnect() async
-    func denied(_ error: Error) -> Bool
+    func denied(_ error: any Error) -> Bool
 }
 
 enum AppleMicrophoneState { case off, enabling, on, muting, securing, interrupted, denied, failed }

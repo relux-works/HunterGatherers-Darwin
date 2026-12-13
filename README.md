@@ -48,7 +48,7 @@ The dedicated signing runner uses the organization Actions secrets `MACOS_SIGN_P
 
 ## Native iOS and macOS
 
-In the native camp, **Local game** starts a pass-and-play table for two to five people. **Continue saved game** resumes the original board, rules and clans. **Shared table** connects friends on Apple, web and Android. The **Field guide** explains the rules. **More ways to play** opens the original Apple-only SharePlay and relay options. [Canonical source repository](https://github.com/relux-works/HunterGatherers-Darwin)
+In the native camp, **Local game** starts a pass-and-play table for two to five people. **Continue saved game** resumes the original board, rules and clans. **Shared table** connects friends on Apple, web and Android through a public invitation link. Campfire chat works across platforms. On a voice-enabled host, everyone can join the call as a listener. The **Field guide** explains the rules. **More ways to play** opens the original Apple-only SharePlay and relay options. [Canonical source repository](https://github.com/relux-works/HunterGatherers-Darwin)
 
 Drag the tile in hand onto a free edge of the landscape, or click or tap a neighboring square. The two arrows rotate it by 90° in either direction. A draft can be picked up again even when its edges do not match. Confirm beside the tile when it fits, then choose a role or pass. On Mac the window toolbar returns to camp or opens the Chronicle and table settings. The Field guide shows the installed Apple app version and build.
 
@@ -62,7 +62,7 @@ export PATH="$PWD/.temp/apple/tools:$PATH"
 open TundraClans.xcodeproj
 ```
 
-Choose the `app-ios` scheme and an iPhone simulator, or `app-macos` for the desktop app. The canonical manifest generates from the checked-in modules and public dependencies on a fresh checkout. The [Apple guide](Docs/11_Apple_Shared_Tables.md) covers native simulator gameplay tests, Linux room verification, signing and physical microphone/FaceTime acceptance.
+Choose the `app-ios` scheme and an iPhone simulator, or `app-macos` for the desktop app. The canonical manifest generates from the checked-in modules and public dependencies on a fresh checkout. The [Apple guide](Docs/11_Apple_Shared_Tables.md) covers native simulator gameplay tests, Linux room verification, signing, physical microphone checks, and FaceTime testing for Apple-only games.
 
 ## 🧪 Testing
 

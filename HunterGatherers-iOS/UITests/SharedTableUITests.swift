@@ -102,6 +102,8 @@ final class SharedTableUITests: XCTestCase {
             $0.range(of: codeFormat, options: .regularExpression) != nil
         })
         XCTAssertEqual(originalCode.count, 6)
+        // The real cross-platform lobby shares a public invitation through the platform share sheet.
+        _ = visibleText("shared.invite.link", matching: equals("Share invitation"))
         let start = button("shared.start")
         expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)
         waitForExpectations(timeout: 30)
@@ -319,5 +321,17 @@ final class SharedTableUITests: XCTestCase {
         }
         #endif
         try attachWindow(app, after: "shared.message", named: platform + "-shared-chat")
+
+        // The Node/JS peer still owns this table's other seat after a cold restore.
+        // Its fixture has no SFU configured. Campfire must reflect the host's voice
+        // availability without offering a separate FaceTime call or requesting a microphone.
+        let panels = element(.segmentedControl, "shared.campfire.panels")
+        if panels.exists {
+            activate(panels.buttons["Voice"])
+        }
+        _ = visibleText("shared.voice.unavailable", matching: equals("Voice is unavailable on this server."))
+        let sharePlay = windows.descendants(matching: .any).matching(equals("Invite through SharePlay")).firstMatch
+        XCTAssertFalse(sharePlay.exists)
+        XCTAssertFalse(button("shared.voice.quickMute").exists)
     }
 }

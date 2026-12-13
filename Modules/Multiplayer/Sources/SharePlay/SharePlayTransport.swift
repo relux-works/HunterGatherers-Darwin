@@ -37,11 +37,15 @@ public actor SharePlayTransport: MultiplayerTransport, MultiplayerTransportSessi
     private var participantByPeerID: [PeerID: Participant] = [:]
     private var localPeerID: PeerID?
 
+    private let admission: TableModeAdmission
+    private var listenerID: UUID?
+    private var sessionTicket: UUID?
     private var sessionListenerTask: Task<Void, Never>?
     private var sessionTasks: [Task<Void, Never>] = []
 
     /// Creates a SharePlay transport.
-    public init() {
+    public init(admission: TableModeAdmission = .application) {
+        self.admission = admission
         let (events, eventContinuation) = AsyncStream<MultiplayerTransportEvent>.makeStream()
         self.eventsStream = events
         self.eventContinuation = eventContinuation
@@ -55,6 +59,7 @@ public actor SharePlayTransport: MultiplayerTransport, MultiplayerTransportSessi
         eventContinuation.finish()
         incomingContinuation.finish()
         sessionListenerTask?.cancel()
+        if let sessionTicket { admission.releaseSharePlay(sessionTicket) }
         sessionTasks.forEach { $0.cancel() }
     }
 
@@ -63,29 +68,41 @@ public actor SharePlayTransport: MultiplayerTransport, MultiplayerTransportSessi
     /// When a `GroupSession` becomes available, the transport joins it and begins emitting events/envelopes.
     public func connect() async throws {
         guard sessionListenerTask == nil else { return }
-        eventContinuation.yield(.connecting)
+        let id = UUID()
+        listenerID = id
+        sessionListenerTask = Task { [weak self] in await self?.observeInvitations(id) }
+    }
 
-        sessionListenerTask = Task {
-            for await session in TundraClansSharePlayActivity.sessions() {
-                await self.configure(session: session)
-            }
+    private func observeInvitations(_ observer: UUID) async {
+        for await session in TundraClansSharePlayActivity.sessions() {
+            guard !Task.isCancelled, listenerID == observer else { return }
+            guard let offer = admission.receiveSharePlayOffer() else { continue }
+            configure(session: session, offer: offer)
         }
     }
 
-    /// Leaves the current SharePlay session (if any).
+    /// A stopped or replaced engine must no longer receive invitations.
     public func disconnect() async {
-        await endCurrentSession(emitDisconnected: true, reason: .init(message: "Left SharePlay session."))
+        listenerID = nil
+        sessionListenerTask?.cancel()
+        sessionListenerTask = nil
+        endCurrentSession(emitDisconnected: true, reason: .init(message: "Stopped SharePlay."))
+    }
+
+    /// The standalone player left the session and can receive fresh invitations at camp.
+    public func leaveSession() async {
+        endCurrentSession(emitDisconnected: true, reason: .init(message: "Left SharePlay session."))
     }
 
     public func endSessionForAll(reason: DisconnectReason?) async {
         let message = reason?.message ?? "SharePlay session ended."
         guard let session else {
-            await endCurrentSession(emitDisconnected: true, reason: .init(message: message))
+            endCurrentSession(emitDisconnected: true, reason: .init(message: message))
             return
         }
 
         session.end()
-        await endCurrentSession(emitDisconnected: true, reason: .init(message: message), shouldLeave: false)
+        endCurrentSession(emitDisconnected: true, reason: .init(message: message), shouldLeave: false)
     }
 
     /// Sends an envelope to a strict set of peers.
@@ -111,46 +128,52 @@ public actor SharePlayTransport: MultiplayerTransport, MultiplayerTransportSessi
 
     // MARK: - Session handling
 
-    private func configure(session: GroupSession<TundraClansSharePlayActivity>) async {
+    private func configure(session: GroupSession<TundraClansSharePlayActivity>, offer: TableModeAdmission.Offer) {
+        guard let ticket = admission.claimSharePlay(offer, replacing: sessionTicket) else { return }
         let hadSession = self.session != nil || messenger != nil || localPeerID != nil
-        await endCurrentSession(
+        endCurrentSession(
             emitDisconnected: hadSession,
             reason: hadSession ? .init(message: "SharePlay session changed.") : nil
         )
 
+        sessionTicket = ticket
         self.session = session
+        eventContinuation.yield(.connecting)
         session.join()
 
         let messenger = GroupSessionMessenger(session: session)
         self.messenger = messenger
 
-        await rebuildParticipants(from: session.activeParticipants, local: session.localParticipant)
+        rebuildParticipants(from: session.activeParticipants, local: session.localParticipant)
         emitConnected(peers: session.activeParticipants, local: session.localParticipant)
 
         sessionTasks.append(Task {
             for await (message, _) in messenger.messages(of: MultiplayerEnvelope.self) {
-                await self.handleIncoming(message)
+                guard !Task.isCancelled, self.sessionTicket == ticket else { return }
+                self.handleIncoming(message)
             }
         })
 
         sessionTasks.append(Task {
             for await active in session.$activeParticipants.values {
-                await self.handleParticipantsUpdate(active)
+                guard !Task.isCancelled, self.sessionTicket == ticket else { return }
+                self.handleParticipantsUpdate(active)
             }
         })
 
         sessionTasks.append(Task {
             for await state in session.$state.values {
+                guard !Task.isCancelled, self.sessionTicket == ticket else { return }
                 switch state {
                 case .waiting:
                     // SharePlay can enter a transient "waiting" state during network transitions.
                     // Treat it as a degraded connection so higher layers pause input.
                     self.eventContinuation.yield(.connecting)
                 case .joined:
-                    await self.rebuildParticipants(from: session.activeParticipants, local: session.localParticipant)
+                    self.rebuildParticipants(from: session.activeParticipants, local: session.localParticipant)
                     self.emitConnected(peers: session.activeParticipants, local: session.localParticipant)
                 case .invalidated:
-                    await self.endCurrentSession(emitDisconnected: true, reason: .init(message: "SharePlay session ended."))
+                    self.endCurrentSession(emitDisconnected: true, reason: .init(message: "SharePlay session ended."))
                 @unknown default:
                     break
                 }
@@ -158,7 +181,7 @@ public actor SharePlayTransport: MultiplayerTransport, MultiplayerTransportSessi
         })
     }
 
-    private func endCurrentSession(emitDisconnected: Bool, reason: DisconnectReason? = nil, shouldLeave: Bool = true) async {
+    private func endCurrentSession(emitDisconnected: Bool, reason: DisconnectReason? = nil, shouldLeave: Bool = true) {
         sessionTasks.forEach { $0.cancel() }
         sessionTasks.removeAll()
 
@@ -172,22 +195,24 @@ public actor SharePlayTransport: MultiplayerTransport, MultiplayerTransportSessi
             }
         }
         session = nil
+        if let sessionTicket { admission.releaseSharePlay(sessionTicket) }
+        sessionTicket = nil
 
         if emitDisconnected {
             eventContinuation.yield(.disconnected(reason: reason))
         }
     }
 
-    private func handleIncoming(_ envelope: MultiplayerEnvelope) async {
+    private func handleIncoming(_ envelope: MultiplayerEnvelope) {
         incomingContinuation.yield(envelope)
     }
 
-    private func handleParticipantsUpdate(_ active: Set<Participant>) async {
+    private func handleParticipantsUpdate(_ active: Set<Participant>) {
         guard let session else { return }
         let local = session.localParticipant
 
         let previous = Set(participantByPeerID.keys)
-        await rebuildParticipants(from: active, local: local)
+        rebuildParticipants(from: active, local: local)
         let current = Set(participantByPeerID.keys)
 
         for joined in current.subtracting(previous) {
@@ -198,7 +223,7 @@ public actor SharePlayTransport: MultiplayerTransport, MultiplayerTransportSessi
         }
     }
 
-    private func rebuildParticipants(from active: Set<Participant>, local: Participant) async {
+    private func rebuildParticipants(from active: Set<Participant>, local: Participant) {
         participantByPeerID.removeAll()
         for participant in active where participant != local {
             let peer = PeerID(participant.id.uuidString)

@@ -7,6 +7,20 @@ import MultiplayerCore
 
 @Suite("Multiplayer transport switching", .serialized)
 struct MultiplayerTransportSwitchingTests {
+    // Leaving an Apple session keeps its engine available at camp. Replacing the engine
+    // must use the stronger disconnect operation so the old transport cannot take new offers.
+    @Test func aSessionExitAndAnEngineShutdownHaveDifferentLifetimes() async throws {
+        let tracker = SwitchingTransportTracker()
+        let transport = SwitchingTransport(name: "standalone", tracker: tracker)
+        let engine = MultiplayerEngine(transport: transport, localClientID: ClientID("local"))
+        try await engine.startClient()
+        await engine.leaveSession()
+        #expect(await transport.leftSession)
+        #expect(await !tracker.didDisconnect("standalone"))
+        await engine.stop()
+        #expect(await tracker.didDisconnect("standalone"))
+    }
+
     @Test func leavingOnlineRestoresAFreshSharePlayListener() async throws {
         try await ReluxTestIsolation.shared.withExclusiveRelux {
             let relux = await Relux(
@@ -21,6 +35,7 @@ struct MultiplayerTransportSwitchingTests {
             let tracker = SwitchingTransportTracker()
             let localClientID = ClientID("local-client")
 
+            let (relayHandshake, releaseRelay) = AsyncStream<Void>.makeStream()
             let initialSharePlay = SwitchingTransport(name: "shareplay-initial", tracker: tracker)
             let initialEngine = MultiplayerEngine(transport: initialSharePlay, localClientID: localClientID)
             let multiplayerState = await MainActor.run { MultiplayerState(localClientID: localClientID) }
@@ -36,7 +51,7 @@ struct MultiplayerTransportSwitchingTests {
                 },
                 makeRelayEngine: { roomCode in
                     MultiplayerEngine(
-                        transport: SwitchingTransport(name: "relay-\(roomCode)", tracker: tracker),
+                        transport: SwitchingTransport(name: "relay-\(roomCode)", tracker: tracker, handshake: relayHandshake),
                         localClientID: localClientID
                     )
                 }
@@ -51,7 +66,19 @@ struct MultiplayerTransportSwitchingTests {
                 await tracker.didConnect("shareplay-initial")
             }
 
-            await relux.dispatcher.actions { MultiplayerEffect.startRelaySession(room: " ab-cd ") }
+            // The real saga must publish the pending relay on the UI state before its
+            // socket finishes connecting. Cleanup also releases a failed test's transport.
+            let join = Task { await relux.dispatcher.actions { MultiplayerEffect.startRelaySession(room: " ab-cd ") } }
+            defer { releaseRelay.finish() }
+            try await waitUntil(timeout: 5) {
+                guard await tracker.didConnect("relay-ABCD") else { return false }
+                return await MainActor.run {
+                    multiplayerState.activeTransport == .online(roomCode: "ABCD")
+                        && multiplayerState.snapshot.connection == .connecting
+                }
+            }
+            releaseRelay.finish()
+            await join.value
             try await waitUntil {
                 let selection = await MainActor.run { multiplayerState.activeTransport }
                 guard selection == .online(roomCode: "ABCD") else { return false }
@@ -102,6 +129,7 @@ private actor SwitchingTransport: MultiplayerTransport {
 
     private let name: String
     private let tracker: SwitchingTransportTracker
+    private let handshake: AsyncStream<Void>?
     private let eventsStream: AsyncStream<MultiplayerTransportEvent>
     private let eventContinuation: AsyncStream<MultiplayerTransportEvent>.Continuation
     private let incomingStream: AsyncStream<MultiplayerEnvelope>
@@ -109,7 +137,8 @@ private actor SwitchingTransport: MultiplayerTransport {
     nonisolated var events: AsyncStream<MultiplayerTransportEvent> { eventsStream }
     nonisolated var incomingEnvelopes: AsyncStream<MultiplayerEnvelope> { incomingStream }
 
-    init(name: String, tracker: SwitchingTransportTracker) {
+    init(name: String, tracker: SwitchingTransportTracker, handshake: AsyncStream<Void>? = nil) {
+        self.handshake = handshake
         self.id = name
         self.name = name
         self.tracker = tracker
@@ -120,8 +149,12 @@ private actor SwitchingTransport: MultiplayerTransport {
     func connect() async throws {
         await tracker.recordConnected(name)
         eventContinuation.yield(.connecting)
+        if let handshake { for await _ in handshake { break } }
         eventContinuation.yield(.connected(localPeer: PeerID("peer-\(name)"), peers: []))
     }
+
+    private(set) var leftSession = false
+    func leaveSession() async { leftSession = true }
 
     func disconnect() async {
         await tracker.recordDisconnected(name)

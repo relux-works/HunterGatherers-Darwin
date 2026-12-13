@@ -8,7 +8,12 @@ import AVFoundation
 
 @MainActor private final class MicrophoneFixture: AppleMicrophoneDriver {
     final class Publication { var sending = false; var capturing = false }
+    enum Event {
+        case suspended(Publication), enabled(Publication), disconnected
+        case stopped(Publication, wasCapturing: Bool)
+    }
     enum Failure: Error { case denied, stop, timeout }
+    var onEvent: ((Event) -> Void)?
     var connected = true
     var current: Publication?
     var suspended = false, failStop = false, denyEnable = false, missingResult = false
@@ -28,20 +33,28 @@ import AVFoundation
         if missingResult { return nil }
         let publication = current ?? Publication()
         current = publication
-        if suspended { await withCheckedContinuation { opening = $0 } }
+        if suspended {
+            await withCheckedContinuation {
+                opening = $0
+                onEvent?(.suspended(publication))
+            }
+        }
         publication.sending = true
         publication.capturing = true
         completedEnables += 1
+        onEvent?(.enabled(publication))
         return publication
     }
     func stopCapture(_ publication: Publication) async throws {
         if pauseStop { await withCheckedContinuation { stopping = $0 } }
         if failStop { throw Failure.stop }
+        let wasCapturing = publication.capturing
         publication.sending = false
         publication.capturing = false
         if current === publication { current = nil }
+        onEvent?(.stopped(publication, wasCapturing: wasCapturing))
     }
-    func disconnect() async { disconnects += 1; connected = false }
+    func disconnect() async { disconnects += 1; connected = false; onEvent?(.disconnected) }
     func denied(_ error: any Error) -> Bool { (error as? Failure) == .denied }
     func finishOpen() { let waiter = opening; opening = nil; suspended = false; waiter?.resume() }
     func finishStop() { let waiter = stopping; stopping = nil; pauseStop = false; waiter?.resume() }
@@ -178,21 +191,74 @@ import AVFoundation
         }
     }
 
-    // A withdrawn first publication whose enable is hung also has a deadline. Its late capture
-    // must stop even though the foreground owner has already disconnected.
+    // Keep the first enable suspended through the real watchdog and the first, idle cleanup.
+    // Only the second stop, after that exact detached publication becomes live, proves retirement.
     func testUnansweredEnableAfterWithdrawal() async throws {
         let driver = MicrophoneFixture()
         driver.suspended = true
-        let session = AppleMicrophoneSession(driver, stopTimeout: .milliseconds(50)) { _ in }
+        let lateStop = XCTestExpectation(description: "that live capture was stopped")
+        let clock = ContinuousClock()
+        var withdrawal: ContinuousClock.Instant?
+        var pending: MicrophoneFixture.Publication?
+        var states: [AppleMicrophoneState] = []
+        var trace: [String] = []
+        let session = AppleMicrophoneSession(driver, stopTimeout: .milliseconds(50)) { state in
+            states.append(state)
+            if state == .failed {
+                guard let withdrawal else { XCTFail("Failure preceded withdrawal"); return }
+                let elapsed = withdrawal.duration(to: clock.now)
+                XCTAssertGreaterThanOrEqual(elapsed, .milliseconds(50))
+                XCTAssertLessThanOrEqual(elapsed, .seconds(3), "The controller must reach its safety decision promptly")
+                trace.append("failed")
+            }
+        }
+        driver.onEvent = { [weak driver, weak session] event in
+            guard let driver, let session else { return }
+            switch event {
+            case .suspended(let publication):
+                XCTAssertTrue(driver.current === publication && driver.opening != nil)
+                XCTAssertTrue(session.wantsMicrophone && driver.connected)
+                pending = publication
+                trace.append("suspended")
+                driver.current = nil
+                withdrawal = clock.now
+                session.unpublished(publication)
+            case .disconnected where driver.disconnects == 1:
+                XCTAssertFalse(driver.connected || session.wantsMicrophone)
+                XCTAssertEqual(session.state, .failed)
+                trace.append("disconnected")
+            case .stopped(let publication, wasCapturing: false):
+                XCTAssertTrue(publication === pending)
+                XCTAssertEqual(driver.completedEnables, 0)
+                XCTAssertFalse(driver.connected || publication.capturing)
+                trace.append("idle-stop")
+                driver.finishOpen()
+            case .enabled(let publication):
+                XCTAssertTrue(publication === pending && publication.capturing && publication.sending)
+                XCTAssertFalse(driver.connected || session.wantsMicrophone)
+                trace.append("late-enable")
+            case .stopped(let publication, wasCapturing: true):
+                XCTAssertTrue(publication === pending)
+                XCTAssertFalse(publication.capturing || publication.sending)
+                XCTAssertEqual(driver.completedEnables, 1)
+                trace.append("late-stop")
+                lateStop.fulfill()
+            case .disconnected: break
+            }
+        }
+        defer { driver.onEvent = nil; session.disconnect(); driver.finishOpen() }
         session.request(true)
-        try await wait { driver.opening != nil }
-        let pending = try XCTUnwrap(driver.current)
-        driver.current = nil
-        session.unpublished(pending)
-        try await wait { session.state == .failed && !driver.connected }
-        driver.finishOpen()
-        try await wait { driver.completedEnables == 1 && !pending.capturing }
-        XCTAssertFalse(session.wantsMicrophone)
+        // Same total budget as the former three 3s waits. Transport acknowledgement and
+        // test-task rescheduling are separate from the controller's safety deadline above.
+        let result = await XCTWaiter.fulfillment(of: [lateStop], timeout: 9)
+        XCTAssertEqual(result, .completed, "Observed microphone events: " + trace.joined(separator: ", "))
+        XCTAssertEqual(trace, ["suspended", "failed", "disconnected", "idle-stop", "late-enable", "late-stop"])
+        let publication = try XCTUnwrap(pending)
+        XCTAssertFalse(publication.capturing || publication.sending, "The late detached capture must be stopped")
+        XCTAssertFalse(driver.connected)
+        XCTAssertEqual(driver.completedEnables, 1)
+        XCTAssertFalse(states.contains(.on) || session.wantsMicrophone)
+        XCTAssertEqual(driver.enables, 1)
         XCTAssertEqual(session.state, .failed)
     }
 

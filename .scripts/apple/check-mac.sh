@@ -4,8 +4,8 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 cd "$root"
 mode=${1:-preflight}
-usage(){ echo "Usage: .scripts/apple/check-mac.sh preflight | macos | macos-visual | ios-build | ios-test [template-iPhone-UUID] | ipad-test [template-iPad-UUID]" >&2; exit 2; }
-case "$mode" in preflight|macos|macos-visual|ios-build) [[ $# -le 1 ]] || usage ;; ios-test|ipad-test) [[ $# -le 2 ]] || usage ;; *) usage ;; esac
+usage(){ echo "Usage: .scripts/apple/check-mac.sh preflight | macos | macos-visual | ios-build | ios-test [template-iPhone-UUID] | ios-voice [template-iPhone-UUID] | ipad-test [template-iPad-UUID]" >&2; exit 2; }
+case "$mode" in preflight|macos|macos-visual|ios-build) [[ $# -le 1 ]] || usage ;; ios-test|ios-voice|ipad-test) [[ $# -le 2 ]] || usage ;; *) usage ;; esac
 if [[ $mode == macos-visual ]]; then
     [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == macOS ]] || {
         echo "Desktop visual tests require a disposable GitHub-hosted macOS runner." >&2; exit 2
@@ -25,9 +25,15 @@ if grep -Eq '^(No "[^"]+" settings found|Error parsing "[^"]+" settings)$' "$gen
     echo "XcodeGen could not load its build-setting presets. Reinstall the generators with .scripts/apple/install-tools.sh and use that installation on PATH." >&2
     exit 1
 fi
-swift test --package-path Modules/TundraRoomKit --scratch-path "$root/.temp/apple/roomkit-build"
-swift test --package-path Modules/HunterGatherersCore --scratch-path "$root/.temp/apple/core-build"
+if [[ $mode != ios-voice ]]; then
+    swift test --package-path Modules/TundraRoomKit --scratch-path "$root/.temp/apple/roomkit-build"
+    swift test --package-path Modules/HunterGatherersCore --scratch-path "$root/.temp/apple/core-build"
+fi
 if [[ $mode == preflight ]]; then exit 0; fi
+if [[ $mode == ios-voice ]]; then
+    node --test .scripts/apple/test-voice-browser.mjs
+    python3 -B .scripts/apple/test-voice-diagnostics.py
+fi
 [[ $(uname -s) == Darwin ]] || { echo "The Apple build steps require macOS and Xcode." >&2; exit 1; }
 scratch="$root/.temp/apple"
 derived="$scratch/DerivedData"
@@ -75,7 +81,7 @@ case "$mode" in
    exit "$suite_status"
    ;;
  ios-build) "${base[@]}" -scheme app-ios -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build ;;
- ios-test|ipad-test)
+ ios-test|ios-voice|ipad-test)
    family=iPhone
    if [[ $mode == ipad-test ]]; then family=iPad; fi
    template=${2:-}
@@ -114,9 +120,13 @@ PYDEVICE
            -only-testing:app-ios-room-ui-tests/IPadRotationUITests TUNDRA_VISUAL_CONTEXT=disposable-ipad
        exit
    fi
-   if [[ ${TUNDRA_QUALIFY_VOICE:-0} == 1 ]]; then
+   if [[ $mode == ios-voice || ${TUNDRA_QUALIFY_VOICE:-0} == 1 ]]; then
        python3 "$root/.scripts/apple/voice-check.py" build-for-testing "${base[@]:1}" \
-           -scheme apple-voice-qualification -destination "id=$serial" -disableAutomaticPackageResolution
+           -scheme apple-voice-qualification -destination "id=$serial"
+       if [[ $mode == ios-voice ]]; then
+           python3 "$root/.scripts/apple/voice-check.py" simulator --scratch "$fixture" --simulator "$serial"
+           exit
+       fi
    fi
    start_table_fixture
    suite_status=0

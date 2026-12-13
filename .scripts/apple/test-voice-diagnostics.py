@@ -49,10 +49,16 @@ class VoiceDiagnosticsTests(unittest.TestCase):
             command = Path(directory, "xcodebuild")
             command.write_text("#!/bin/sh\n"
                                "test -z \"$TUNDRA_ENV_CONTROL\" || exit 78\n"
+                               "test \"$GIT_TERMINAL_PROMPT\" = 0 || exit 77\n"
+                               "test \"$GIT_CONFIG_COUNT\" = 1 || exit 76\n"
+                               "test \"$GIT_CONFIG_KEY_0\" = 'url.https://github.com/.insteadOf' || exit 76\n"
+                               "test \"$GIT_CONFIG_VALUE_0\" = 'git@github.com:' || exit 76\n"
                                "test \"$3\" = build-for-testing || exit 79\n"
                                "echo 'fixture compile error' >&2\nexit 65\n")
             command.chmod(0o700)
-            env = dict(os.environ, PATH=directory+os.pathsep+os.environ["PATH"], TUNDRA_ENV_CONTROL="set")
+            env = dict(os.environ, PATH=directory+os.pathsep+os.environ["PATH"], TUNDRA_ENV_CONTROL="set",
+                       GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="url.https://github.com/.insteadOf",
+                       GIT_CONFIG_VALUE_0="git@github.com:")
             result = subprocess.run([sys.executable, "-B", str(SCRIPT), "build-for-testing",
                                      "-scheme", "apple-voice-qualification"],
                                     env=env, capture_output=True, timeout=5)
@@ -84,6 +90,21 @@ class VoiceDiagnosticsTests(unittest.TestCase):
                     with contextlib.redirect_stderr(log), self.assertRaisesRegex(ValueError, "at native-test$"):
                         voice.qualify("simulator", root/"unused", root/"unused", root, "fixture")
                     self.assertEqual(expected, log.getvalue())
+
+    # Only recognized milestones can leave the child. Arbitrary error text, fake stage suffixes
+    # and additional fields such as a browser URL cannot appear in the runner output.
+    def test_browser_startup_reports_only_fixed_stages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripts = root / "Portable/scripts"
+            scripts.mkdir(parents=True)
+            for label, expected in (("source-sdk-load", "source-sdk-load"), ("source-webhook", "source-webhook"),
+                                    ("source-ice PRIVATE", "fixture"), ("source-unknown", "fixture")):
+                row = json.dumps({"mode": "positive", "verdict": "fail", "at": label, "extra": "PRIVATE"})
+                (scripts / "livekit.py").write_text("print(" + repr("VOICE-QA " + row) + ")\nraise SystemExit(1)\n")
+                with patch.object(voice, "ROOT", root), self.assertRaises(ValueError) as failure:
+                    voice.qualify("positive", root/"unused", root/"unused", root, "")
+                self.assertEqual(str(failure.exception), "positive qualification failed at " + expected)
 
     # Bound a stuck compile and reap its actual disposable process.
     def test_prebuild_timeout_reaps_process(self):

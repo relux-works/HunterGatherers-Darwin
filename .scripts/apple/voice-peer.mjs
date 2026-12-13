@@ -1,27 +1,31 @@
 // This disposable page has no microphone permission. The only sender is a
 // Web Audio oscillator. Seats, grants, IDs and waveforms stay in memory.
-import { Room, RoomEvent, Track, setLogLevel } from '/sdk.js';
-
-setLogLevel('silent');
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const challenge = 'Apple listener checked silence';
 const receipt = 'Apple received browser audio';
 const confirmed = 'Browser confirmed Apple receipt';
-const config = await (await fetch('/config', { cache: 'no-store' })).json();
 const receiver = location.pathname === '/receiver';
+const role = receiver ? 'listener' : 'source';
+let stage = 'activation';
 const notify = (stage, code) =>
   fetch('/status', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ stage, code })
   });
+async function entering(next) {
+  stage = next;
+  await notify('pending-' + role + '-' + stage);
+}
 
 async function localTransport(track) {
   for (let attempt = 0; attempt < 80; attempt++) {
     const stats = await track.getRTCStatsReport();
     if (stats) {
+      const selected = [...stats.values()].find((r) => r.type === 'transport' && r.selectedCandidatePairId)?.selectedCandidatePairId;
       for (const entry of stats.values()) {
-        if (entry.type !== 'candidate-pair' || entry.state !== 'succeeded' || !entry.nominated) continue;
+        if (entry.type !== 'candidate-pair' || entry.state !== 'succeeded' ||
+            (selected ? entry.id !== selected : !entry.nominated)) continue;
         const remote = stats.get(entry.remoteCandidateId);
         const ip = remote?.address || remote?.ip;
         if (!ip) continue;
@@ -34,7 +38,16 @@ async function localTransport(track) {
   throw Error('transport');
 }
 
-async function main() {
+async function main(context, resumed) {
+  await Promise.all([resumed, entering('audio-context')]);
+  if (context.state !== 'running') throw Error('audio-context');
+  await entering('sdk-load');
+  const { Room, RoomEvent, Track, setLogLevel } = await import('/sdk.js');
+  setLogLevel('silent');
+  await entering('config');
+  const response = await fetch('/config', { cache: 'no-store' });
+  if (!response.ok) throw Error('config');
+  const config = await response.json();
   const token = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
@@ -46,19 +59,21 @@ async function main() {
       headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
-    if (!res.ok) throw Error('table');
+    if (!res.ok) throw Error(stage === 'admission' || stage === 'grant' ? stage : 'table');
     return res.json();
   };
+  await entering('admission');
   const admission = receiver
     ? await api('/' + config.code + '/join', { name: 'Control listener' })
     : await api('', { name: 'Synthetic source', mode: 'tundra-clans' });
   const { code, memberId, tableId } = admission.view;
   const route = '/' + code;
+  await entering('grant');
   const { voice } = await api(route + '/voice', { version: 1 });
   if (
     voice.identity !== memberId ||
     voice.room !== 'tc-' + tableId ||
-    new URL(voice.url).hostname !== 'localhost'
+    new URL(voice.url).hostname !== '127.0.0.1' || new URL(voice.url).origin !== config.signaling
   )
     throw Error('grant');
   const room = new Room();
@@ -72,9 +87,8 @@ async function main() {
   room.on(RoomEvent.ParticipantDisconnected, (peer) => {
     if (!receiver && peer.identity === other) void notify('departure');
   });
+  await entering('signaling');
   await room.connect(voice.url, voice.token, { autoSubscribe: true, rtcConfig: { iceServers: [] } });
-  const context = new AudioContext();
-  await context.resume();
   const head = async () => (await api(route + '/chat?after=-1')).chat;
   const send = async (text) =>
     api(route + '/chat', {
@@ -93,14 +107,18 @@ async function main() {
     osc.connect(gain);
     gain.connect(sink);
     osc.start();
+    await entering('publication');
     const publication = await room.localParticipant.publishTrack(sink.stream.getAudioTracks()[0], {
       name: 'synthetic',
       source: Track.Source.Microphone,
       dtx: false,
       red: false
     });
+    await entering('ice');
     await localTransport(publication.track);
+    await entering('webhook');
     await notify('source', code);
+    stage = 'table';
     let cursor = -1,
       running = false;
     for (;;) {
@@ -132,7 +150,9 @@ async function main() {
   const until = Date.now() + 30_000;
   while (!track && Date.now() < until) await pause(80);
   if (!track) throw Error('subscribe');
+  await entering('ice');
   await localTransport(track);
+  stage = 'decoded-signal';
   const analyser = context.createAnalyser(),
     mute = context.createGain();
   mute.gain.value = 0;
@@ -225,7 +245,7 @@ async function main() {
   await room.disconnect();
   await context.close();
 }
-main().catch((error) => {
+function rejected(error) {
   const known = [
     'table',
     'grant',
@@ -237,6 +257,17 @@ main().catch((error) => {
     'transport'
   ];
   void notify(
-    (receiver ? 'listener-' : 'source-') + (known.includes(error?.message) ? error.message : 'sdk')
+    role + '-' + (known.includes(error?.message) ? error.message : stage)
   );
+}
+const button = document.querySelector('#start');
+button.addEventListener('click', (event) => {
+  if (!event.isTrusted || !navigator.userActivation.isActive || button.disabled) return;
+  button.disabled = true;
+  try {
+    const context = new AudioContext();
+    // Both calls occur inside the trusted input task, before networking or imports.
+    main(context, context.resume()).catch(rejected);
+  } catch { stage = 'audio-context'; rejected(Error('audio-context')); }
 });
+button.dataset.ready = '';

@@ -32,10 +32,15 @@ final class SharedTableUITests: XCTestCase {
         }
         func button(_ identifier: String) -> XCUIElement { element(.button, identifier) }
         func visibleText(_ identifier: String?, matching predicate: NSPredicate) -> XCUIElement {
-            let texts = windows.descendants(matching: .staticText)
+            let texts = windows.descendants(matching: .any)
             let candidates = identifier.map { texts.matching(identifier: $0) } ?? texts
             let text = candidates.matching(predicate).firstMatch
-            XCTAssertTrue(text.waitForExistence(timeout: 25), identifier ?? "Visible table text")
+            if !text.waitForExistence(timeout: 25) {
+                if windows.containing(.any, identifier: "shared.next").firstMatch.exists {
+                    try? attachWindow(app, after: "shared.next", named: platform + "-shared-diagnostics")
+                }
+                XCTFail(identifier ?? "Visible table text")
+            }
             let window = windows.containing(.any, identifier: identifier ?? "shared.table.tab").firstMatch
             XCTAssertTrue(window.exists && !text.frame.isEmpty && window.frame.intersects(text.frame))
             return text
@@ -75,9 +80,9 @@ final class SharedTableUITests: XCTestCase {
                 }
             }
             #if os(macOS)
-            start.click(forDuration: 0.7, thenDragTo: end)
+            start.click(forDuration: 0.18, thenDragTo: end)
             #else
-            start.press(forDuration: 0.7, thenDragTo: end)
+            start.press(forDuration: 0.18, thenDragTo: end)
             #endif
         }
         tap("shared.entry")
@@ -109,11 +114,21 @@ final class SharedTableUITests: XCTestCase {
         XCTAssertFalse(place.exists && place.isEnabled)
         // The shipping rules for the local fixture's seed 6 allow only +90° to the east
         // and only -90° to the south. The exact original angle must survive both drags.
+        drag(hand, to: button("shared.occupied.0.0"))
+        XCTAssertFalse(preview.exists)
+        XCTAssertFalse(place.exists && place.isEnabled)
         drag(hand, to: button("shared.cell.1.0"))
-        XCTAssertTrue(preview.waitForExistence(timeout: 20))
+        if !preview.waitForExistence(timeout: 20) {
+            try attachWindow(app, after: "shared.next", named: platform + "-shared-diagnostics")
+            XCTFail("Dragging the actual hand onto the free east square must stage its original rotation")
+        }
         XCTAssertTrue(place.exists && !place.isEnabled)
         tap("shared.preview.right")
         XCTAssertTrue(place.isEnabled && place.isHittable)
+        let stagedAt = preview.frame
+        drag(preview, to: hand)
+        XCTAssertTrue(place.isEnabled && place.isHittable)
+        XCTAssertLessThan(hypot(preview.frame.midX - stagedAt.midX, preview.frame.midY - stagedAt.midY), 2)
         drag(preview, to: button("shared.cell.0.1"))
         XCTAssertTrue(place.exists && !place.isEnabled)
         tap("shared.preview.left")

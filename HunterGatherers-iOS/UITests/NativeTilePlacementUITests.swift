@@ -1,4 +1,7 @@
 import XCTest
+#if os(iOS)
+import UIKit
+#endif
 
 final class NativeTilePlacementUITests: XCTestCase {
     // Uses the displayed random hand, normal controls, and genuine pointer/touch events. No state or legal move is injected.
@@ -159,12 +162,31 @@ final class NativeTilePlacementUITests: XCTestCase {
         XCTAssertLessThan(
             hypot(confirm.frame.midX - drop.x, confirm.frame.midY - drop.y), side / 2 + 134,
             "Place belongs beside the real tile")
+        #if os(iOS)
+        let placementViewport = canvas.frame
+        #endif
         press(confirm)
         let pass = button("board.pass")
         XCTAssertTrue(pass.waitForExistence(timeout: 15))
         XCTAssertLessThan(
             hypot(pass.frame.midX - drop.x, pass.frame.midY - drop.y), side / 2 + 145,
             "The role step stays within reach after confirming")
+        #if os(iOS)
+        // Measure the actual native 390-point layout with the current simulator's font metrics. Each
+        // visible touch button has room for a complete word and glyph, and the board keeps its height.
+        XCTAssertEqual(canvas.frame.height, placementViewport.height, accuracy: 2)
+        let labels = app.windows.descendants(matching: .button).matching(NSPredicate(format: "identifier BEGINSWITH %@", "role.legend."))
+            .allElementsBoundByIndex
+        XCTAssertFalse(labels.isEmpty)
+        let font = UIFont.preferredFont(forTextStyle: .callout)
+        for item in labels {
+            XCTAssertTrue(["Gatherer", "Fisher", "Hunter", "Hut"].contains(item.label))
+            let word = (item.label as NSString).size(withAttributes: [.font: font]).width
+            XCTAssertGreaterThanOrEqual(item.frame.width, word + 25)
+            XCTAssertGreaterThanOrEqual(item.frame.height, 43)
+            XCTAssertTrue(app.windows.firstMatch.frame.contains(CGPoint(x:item.frame.midX, y:item.frame.midY)))
+        }
+        #endif
         try attachWindow(app, after: "board.pass", named: platform + "-local-follower")
         press(pass)
         press(button("board.history"))

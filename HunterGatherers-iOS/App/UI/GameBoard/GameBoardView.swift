@@ -138,6 +138,12 @@ extension UI.GameBoard {
         @State private var zoom: CGFloat = GameBoardCameraHUDLogic.defaultZoom
         @State private var boardSize: CGSize = .zero
         @State private var playArea: CGSize = .zero
+        @State private var placementTray: TrayMeasurement?
+        private struct TrayMeasurement: Equatable {
+            let width: CGFloat
+            let height: CGFloat
+            let type: DynamicTypeSize
+        }
         @Environment(\.scenePhase) private var interactionScene
         @State private var boardFrame: CGRect = .zero
         @State private var placementCells: [CampTablePresentation.Cell] = []
@@ -310,7 +316,7 @@ extension UI.GameBoard {
                     viewport
                     if state.phase != .setup {
                         let trayWidth = min(315, size.width * 0.42)
-                        ScrollView { turnTray(width: trayWidth) }
+                        ScrollView { turnTray(width: trayWidth, besideMap: true) }
                             .frame(width: trayWidth)
                             .background(CampStyle.surface)
                     }
@@ -1188,16 +1194,55 @@ extension UI.GameBoard {
             }
         }
 
-        private func turnTray(width: CGFloat) -> some View {
+        private func turnTray(width: CGFloat, besideMap: Bool = false) -> some View {
             let horizontal = width >= 640 && !textSize.isAccessibilitySize
-            let layout = horizontal ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 9))
-            return layout {
+            let layout = horizontal ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            let stableHeight: CGFloat
+            if !horizontal, !besideMap, !textSize.isAccessibilitySize, state.phase != .placement, let placementTray,
+               abs(placementTray.width - width) < 1, placementTray.type == textSize {
+                stableHeight = placementTray.height
+            } else { stableHeight = 0 }
+            let content = layout {
                 turnSummary
-                turnActions.fixedSize(horizontal: horizontal, vertical: false)
+                VStack(alignment: .leading, spacing: 4) {
+                    if state.phase == .meepleAction && isInputEnabled {
+                        if horizontal { roleLegend.frame(width: min(390, width * 0.53)) }
+                        else { roleLegend.frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                    turnActions
+                }.fixedSize(horizontal: horizontal, vertical: false)
                 if cameraDock == nil && boardSize.width > 0 { cameraMenu }
-            }.padding(.horizontal, 14).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading).background(CampStyle.surface)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            return boundedTray(content, height: stableHeight)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { measured in
+                if !horizontal, !besideMap, !textSize.isAccessibilitySize, state.phase == .placement, measured.width > 0, measured.height > 0 {
+                    placementTray = TrayMeasurement(width: measured.width, height: measured.height, type: textSize)
+                }
+            }
+            .background(CampStyle.surface)
             .overlay(alignment: .top) { Rectangle().fill(CampStyle.line).frame(height: 1) }
+        }
+
+        /// Keep the map under the player's finger across the placement-to-role transition. A longer
+        /// translation or accessibility alternative can still be read without compressing its controls.
+        @ViewBuilder private func boundedTray<Content: View>(_ content: Content, height: CGFloat) -> some View {
+            if height > 0 {
+                ViewThatFits(in: .vertical) {
+                    content.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { content }
+                }.frame(height: height, alignment: .leading)
+            } else { content }
+        }
+
+        @ViewBuilder private var roleLegend: some View {
+            let roles = state.meepleHighlights.anchors.filter { CampFollowerMarker.available($0, inventory: state.meepleOptions?.inventory) }.map(CampFollowerMarker.code)
+            if !roles.isEmpty {
+                CampRoleLegend(roles: roles, selected: highlightedRole) { role in
+                    highlightedRole = highlightedRole == role ? nil : role
+                }
+            }
         }
 
         private var turnSummary: some View {
@@ -1215,13 +1260,6 @@ extension UI.GameBoard {
                                 .contentShape(Rectangle()).gesture(tileDragGesture)
                             CampTileRotationControls(left: rotateDraftLeft, right: rotateClockwise, idPrefix: "board.rotate", axis: .vertical)
                                 .disabled(!canChoose)
-                        }
-                    } else if state.phase == .meepleAction && isInputEnabled {
-                        let roles = state.meepleHighlights.anchors.filter { CampFollowerMarker.available($0, inventory: state.meepleOptions?.inventory) }.map(CampFollowerMarker.code)
-                        if !roles.isEmpty {
-                            CampRoleLegend(roles: roles, selected: highlightedRole) { role in
-                                highlightedRole = highlightedRole == role ? nil : role
-                            }.frame(width: min(212, max(168, previewSize + 48)), alignment: .leading)
                         }
                     }
                     VStack(alignment: .leading, spacing: 3) {

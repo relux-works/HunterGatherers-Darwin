@@ -13,6 +13,10 @@ struct SharedNativeBoard: View {
     let onPin: (TablePoint) -> Void
     @State private var draft = TablePlacementDraft()
     @State private var dragSource = UUID()
+    @State private var carriedTile: SharedHandDrag?
+    @GestureState private var pointer: CGPoint?
+    @State private var viewportFrame: CGRect = .zero
+    @State private var latticeFrame: CGRect = .zero
     @State private var hovered: TablePoint?
     @AppStorage("autoZoomEnabled") private var autoRoleZoom = true
     @State private var selectedRole: String?
@@ -70,6 +74,21 @@ struct SharedNativeBoard: View {
                 }
             }
         }
+        .overlay {
+            GeometryReader { geo in
+                if let pointer, let carriedTile, carriedTile.source == dragSource, live(carriedTile.context) {
+                    let frame = geo.frame(in: .global)
+                    image(carriedTile.hand)
+                        .rotationEffect(.degrees(Double(carriedTile.rotation) * 90))
+                        .frame(width: min(zoom, 106), height: min(zoom, 106)).opacity(0.82)
+                        .position(x: pointer.x - frame.minX, y: pointer.y - frame.minY)
+                }
+            }.allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .onChange(of: pointer != nil) { _, active in
+            if !active { carriedTile = nil; hovered = nil }
+        }
+        .onDisappear { carriedTile = nil; hovered = nil; dragSource = UUID() }
         .onGeometryChange(for: CGSize.self) {
             $0.size
         } action: {
@@ -87,6 +106,8 @@ struct SharedNativeBoard: View {
             if !enabled { cancelAutomaticCamera() }
         }
         .onChange(of: room.tableId) { _, _ in
+            clearDraft()
+            dragSource = UUID()
             cancelAutomaticCamera()
             initialFraming = false
             framedTurn = nil
@@ -173,6 +194,7 @@ struct SharedNativeBoard: View {
                                     }.frame(width: zoom - 1, height: zoom - 1)
                                 }.buttonStyle(.plain)
                                     .accessibilityLabel(Text(verbatim: tileLabel(tile)))
+                                    .accessibilityIdentifier("shared.occupied.\(tile.x).\(tile.y)")
                                     .id(tile.point).offset(
                                         x: CGFloat(tile.x - e.x) * zoom, y: CGFloat(tile.y - e.y) * zoom)
                             }
@@ -184,6 +206,7 @@ struct SharedNativeBoard: View {
                             width: CGFloat(e.width) * zoom, height: CGFloat(e.height) * zoom,
                             alignment: .topLeading
                         )
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { latticeFrame = $0 }
                         .anchorPreference(key: TileLatticeBounds.self, value: .bounds) { $0 }
                         .padding(16).frame(minWidth: geo.size.width, minHeight: geo.size.height)
                     }
@@ -201,6 +224,7 @@ struct SharedNativeBoard: View {
                             }
                         }
                     }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportFrame = $0 }
                     .accessibilityIdentifier("shared.canvas")
                 }
                 HStack(spacing: 0) {
@@ -623,14 +647,47 @@ struct SharedNativeBoard: View {
         focus = p
     }
 
+    private func landingCell(at location: CGPoint) -> TablePoint? {
+        let grid = SharedDropGrid(viewport: viewportFrame, lattice: latticeFrame, extent: extent, side: zoom)
+        var controls: CGRect?
+        if let p = draft.point, viewportFrame.intersects(tileRect(p, lattice: latticeFrame)) {
+            let center = controlsPlacement(for: p, viewport: viewportFrame, lattice: latticeFrame).center
+            let size = CampPlacementTools.size
+            controls = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                              width: size.width, height: size.height)
+        }
+        guard let cell = grid.cell(at: location, excluding: controls), frontier.contains(cell) else { return nil }
+        return cell
+    }
+
+    private func tileGesture(_ hand: String) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .global)
+            .updating($pointer) { value, location, _ in location = value.location }
+            .onChanged { value in
+                if carriedTile == nil, game.phase == .place, live(turn) {
+                    carriedTile = SharedHandDrag(source: dragSource, context: turn, rotation: draft.rotation, hand: hand)
+                }
+                guard let carriedTile, carriedTile.source == dragSource, live(carriedTile.context) else {
+                    hovered = nil
+                    return
+                }
+                hovered = landingCell(at: value.location)
+            }
+            .onEnded { value in
+                defer { carriedTile = nil; hovered = nil }
+                guard let carriedTile, carriedTile.source == dragSource, carriedTile.context == turn,
+                      carriedTile.hand == game.hand, live(carriedTile.context), game.phase == .place,
+                      let cell = landingCell(at: value.location) else { return }
+                stage(cell, angle: carriedTile.rotation, for: carriedTile.context)
+            }
+    }
+
     @ViewBuilder private func draggableTile(_ hand: String, size: CGFloat, id: String) -> some View {
         let artwork = ZStack { image(hand).rotationEffect(.degrees(Double(draft.rotation) * 90)) }.frame(
             width: size, height: size)
         if canAct, game.phase == .place {
             artwork.contentShape(Rectangle())
-                .draggable(SharedHandDrag(source: dragSource, context: turn, rotation: draft.rotation)) {
-                    image(hand).rotationEffect(.degrees(Double(draft.rotation) * 90)).frame(width: zoom, height: zoom)
-                }
+                .highPriorityGesture(tileGesture(hand))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: words("Land tile", "Тайл местности")))
                 .accessibilityValue(
@@ -673,15 +730,7 @@ struct SharedNativeBoard: View {
             }
         }
         .frame(width: zoom - 1, height: zoom - 1)
-        .dropDestination(for: SharedHandDrag.self) { items, _ in
-            guard items.count == 1, let item = items.first, item.source == dragSource,
-                item.context == turn, live(item.context), game.phase == .place, frontier.contains(p)
-            else { return false }
-            stage(p, angle: item.rotation, for: item.context)
-            return true
-        } isTargeted: { over in
-            if over { hovered = p } else if hovered == p { hovered = nil }
-        }
+
     }
 
     private func nearbyTools(in viewport: CGRect, lattice: CGRect) -> some View {

@@ -5,7 +5,40 @@ import XCTest
     @testable import TundraClans
 #endif
 
+#if canImport(UIKit) && canImport(SwiftUI)
+    import SwiftUI
+    import UIKit
+#endif
+
 final class CampTileDraftTests: XCTestCase {
+    #if canImport(UIKit) && canImport(SwiftUI)
+    // Size the actual SwiftUI legend using the simulator's native fonts. At normal type size
+    // two long names occupy one row, and four roles need no more than two full rows.
+    @MainActor func testBilingualRoleLegendUsesWholeWordsAtPhoneWidths() {
+        let phoneWidths: [CGFloat] = [320, 375, 390, 430]
+        for width in phoneWidths {
+            for language in ["en", "ru"] {
+                func measured(_ roles: [String], type: DynamicTypeSize = .large) -> CGSize {
+                    let legend = CampRoleLegend(roles: roles, selected: nil, pick: { _ in })
+                        .environment(\.locale, Locale(identifier: language)).dynamicTypeSize(type)
+                    let host = UIHostingController(rootView: legend)
+                    return host.sizeThatFits(in: CGSize(width: width - 28, height: 1000))
+                }
+                let one = measured(["gatherer"])
+                let two = measured(["gatherer", "hunter"])
+                let all = measured(["gatherer", "fisher", "hunter", "hut"])
+                XCTAssertGreaterThanOrEqual(one.height, 43)
+                XCTAssertEqual(two.height, one.height, accuracy: 1)
+                XCTAssertLessThanOrEqual(all.height, one.height * 2 + 5)
+                XCTAssertLessThanOrEqual(all.width, width - 27)
+                let large = measured(["gatherer", "fisher", "hunter", "hut"], type: .accessibility3)
+                XCTAssertGreaterThanOrEqual(large.height, one.height)
+                XCTAssertLessThanOrEqual(large.width, width - 27)
+            }
+        }
+    }
+    #endif
+
     private let origin = Coordinate(x: 0, y: 0)
 
     private func landscape(

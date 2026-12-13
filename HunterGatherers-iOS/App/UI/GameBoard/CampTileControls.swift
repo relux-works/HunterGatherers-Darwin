@@ -12,11 +12,11 @@ struct CampTileRotationControls: View {
         let layout = axis == .horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
             CampTileTool(
-                icon: "rotate.left", label: CampStyle.text(locale, "Rotate 90° left", "Повернуть влево на 90°"),
-                id: idPrefix + ".left", action: left)
+                icon: "arrow.counterclockwise", label: CampStyle.text(locale, "Rotate 90° left", "Повернуть влево на 90°"),
+                id: idPrefix + ".left", iconSize: 20, action: left)
             CampTileTool(
-                icon: "rotate.right", label: CampStyle.text(locale, "Rotate 90° right", "Повернуть вправо на 90°"),
-                id: idPrefix + ".right", action: right)
+                icon: "arrow.clockwise", label: CampStyle.text(locale, "Rotate 90° right", "Повернуть вправо на 90°"),
+                id: idPrefix + ".right", iconSize: 20, action: right)
         }
         .background(CampStyle.raised, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(CampStyle.line).allowsHitTesting(false))
@@ -37,15 +37,15 @@ struct CampPlacementTools: View {
     var body: some View {
         HStack(spacing: 0) {
             CampTileTool(
-                icon: "rotate.left", label: CampStyle.text(locale, "Rotate 90° left", "Повернуть влево на 90°"),
-                id: idPrefix + ".left", action: rotateLeft)
+                icon: "arrow.counterclockwise", label: CampStyle.text(locale, "Rotate 90° left", "Повернуть влево на 90°"),
+                id: idPrefix + ".left", iconSize: 20, action: rotateLeft)
             CampTileTool(
                 icon: "checkmark", label: CampStyle.text(locale, "Place tile", "Положить тайл"),
                 id: confirmID ?? idPrefix + ".confirm", primary: true, action: confirm
             ).disabled(!canConfirm)
             CampTileTool(
-                icon: "rotate.right", label: CampStyle.text(locale, "Rotate 90° right", "Повернуть вправо на 90°"),
-                id: idPrefix + ".right", action: rotateRight)
+                icon: "arrow.clockwise", label: CampStyle.text(locale, "Rotate 90° right", "Повернуть вправо на 90°"),
+                id: idPrefix + ".right", iconSize: 20, action: rotateRight)
             CampTileTool(
                 icon: "xmark", label: CampStyle.text(locale, "Return tile to hand", "Вернуть тайл в руку"),
                 id: idPrefix + ".cancel", action: cancel)
@@ -61,12 +61,13 @@ struct CampTileTool: View {
     let label: String
     let id: String
     var primary = false
+    var iconSize: CGFloat = 16
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+            Image(systemName: icon).font(.system(size: iconSize, weight: .semibold))
                 .foregroundStyle(
                     primary && enabled ? CampStyle.night : (enabled ? CampStyle.paper : CampStyle.muted.opacity(0.55))
                 )
@@ -161,35 +162,50 @@ struct CampRoleLegend: View {
     let pick: (String) -> Void
     @Environment(\.locale) private var locale
 
+    @ScaledMetric(relativeTo: .body) private var symbolSize: CGFloat = 24
+
     var body: some View {
         let known = ["gatherer", "fisher", "hunter", "hut"].filter(roles.contains)
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 79), spacing: 4, alignment: .leading)], alignment: .leading,
-            spacing: 3
-        ) {
-            ForEach(known, id: \.self) { role in
-                let title = name(role)
-                Button {
-                    pick(role)
-                } label: {
-                    HStack(spacing: 5) {
-                        CampRoleGlyph(role: role).foregroundStyle(CampStyle.gold).frame(width: 19, height: 19)
-                        Text(verbatim: title).font(.callout.weight(.medium)).foregroundStyle(CampStyle.paper)
-                    }
-                    .padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .background(
-                        selected == role ? CampStyle.raised : Color.clear, in: RoundedRectangle(cornerRadius: 6)
-                    )
-                    .contentShape(Rectangle())
-                }.buttonStyle(CampTilePressStyle()).accessibilityLabel(title)
-                    .accessibilityAddTraits(selected == role ? .isSelected : [])
-                    .accessibilityHint(
-                        CampStyle.text(
-                            locale, "Highlight available sites on the tile", "Подсветить доступные участки тайла")
-                    )
-                    .accessibilityIdentifier("role.legend." + role)
+        // SwiftUI measures complete translated labels at the player's preferred type size.
+        // Wrap whole buttons into rows, keeping each word alongside its illustration.
+        ViewThatFits(in: .horizontal) {
+            row(known)
+            if known.count > 2 {
+                VStack(alignment: .leading, spacing: 4) {
+                    row(Array(known.prefix(2)))
+                    row(Array(known.dropFirst(2)))
+                }.fixedSize(horizontal: true, vertical: false)
             }
-        }
+            column(known)
+            ScrollView(.horizontal) { column(known) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func row(_ roles: [String]) -> some View {
+        HStack(spacing: 7) { ForEach(roles, id: \.self) { roleButton($0) } }
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func column(_ roles: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) { ForEach(roles, id: \.self) { roleButton($0) } }
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func roleButton(_ role: String) -> some View {
+        let title = name(role)
+        return Button { pick(role) } label: {
+            HStack(spacing: 6) {
+                CampRoleGlyph(role: role).foregroundStyle(CampStyle.gold)
+                    .frame(width: min(symbolSize, 34), height: min(symbolSize, 34))
+                Text(verbatim: title).font(.callout.weight(.medium)).foregroundStyle(CampStyle.paper)
+                    .fixedSize(horizontal: true, vertical: false)
+            }.padding(.horizontal, 5).frame(minHeight: 44)
+            .background(selected == role ? CampStyle.raised : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }.buttonStyle(CampTilePressStyle()).accessibilityLabel(title)
+        .accessibilityAddTraits(selected == role ? .isSelected : [])
+        .accessibilityHint(CampStyle.text(locale, "Highlight available sites on the tile", "Подсветить доступные участки тайла"))
+        .accessibilityIdentifier("role.legend." + role)
     }
 
     private func name(_ role: String) -> String {

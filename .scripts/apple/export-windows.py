@@ -19,6 +19,7 @@ EXPECTED = {"macos-local": LOCAL | {"ru-home", "ru-restored", "ru-settings"}, "i
 def export(result, destination, group, complete):
     platform = group.split("-")[0]
     required = {f"{platform}-{stage}" for stage in EXPECTED[group]}
+    optional = {f"{platform}-shared-diagnostics"} if group.endswith("-shared") else set()
     found = set()
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=result.parent) as tmp:
@@ -30,7 +31,7 @@ def export(result, destination, group, complete):
                 name = attachment["suggestedHumanReadableName"]
                 # Xcode can append an ordinal and UUID to the suggested attachment name.
                 match = re.fullmatch(r"tundra-window-([a-z-]+)(?:_[0-9]+_[a-fA-F0-9-]+)?(?:\.png)?", name)
-                if not match or match[1] not in required:
+                if not match or match[1] not in required | optional:
                     continue
                 stage = match[1]
                 source = (tmp / attachment["exportedFileName"]).resolve()
@@ -44,7 +45,7 @@ def export(result, destination, group, complete):
                     raise ValueError(f"Empty or implausibly small game window for {stage}")
                 shutil.copyfile(source, destination / (stage + ".png"))
                 found.add(stage)
-    if complete and found != required:
+    if complete and not required.issubset(found):
         raise ValueError(f"Missing game windows: {', '.join(sorted(required - found))}")
     print(f"Exported {len(found)} game windows in {destination}")
 

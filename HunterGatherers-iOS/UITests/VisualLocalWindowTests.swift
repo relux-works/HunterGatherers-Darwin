@@ -129,6 +129,16 @@ final class VisualLocalWindowTests: XCTestCase {
         choose("board.settings")
         _ = visibleText("board.settings.title", containing: ["Настройки стола"])
         try attachWindow(app, after: "board.settings.title", named: "macos-ru-settings")
+        // The preceding clan passed on the first turn. This restored local table has all its
+        // followers available, so any offered legal second tile can exercise the Russian site labels.
+        choose("board.settings.close")
+        choose("board.nextCell")
+        XCTAssertTrue(place.waitForExistence(timeout: 15))
+        for _ in 0..<3 where !place.isEnabled { choose("board.preview.right") }
+        XCTAssertTrue(place.isEnabled)
+        choose("board.place")
+        XCTAssertTrue(app.buttons["board.pass"].firstMatch.waitForExistence(timeout: 15))
+        _ = roleSites(app, prefix: "board.site.", russian: true)
         #endif
     }
 }

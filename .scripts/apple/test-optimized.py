@@ -4,6 +4,7 @@
 import plistlib
 from pathlib import Path
 import runpy
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,6 +13,27 @@ verify = runpy.run_path(str(Path(__file__).with_name("optimized-build.py")))
 
 
 class QualificationTests(unittest.TestCase):
+    # Real asset bytes are required at the native Mac and device bundle paths, including the clue resource.
+    def test_painted_clues_are_sealed_on_both_platforms(self):
+        source = verify["ROOT"]
+        originals = ["Specs/tile_db.json", "Specs/tile_db_new.json", "Specs/first_light_anchors.json",
+                     "Portable/visuals/valley.webp", "HunterGatherers-iOS/App/Assets/painted-clues.json"]
+        for target in ("macos", "iphoneos"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as temp:
+                app = Path(temp, "table.app")
+                directory = app / "Contents/Resources" if target == "macos" else app
+                directory.mkdir(parents=True)
+                for original in originals:
+                    shutil.copyfile(source / original, directory / Path(original).name)
+                self.assertEqual(verify["sealed_resources"](app, target, source), directory)
+                clues = directory / "painted-clues.json"
+                clues.write_bytes(clues.read_bytes() + b"\n")
+                with self.assertRaisesRegex(ValueError, "resource differs: .*painted-clues"):
+                    verify["sealed_resources"](app, target, source)
+                clues.unlink()
+                with self.assertRaisesRegex(ValueError, "Missing packaged game resource: .*painted-clues"):
+                    verify["sealed_resources"](app, target, source)
+
     # Reject Debug, wrong native destinations and any request for a developer team/signature.
     def test_build_settings(self):
         for target, (scheme, sdk, _, required) in verify["TARGETS"].items():

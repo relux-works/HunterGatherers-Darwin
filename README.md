@@ -36,6 +36,7 @@ The check builds a fresh website and a small executable using the production Swi
 | Node.js and Python | Run `npm run build` then `python3 scripts/package.py` from `Portable/` for the PWA and standalone host archives. [Web build and verification](Portable/README.md) |
 | Android Gradle wrapper | From `Portable/android/`, `./gradlew :app:assembleQa :app:bundleRelease` produces the installable QA APK and release App Bundle under `app/build/outputs/`. [Native Android](Portable/android/README.md) |
 | Swift, xcgen and Xcode | `.scripts/apple/check-mac.sh preflight` generates the Apple project and runs package tests. The macOS and iOS checks retain build and test outputs in `.temp/apple/`. [Apple build guide](Docs/11_Apple_Shared_Tables.md) |
+| Apple artwork geometry | `node .scripts/apple/painted-clues.mjs --check` verifies the bundled clue footprints used by the local and shared boards. [Regeneration and native checks](Docs/Apple_Painted_Clues.md) |
 | Apple voice qualification | On an Apple silicon Mac with Xcode, an iPhone Simulator, the pinned project generators, Node 22 and Chrome, run `TUNDRA_QUALIFY_VOICE=1 .scripts/apple/check-mac.sh ios-test`. The console reports whether the simulator decoded the browser tones. Hardware audio routes and microphone capture need separate device checks. [Voice test setup and output](Docs/Apple_Voice_Qualification.md) |
 
 The [outstanding release decisions](UNRESOLVED_QUESTIONS.md) cover licensing, public hostnames and store publishing.

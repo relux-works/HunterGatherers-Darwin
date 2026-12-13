@@ -1040,9 +1040,9 @@ struct SharedNativeBoard: View {
         let local = rotate(occupant.anchor, tile.rotation)
         let actual = CGPoint(x: local.x * zoom, y: local.y * zoom)
         let side = min(39, max(19, zoom * 0.21))
-        let center = CampFeatureMarker.center(
-            for: actual, in: CGRect(x: 0, y: 0, width: zoom, height: zoom), diameter: side,
-            containsArtwork: protectsArtwork(tile, connection: occupant.connection))
+        let rect = CGRect(x: 0, y: 0, width: zoom, height: zoom)
+        let center = CampFeatureMarker.settled(for: actual, in: rect, diameter: side,
+            containsArtwork: protectsArtwork(tile, connection: occupant.connection), painted: paintedRegions(tile, rect))
         return ZStack(alignment: .topLeading) {
             if center != actual {
                 Path { path in
@@ -1083,6 +1083,10 @@ struct SharedNativeBoard: View {
             return filtered.choices.isEmpty ? nil : filtered
         }
         var result: [PlacedRoleSpot] = []
+        let ink = game.board.flatMap { tile -> [CGRect] in
+            let rect = tileRect(tile.point, lattice: lattice)
+            return viewport.intersects(rect) ? paintedRegions(tile, rect) : []
+        }
         for tile in game.board {
             let rect = tileRect(tile.point, lattice: lattice)
             guard viewport.intersects(rect) else { continue }
@@ -1094,7 +1098,7 @@ struct SharedNativeBoard: View {
                     protectsArtwork: protectsArtwork(tile, connection: spot.connection))
             }
             let positions = CampRoleLayout.centers(
-                for: sites, tile: rect, viewport: viewport, hit: side, avoiding: obstacles)
+                for: sites, tile: rect, viewport: viewport, hit: side, avoiding: obstacles, painted: ink)
             for i in spots.indices {
                 guard let center = positions[i] else { continue }
                 result.append(PlacedRoleSpot(spot: spots[i], anchor: sites[i].anchor, center: center, tile: rect))
@@ -1181,14 +1185,9 @@ struct SharedNativeBoard: View {
     }
 
     private func roleBadge(_ spot: RoleSpot, active: Bool) -> some View {
-        let roles = spot.choices.map(\.role).reduce(into: [String]()) { result, role in
-            if !result.contains(role) { result.append(role) }
+        CampRoleBadgeGlyphs(roles: spot.choices.map(\.role), diameter: roleSize, singleSide: roleSize - 14) {
+            roleGlyph($0)
         }
-        return HStack(spacing: 0) {
-            ForEach(roles, id: \.self) { role in roleGlyph(role).padding(roles.count > 1 ? 1 : 0) }
-        }
-        .padding(roles.count > 1 ? 4 : 7)
-        .frame(width: roleSize, height: roleSize)
         .foregroundStyle(active ? CampStyle.night : CampStyle.paper)
         .background(active ? CampStyle.gold : CampStyle.surface, in: Circle())
         .overlay { Circle().strokeBorder(active ? CampStyle.paper : CampStyle.gold, lineWidth: active ? 2.5 : 1.5) }
@@ -1265,9 +1264,18 @@ struct SharedNativeBoard: View {
         return name
     }
 
+    private var artSkin: TileSkin {
+        if skin == "tundra" || (skin == "automatic" && room.mode == .tundra) { return .northern }
+        return TileSkin(rawValue: skin) ?? .raster
+    }
+
+    private func paintedRegions(_ tile: TableTile, _ rect: CGRect) -> [CGRect] {
+        CampPaintedClues.bundled?.regions(CampTileAppearance.modern(artSkin).clueFamily,
+                                          tile: tile.id, rotation: tile.rotation, in: rect) ?? []
+    }
+
     @ViewBuilder private func image(_ id: String, side: CGFloat) -> some View {
-        let northern = skin == "tundra" || TileSkin(rawValue: skin) == .northern || (skin == "automatic" && room.mode == .tundra)
-        if northern {
+        if artSkin == .northern {
             if let paint = CampTileAppearance.modern(.northern).image(for: id, pixelSize: Double(side * displayScale)) {
                 paint.resizable().aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
             } else if let definition = definitions[id] {
@@ -1279,7 +1287,7 @@ struct SharedNativeBoard: View {
                 }.aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
             } else { Image(systemName: "square.dashed").resizable().foregroundStyle(CampStyle.muted).accessibilityHidden(true) }
         } else {
-            let name = (TileSkin(rawValue: skin) ?? .raster).imageName(for: id, pixelSize: Double(zoom) * 3)
+            let name = artSkin.imageName(for: id, pixelSize: Double(zoom) * 3)
             Image(name).resizable().aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
         }
     }

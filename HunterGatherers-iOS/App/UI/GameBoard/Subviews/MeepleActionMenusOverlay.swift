@@ -8,6 +8,7 @@ extension UI.GameBoard.BoardView {
         let highlightedRole: String?
         let displayAnchors: [Int:VisualAnchor]
         let obstacles: [CGRect]
+        let paintedRegions: [CGRect]
         @State private var hoveredSite: Int?
         @AccessibilityFocusState private var focusedSite: Int?
         @Environment(\.locale) private var locale
@@ -52,7 +53,8 @@ extension UI.GameBoard.BoardView {
             let viewport = CGRect(origin: .zero, size: boardSize)
             guard viewport.intersects(baseRect) else { return AnyView(EmptyView()) }
             let locations = CampRoleLayout.centers(
-                for: geometry, tile: baseRect, viewport: viewport, hit: max(44, diameter), avoiding: obstacles)
+                for: geometry, tile: baseRect, viewport: viewport, hit: max(44, diameter),
+                avoiding: obstacles, painted: paintedRegions)
             return AnyView(
                 ZStack(alignment: .topLeading) {
                     ForEach(Array(sites.enumerated()), id: \.element.id) { index, site in
@@ -67,6 +69,7 @@ extension UI.GameBoard.BoardView {
                                 coordinate: highlights.tileCoordinate,
                                 index: index, total: sites.count, onPlaceMeeple: onPlaceMeeple, onPlaceHut: onPlaceHut
                             )
+                            .accessibilityIdentifier("board.site.\(site.id)")
                             .accessibilityFocused($focusedSite, equals: site.id)
                             .onHover { inside in
                                 if inside {
@@ -131,10 +134,6 @@ extension UI.GameBoard.BoardView {
             let onPlaceHut: (HutPlacementRequest) -> Void
             @Environment(\.locale) private var locale
 
-            private var choices: [MeepleHighlights.AnchorHighlight] {
-                var seen = Set<String>()
-                return actions.filter { seen.insert(CampFollowerMarker.code($0)).inserted }
-            }
             private func apply(_ choice: MeepleHighlights.AnchorHighlight) {
                 guard CampFollowerMarker.available(choice, inventory: inventory) else { return }
                 switch choice.kind {
@@ -149,37 +148,42 @@ extension UI.GameBoard.BoardView {
                 }
             }
             var body: some View {
-                let options = choices
+                let options = CampFollowerMarker.distinctChoices(actions)
                 let title = options.map { CampFollowerMarker.title($0, locale: locale) }.joined(separator: " / ")
+                let artwork = CampFollowerMarker.badge(for: options, diameter: diameter)
                 Group {
                     if options.count == 1, let choice = options.first {
                         Button {
                             apply(choice)
                         } label: {
-                            badge(choice)
+                            artwork
                         }
                         .disabled(!CampFollowerMarker.available(choice, inventory: inventory))
-                    } else if let primary = options.first {
+                    } else if !options.isEmpty {
                         Menu {
                             ForEach(Array(options.enumerated()), id: \.offset) { _, choice in
                                 Button(CampFollowerMarker.title(choice, locale: locale)) { apply(choice) }
                                     .disabled(!CampFollowerMarker.available(choice, inventory: inventory))
                             }
                         } label: {
-                            badge(primary)
+                            artwork
                         }.menuIndicator(.hidden)
                     }
                 }.buttonStyle(CampTilePressStyle()).help(title).accessibilityLabel(title)
                     .accessibilityValue(
                         CampStyle.text(locale, "Site \(index+1) of \(total)", "Участок \(index+1) из \(total)"))
             }
-            private func badge(_ choice: MeepleHighlights.AnchorHighlight) -> some View {
-                CampRoleGlyph(role: CampFollowerMarker.code(choice)).foregroundStyle(CampStyle.gold)
-                    .frame(width: diameter * 0.62, height: diameter * 0.62)
-                    .frame(width: diameter, height: diameter).background(CampStyle.night, in: Circle())
-                    .overlay(Circle().strokeBorder(CampStyle.gold, lineWidth: 1.6))
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Circle())
-            }
         }
+    }
+}
+
+extension CampFollowerMarker {
+    @MainActor static func badge(for choices: [Choice], diameter: CGFloat) -> some View {
+        CampRoleBadgeGlyphs(roles: choices.map(code), diameter: diameter, singleSide: diameter * 0.62) {
+            CampRoleGlyph(role: $0)
+        }
+        .foregroundStyle(CampStyle.gold).background(CampStyle.night, in: Circle())
+        .overlay(Circle().strokeBorder(CampStyle.gold, lineWidth: 1.6))
+        .frame(minWidth: 44, minHeight: 44).contentShape(Circle())
     }
 }

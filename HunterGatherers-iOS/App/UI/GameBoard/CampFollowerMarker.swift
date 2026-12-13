@@ -29,6 +29,11 @@ enum CampFollowerMarker {
         }
     }
 
+    static func distinctChoices(_ choices: [Choice]) -> [Choice] {
+        var seen = Set<String>()
+        return choices.filter { seen.insert(code($0)).inserted }
+    }
+
     static func available(_ choice: Choice, inventory: PlayerInventory?) -> Bool {
         guard let inventory else { return false }
         switch choice.kind {

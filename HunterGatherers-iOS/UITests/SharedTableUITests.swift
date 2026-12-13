@@ -148,7 +148,21 @@ final class SharedTableUITests: XCTestCase {
         drag(preview, to: hand)
         try assertNearbyPlace(enabled: true)
         XCTAssertLessThan(hypot(preview.frame.midX - stagedAt.midX, preview.frame.midY - stagedAt.midY), 2)
-        drag(preview, to: button("shared.cell.0.1"))
+        let southernCell = button("shared.cell.0.1")
+        let southernFrame = southernCell.frame
+        let mapFrame = element(.any, "shared.canvas").frame
+        let center = CGPoint(x: southernFrame.midX, y: southernFrame.midY)
+        let strip = ["shared.preview.left", "shared.place", "shared.preview.right", "shared.preview.cancel"]
+            .map { button($0).frame }.reduce(CGRect.null) { $0.union($1) }
+        if max(mapFrame.maxX - center.x, center.x - mapFrame.minX) >= strip.width + 5 {
+            XCTAssertFalse(strip.contains(center), "The nearby controls can leave this other square's center tappable")
+        }
+        drag(preview, to: southernCell)
+        // The finger crosses the previous action strip on compact maps. The preview
+        // itself must arrive on the southern cell with the original 90-degree orientation.
+        _ = visibleText("shared.preview", matching: equals("Rotation 90° · (0, -1)"))
+        XCTAssertLessThan(hypot(preview.frame.midX-southernFrame.midX, preview.frame.midY-southernFrame.midY),
+                          max(8, southernFrame.width / 4))
         try assertNearbyPlace(enabled: false)
         tap("shared.preview.left")
         try assertNearbyPlace(enabled: false)

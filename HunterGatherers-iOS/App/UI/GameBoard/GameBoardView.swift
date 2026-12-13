@@ -137,13 +137,7 @@ extension UI.GameBoard {
 	        @State private var boardOffset: CGSize = .zero
         @State private var zoom: CGFloat = GameBoardCameraHUDLogic.defaultZoom
         @State private var boardSize: CGSize = .zero
-        @State private var playArea: CGSize = .zero
-        @State private var placementTray: TrayMeasurement?
-        private struct TrayMeasurement: Equatable {
-            let width: CGFloat
-            let height: CGFloat
-            let type: DynamicTypeSize
-        }
+        @ScaledMetric(relativeTo: .body) private var trayLineHeight: CGFloat = 22
         @Environment(\.scenePhase) private var interactionScene
         @State private var boardFrame: CGRect = .zero
         @State private var placementCells: [CampTablePresentation.Cell] = []
@@ -300,7 +294,6 @@ extension UI.GameBoard {
 #endif
                 GeometryReader { area in
                     tableAndTray(in: area.size)
-                        .onChange(of: area.size, initial: true) { _, value in playArea = value }
                 }
             }
             .background(CampStyle.night)
@@ -316,7 +309,7 @@ extension UI.GameBoard {
                     viewport
                     if state.phase != .setup {
                         let trayWidth = min(315, size.width * 0.42)
-                        ScrollView { turnTray(width: trayWidth, besideMap: true) }
+                        ScrollView { turnTray(width: trayWidth, playArea: size, besideMap: true) }
                             .frame(width: trayWidth)
                             .background(CampStyle.surface)
                     }
@@ -325,13 +318,7 @@ extension UI.GameBoard {
                 VStack(spacing: 0) {
                     viewport
                     if state.phase != .setup {
-                        if textSize.isAccessibilitySize {
-                            ScrollView { turnTray(width: size.width) }
-                                .frame(maxHeight: size.height * 0.52)
-                                .background(CampStyle.surface)
-                        } else {
-                            turnTray(width: size.width)
-                        }
+                        turnTray(width: size.width, playArea: size)
                     }
                 }
             }
@@ -1194,16 +1181,14 @@ extension UI.GameBoard {
             }
         }
 
-        private func turnTray(width: CGFloat, besideMap: Bool = false) -> some View {
+        private func turnTray(width: CGFloat, playArea: CGSize, besideMap: Bool = false) -> some View {
             let horizontal = width >= 640 && !textSize.isAccessibilitySize
             let layout = horizontal ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            let stableHeight: CGFloat
-            if !horizontal, !besideMap, !textSize.isAccessibilitySize, state.phase != .placement, let placementTray,
-               abs(placementTray.width - width) < 1, placementTray.type == textSize {
-                stableHeight = placementTray.height
-            } else { stableHeight = 0 }
+            let handSide = previewSize(in: playArea)
+            let height: CGFloat? = horizontal || besideMap ? nil : CampCompactTray.height(
+                in: playArea, handSide: handSide, textLine: trayLineHeight, accessibility: textSize.isAccessibilitySize)
             let content = layout {
-                turnSummary
+                turnSummary(handSide: handSide)
                 VStack(alignment: .leading, spacing: 4) {
                     if state.phase == .meepleAction && isInputEnabled {
                         if horizontal { roleLegend.frame(width: min(390, width * 0.53)) }
@@ -1215,24 +1200,19 @@ extension UI.GameBoard {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            return boundedTray(content, height: stableHeight)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { measured in
-                if !horizontal, !besideMap, !textSize.isAccessibilitySize, state.phase == .placement, measured.width > 0, measured.height > 0 {
-                    placementTray = TrayMeasurement(width: measured.width, height: measured.height, type: textSize)
-                }
-            }
+            return boundedTray(content, height: height)
             .background(CampStyle.surface)
             .overlay(alignment: .top) { Rectangle().fill(CampStyle.line).frame(height: 1) }
         }
 
         /// Keep the map under the player's finger across the placement-to-role transition. A longer
         /// translation or accessibility alternative can still be read without compressing its controls.
-        @ViewBuilder private func boundedTray<Content: View>(_ content: Content, height: CGFloat) -> some View {
-            if height > 0 {
+        @ViewBuilder private func boundedTray<Content: View>(_ content: Content, height: CGFloat?) -> some View {
+            if let height {
                 ViewThatFits(in: .vertical) {
                     content.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { content }
-                }.frame(height: height, alignment: .leading)
+                    ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+                }.frame(height: height, alignment: .topLeading)
             } else { content }
         }
 
@@ -1245,12 +1225,12 @@ extension UI.GameBoard {
             }
         }
 
-        private var turnSummary: some View {
+        private func turnSummary(handSide: CGFloat) -> some View {
             let active = state.players.indices.contains(state.activePlayerIndex) ? state.players[state.activePlayerIndex] : nil
             return HStack(alignment: .center, spacing: 12) {
                     if let tile = state.currentTile, state.phase == .placement {
                         HStack(spacing: 5) {
-                            previewTile(for: tile, side: previewSize, rotation: draftRotation, angle: draftRotationRenderAngle)
+                            previewTile(for: tile, side: handSide, rotation: draftRotation, angle: draftRotationRenderAngle)
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(CampTablePresentation.landscape(tile, locale: locale))
                                 .accessibilityValue("\(draftRotation.angle)°. " + CampTablePresentation.tileClues(tile, rotation: draftRotation, locale: locale))
@@ -1828,7 +1808,7 @@ extension UI.GameBoard {
                 }
         }
 
-        private var previewSize: CGFloat {
+        private func previewSize(in playArea: CGSize) -> CGFloat {
 #if os(macOS)
             CampHandSize.side(in: playArea, desktop: true)
 #else

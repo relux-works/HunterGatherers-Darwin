@@ -11,6 +11,28 @@ import XCTest
 #endif
 
 final class CampTileDraftTests: XCTestCase {
+    // At the observed 390pt phone width both the large hand and a two-row legend have
+    // space. A short phone or accessibility type still leaves a usable map above the scrollable tray.
+    func testCompactTrayReservesBothTurnPhasesFromTheOuterViewport() {
+        let phone = CGSize(width: 390, height: 715 + 1.0 / 3)
+        let hand = CampHandSize.side(in: phone, desktop: false)
+        let tray = CampCompactTray.height(in: phone, handSide: hand, textLine: 22, accessibility: false)
+        XCTAssertEqual(tray, 184)
+        XCTAssertEqual(phone.height - tray, 531 + 1.0 / 3, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(tray, hand + 20 + 8 + 44)
+        let summaryAndInsets: CGFloat = 77
+        let twoRoleRows: CGFloat = 92
+        XCTAssertGreaterThanOrEqual(tray, summaryAndInsets + twoRoleRows)
+        let short = CGSize(width: 320, height: 295)
+        for accessibility in [false, true] {
+            let bounded = CampCompactTray.height(in: short, handSide: 96, textLine: 38, accessibility: accessibility)
+            XCTAssertEqual(bounded, 153)
+            XCTAssertGreaterThan(short.height - bounded, 140)
+        }
+        XCTAssertGreaterThan(CampCompactTray.height(in: phone, handSide: hand, textLine: 36, accessibility: false), tray)
+        XCTAssertEqual(CampCompactTray.height(in: .zero, handSide: 96, textLine: 22, accessibility: false), 0)
+    }
+
     #if canImport(UIKit) && canImport(SwiftUI)
     // Size the actual SwiftUI legend using the simulator's native fonts. At normal type size
     // two long names occupy one row, and four roles need no more than two full rows.

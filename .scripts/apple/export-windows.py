@@ -20,6 +20,8 @@ def export(result, destination, group, complete):
     platform = group.split("-")[0]
     required = {f"{platform}-{stage}" for stage in EXPECTED[group]}
     optional = {f"{platform}-shared-diagnostics"} if group.endswith("-shared") else set()
+    if group == "ios-gesture":
+        optional.add("ios-local-matched")
     found = set()
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=result.parent) as tmp:

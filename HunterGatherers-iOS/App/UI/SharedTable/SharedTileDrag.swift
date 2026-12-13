@@ -17,15 +17,57 @@ struct SharedDropGrid {
 
     /// Viewport and lattice are measured in the gesture's global coordinate space.
     /// The caller checks the resulting square against the confirmed free frontier.
-    func cell(at location: CGPoint, excluding controls: CGRect?) -> TablePoint? {
+    func cell(at location: CGPoint) -> TablePoint? {
         guard side.isFinite, side > 0, !viewport.isEmpty, !lattice.isEmpty,
               location.x.isFinite, location.y.isFinite, viewport.contains(location),
-              lattice.contains(location), controls?.contains(location) != true else { return nil }
+              lattice.contains(location) else { return nil }
         let column = Int(floor((location.x - lattice.minX) / side))
         let row = Int(floor((location.y - lattice.minY) / side))
         guard (0..<extent.width).contains(column), (0..<extent.height).contains(row) else { return nil }
         return TablePoint(x: extent.x + column, y: extent.y + row)
     }
+
+    /// Slide along the same edge only when doing so frees another playable square's center.
+    /// This keeps the original distance and ordering of the buttons during a rotation.
+    static func uncover(_ center: CGPoint, horizontally: Bool, tile: CGRect, viewport: CGRect,
+                        size: CGSize, targets: [CGPoint]) -> CGPoint {
+        let half = (horizontally ? size.width : size.height) / 2
+        let start = horizontally ? center.x : center.y
+        let low = (horizontally ? viewport.minX : viewport.minY) + half + 4
+        let high = (horizontally ? viewport.maxX : viewport.maxY) - half - 4
+        guard high > low else { return center }
+        let padding = min(18, min(tile.width, tile.height) / 5)
+        func covered(_ position: CGFloat) -> Int {
+            let x = horizontally ? position : center.x
+            let y = horizontally ? center.y : position
+            let rect = CGRect(x: x - size.width / 2, y: y - size.height / 2,
+                              width: size.width, height: size.height)
+            let neighborhood = rect.insetBy(dx: -padding, dy: -padding)
+            // Exposing the actual center takes priority even when a full margin cannot fit.
+            return targets.reduce(0) { count, target in
+                count + (rect.contains(target) ? targets.count + 1 : (neighborhood.contains(target) ? 1 : 0))
+            }
+        }
+        var best = start
+        var blocked = covered(start)
+        guard blocked > 0 else { return center }
+        for target in targets {
+            let axis = horizontally ? target.x : target.y
+            for proposed in [axis-half-padding-1, axis+half+padding+1] {
+                let position = min(high, max(low, proposed))
+                let nearest = horizontally ? tile.minX : tile.minY
+                let farthest = horizontally ? tile.maxX : tile.maxY
+                guard position+half >= nearest+8, position-half <= farthest-8 else { continue }
+                let count = covered(position)
+                if count < blocked || (count == blocked && abs(position-start) < abs(best-start)) {
+                    best = position
+                    blocked = count
+                }
+            }
+        }
+        return horizontally ? CGPoint(x: best, y: center.y) : CGPoint(x: center.x, y: best)
+    }
+
 }
 
 struct SharedMapExtent {

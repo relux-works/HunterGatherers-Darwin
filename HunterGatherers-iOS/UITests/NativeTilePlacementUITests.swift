@@ -188,18 +188,24 @@ final class NativeTilePlacementUITests: XCTestCase {
             hypot(confirm.frame.midX - drop.x, confirm.frame.midY - drop.y), side / 2 + 134,
             "Place belongs beside the real tile")
         #if os(iOS)
+        try attachWindow(app, after: "board.place", named: platform + "-local-matched")
         let placementViewport = canvas.frame
         #endif
         press(confirm)
         let pass = button("board.pass")
-        XCTAssertTrue(pass.waitForExistence(timeout: 15))
+        let reachedRoles = pass.waitForExistence(timeout: 15)
+        try attachWindow(app, after: reachedRoles ? "board.pass" : "board.canvas", named: platform + "-local-follower")
+        XCTAssertTrue(reachedRoles)
         XCTAssertLessThan(
             hypot(pass.frame.midX - drop.x, pass.frame.midY - drop.y), side / 2 + 145,
             "The role step stays within reach after confirming")
         #if os(iOS)
         // Measure the actual native 390-point layout with the current simulator's font metrics. Each
         // visible touch button has room for a complete word and glyph, and the board keeps its height.
-        XCTAssertEqual(canvas.frame.height, placementViewport.height, accuracy: 2)
+        let followerViewport = canvas.frame
+        XCTContext.runActivity(named: "Canvas geometry before placement \(placementViewport) and at roles \(followerViewport)") { _ in }
+        XCTAssertEqual(followerViewport.height, placementViewport.height, accuracy: 2)
+        XCTAssertEqual(followerViewport.minY, placementViewport.minY, accuracy: 2)
         let labels = app.windows.descendants(matching: .button).matching(NSPredicate(format: "identifier BEGINSWITH %@", "role.legend."))
             .allElementsBoundByIndex
         XCTAssertFalse(labels.isEmpty)
@@ -212,7 +218,6 @@ final class NativeTilePlacementUITests: XCTestCase {
             XCTAssertTrue(app.windows.firstMatch.frame.contains(CGPoint(x:item.frame.midX, y:item.frame.midY)))
         }
         #endif
-        try attachWindow(app, after: "board.pass", named: platform + "-local-follower")
         press(pass)
         press(button("board.history"))
         let recordedPlacement = app.windows.descendants(matching: .any).matching(identifier: "board.history.event")

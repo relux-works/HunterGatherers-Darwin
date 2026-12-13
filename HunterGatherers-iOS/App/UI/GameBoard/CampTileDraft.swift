@@ -223,6 +223,20 @@ enum CampHandSize {
         return min(119, max(93, viewport.width * 0.286))
     }
 }
+/// Both active phases share one compact tray. Its space comes from the full play area,
+/// so a hidden hand, a longer role label or a camera adjustment cannot move the map.
+enum CampCompactTray {
+    static func height(in area: CGSize, handSide: CGFloat, textLine: CGFloat, accessibility: Bool) -> CGFloat {
+        guard area.width > 0, area.height > 0 else { return 0 }
+        let limit = floor(area.height * 0.52)
+        if accessibility { return limit }
+        let touch: CGFloat = 44
+        let playRow = handSide + 8 + touch
+        let summary = max(24, textLine) + 3 + textLine
+        let twoRoleRows = touch * 2 + 4
+        return min(limit, ceil(20 + max(playRow, summary + 8 + twoRoleRows)))
+    }
+}
 /// Places the visible touch targets near their real feature anchors. The caller draws a leader whenever a badge moves.
 enum CampRoleLayout {
     struct Site {

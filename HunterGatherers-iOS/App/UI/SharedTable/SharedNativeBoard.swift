@@ -312,9 +312,19 @@ struct SharedNativeBoard: View {
         -> CampPlacementAnchor.Placement
     {
         let occupied = game.board.filter { $0.point != point }.map { tileRect($0.point, lattice: lattice) }
-        return CampPlacementAnchor.placement(
-            tile: tileRect(point, lattice: lattice), in: viewport, controlSize: CampPlacementTools.size,
+        let tile = tileRect(point, lattice: lattice)
+        let size = CampPlacementTools.size
+        let placement = CampPlacementAnchor.placement(tile: tile, in: viewport, controlSize: size,
             avoiding: occupied, preferred: game.phase == .action ? preferredSide : nil)
+        guard game.phase == .place else { return placement }
+        let targets = frontier.filter { $0 != point }.map {
+            let square = tileRect($0, lattice: lattice)
+            return CGPoint(x: square.midX, y: square.midY)
+        }
+        let horizontal = placement.side == .above || placement.side == .below
+        let center = SharedDropGrid.uncover(placement.center, horizontally: horizontal, tile: tile,
+                                            viewport: viewport, size: size, targets: targets)
+        return .init(center: center, side: placement.side)
     }
 
     private func mapOverlays(in viewport: CGRect, lattice: CGRect, reader: ScrollViewProxy) -> some View {
@@ -322,6 +332,9 @@ struct SharedNativeBoard: View {
         return ZStack(alignment: .topLeading) {
             if canAct, game.phase == .action { roleLayer(viewport: viewport, lattice: lattice) }
             nearbyTools(in: viewport, lattice: lattice)
+                .opacity(carrying ? 0 : 1)
+                .allowsHitTesting(!carrying)
+                .accessibilityHidden(carrying)
         }
         .frame(width: viewport.width, height: viewport.height, alignment: .topLeading).clipped()
         .onChange(of: update, initial: true) { _, snapshot in updateCamera(snapshot, reader: reader) }
@@ -659,16 +672,15 @@ struct SharedNativeBoard: View {
         focus = p
     }
 
+    private var carrying: Bool {
+        pointer != nil && carriedTile?.source == dragSource && carriedTile?.context == turn
+    }
+
     private func landingCell(at location: CGPoint) -> TablePoint? {
+        // This method is called only by an already captured tile drag. The previous tool
+        // strip yields its hit area until release; the camera row lies outside viewportFrame.
         let grid = SharedDropGrid(viewport: viewportFrame, lattice: latticeFrame, extent: extent, side: zoom)
-        var controls: CGRect?
-        if let p = draft.point, viewportFrame.intersects(tileRect(p, lattice: latticeFrame)) {
-            let center = controlsPlacement(for: p, viewport: viewportFrame, lattice: latticeFrame).center
-            let size = CampPlacementTools.size
-            controls = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
-                              width: size.width, height: size.height)
-        }
-        guard let cell = grid.cell(at: location, excluding: controls), frontier.contains(cell) else { return nil }
+        guard let cell = grid.cell(at: location), frontier.contains(cell) else { return nil }
         return cell
     }
 
@@ -703,7 +715,8 @@ struct SharedNativeBoard: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: words("Land tile", "Тайл местности")))
                 .accessibilityValue(
-                    Text(verbatim: words("Rotation ", "Поворот ") + String(draft.rotation * 90) + "°")
+                    Text(verbatim: words("Rotation ", "Поворот ") + String(draft.rotation * 90) + "°" +
+                         (id == "shared.preview" ? draft.point.map { " · (\($0.x), \(-$0.y))" } ?? "" : ""))
                 )
                 .accessibilityIdentifier(id)
         } else {

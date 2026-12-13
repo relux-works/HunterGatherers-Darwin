@@ -8,16 +8,16 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { createRoomServer } from '../../Portable/scripts/server.mjs';
 import { configuredMedia } from '../../Portable/scripts/media.mjs';
 import { WebhookReceiver, TrackSource } from '../../Portable/scripts/vendor/livekit-server.mjs';
-import { activateSyntheticPage } from './voice-browser.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const [mode, chrome, work, serial] = process.argv.slice(2);
 const children = new Set(),
+  pendingBrowserClose = new Set(),
   states = new Set(),
   peers = new Map(),
   seats = [];
-const startupStep = /^(source|listener)-(browser-pipe|navigation|page-module|activation|audio-context|sdk-load|config|admission|grant|signaling|publication|ice|webhook)$/;
-const startup = { source: 'source-browser-pipe', listener: 'listener-browser-pipe' };
+const startupStep = /^(source|listener)-(browser-launch|browser-context|navigation|page-module|activation|audio-context|sdk-load|config|admission|grant|signaling|publication|ice|webhook)$/;
+const startup = { source: 'source-browser-launch', listener: 'listener-browser-launch' };
 let game,
   control,
   controlOrigin,
@@ -56,39 +56,25 @@ function begin(exe, args, env, onExit, stdio = 'ignore') {
 }
 async function openBrowser(role) {
   const name = role === 'source' ? 'source' : 'listener';
-  const browser = begin(
-    chrome,
-    [
-      '--headless',
-      '--disable-gpu',
-      '--disable-background-networking',
-      '--disable-crash-reporter',
-      '--disable-breakpad',
-      '--disable-component-update',
-      '--disable-sync',
-      '--no-default-browser-check',
-      '--no-first-run',
-      '--disable-extensions',
-      '--disable-dev-shm-usage',
-      '--remote-debugging-pipe',
-      '--disable-background-timer-throttling',
-      '--mute-audio',
-      '--allow-loopback-in-peer-connection',
-      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-      '--user-data-dir=' + path.join(work, 'profile-' + role),
-      'about:blank'
-    ],
-    { ...clean, HOME: work },
-    () => fail('browser-exit'),
-    ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']
-  );
-  try {
-    await activateSyntheticPage(browser, controlOrigin + '/' + role, (step) => {
-      startup[name] = name + '-' + step;
-    });
-  } catch {
-    throw Error(failure || startup[name]);
-  }
+  // This child sees no SFU administration environment, seat capability or Xcode configuration.
+  const env = cleanEnv(['PATH', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'PLAYWRIGHT_BROWSERS_PATH']);
+  const privateHome = await fs.mkdtemp(path.join(work, 'browser-' + role + '-'));
+  Object.assign(env, { HOME: privateHome, USERPROFILE: privateHome, TMPDIR: privateHome,
+    XDG_CONFIG_HOME: privateHome, XDG_CACHE_HOME: privateHome });
+  const peer = begin(process.execPath, [path.join(root, '.scripts/apple/voice-browser.mjs'),
+    controlOrigin + '/' + role, chrome], env, () => fail('browser-exit'), ['ignore', 'ignore', 'ignore', 'ipc']);
+  pendingBrowserClose.add(peer);
+  let activated = false;
+  peer.on('message', (message) => {
+    if (message === 'activated') activated = true;
+    else if (message === 'closed') pendingBrowserClose.delete(peer);
+    else if (message === 'failed') fail(startup[name]);
+    else if (message === 'browser-lost') fail('browser-exit');
+    else if (['browser-launch', 'browser-context', 'navigation', 'page-module', 'activation'].includes(message))
+      startup[name] = name + '-' + message;
+    else fail('peer');
+  });
+  await until(() => activated, 110, () => startup[name]);
 }
 function listen(server, port = 0) {
   return new Promise((ok, no) => {
@@ -304,23 +290,20 @@ async function main() {
     (mode === 'silent' && (states.has('receipt') || states.has('decoded')))
   )
     throw Error('media-evidence');
-  process.stdout.write(
-    'VOICE-QA ' +
-      JSON.stringify({
-        mode,
-        verdict: 'pass',
-        sourceTracks: participant(seats[0]).published,
-        listenerTracks: participant(seats[1]).published,
-        silence: states.has('challenge'),
-        sequence: states.has('receipt'),
-        departure: states.has('departure') && participant(seats[1]).left
-      }) +
-      '\n'
-  );
+  return {
+    mode,
+    verdict: 'pass',
+    sourceTracks: participant(seats[0]).published,
+    listenerTracks: participant(seats[1]).published,
+    silence: states.has('challenge'),
+    sequence: states.has('receipt'),
+    departure: states.has('departure') && participant(seats[1]).left
+  };
 }
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => fail('cancelled'));
+let outcome;
 try {
-  await main();
+  outcome = await main();
 } catch (error) {
   const safe = [
     'mode',
@@ -347,27 +330,29 @@ try {
     /^(listener|source)-(table|grant|membership|subscribe|receipt|silent-control|decoded-signal|transport|sdk)$/.test(
       category
     );
-  process.stdout.write(
-    'VOICE-QA ' +
-      JSON.stringify({
-        mode,
-        verdict: 'fail',
-        at: known ? category : 'setup',
-        joined: seats.length === 2 && participant(seats[1]).joined,
-        challenge: states.has('challenge'),
-        receipt: states.has('receipt'),
-        diagnostic
-      }) +
-      '\n'
-  );
-  process.exitCode = 1;
+  outcome = {
+    mode,
+    verdict: 'fail',
+    at: known ? category : 'setup',
+    joined: seats.length === 2 && participant(seats[1]).joined,
+    challenge: states.has('challenge'),
+    receipt: states.has('receipt'),
+    diagnostic
+  };
 } finally {
-  for (const child of children) child.kill('SIGTERM');
-  const until = Date.now() + 3000;
+  for (const child of children) {
+    if (child.connected) child.send('close', () => {});
+    else child.kill('SIGTERM');
+  }
+  const until = Date.now() + 8000;
   while (children.size && Date.now() < until) await pause(80);
+  if ((children.size || pendingBrowserClose.size) && outcome?.verdict === 'pass')
+    outcome = { mode, verdict: 'fail', at: 'browser-cleanup' };
   for (const child of children) child.kill('SIGKILL');
   for (const server of [game, control]) {
     server?.closeAllConnections();
     server?.close();
   }
 }
+process.stdout.write('VOICE-QA ' + JSON.stringify(outcome) + '\n');
+if (outcome.verdict !== 'pass') process.exitCode = 1;

@@ -37,7 +37,7 @@ The check builds a fresh website and a small executable using the production Swi
 | Android Gradle wrapper | From `Portable/android/`, `./gradlew :app:assembleQa :app:bundleRelease` produces the installable QA APK and release App Bundle under `app/build/outputs/`. [Native Android](Portable/android/README.md) |
 | Swift, xcgen and Xcode | `.scripts/apple/check-mac.sh preflight` generates the Apple project and runs package tests. The macOS and iOS checks retain build and test outputs in `.temp/apple/`. [Apple build guide](Docs/11_Apple_Shared_Tables.md) |
 | Apple artwork geometry | `node .scripts/apple/painted-clues.mjs --check` verifies the bundled clue footprints used by the local and shared boards. [Regeneration and native checks](Docs/Apple_Painted_Clues.md) |
-| Apple voice qualification | On an Apple silicon Mac with Xcode, an iPhone Simulator, the pinned project generators, Node 22 and Chrome, run `.scripts/apple/check-mac.sh ios-voice`. The console reports whether the simulator decoded the browser tones. Hardware audio routes and microphone capture need separate device checks. [Voice test setup and output](Docs/Apple_Voice_Qualification.md) |
+| Apple voice qualification | On Apple silicon, select **browser** in the manual native workflow to test the synthetic source and silence with the pinned Playwright shell. **voice** also verifies the native iPhone listener. After browser setup, run `.scripts/apple/check-mac.sh ios-voice` for the local simulator. [Setup, requirements and reported evidence](Docs/Apple_Voice_Qualification.md) |
 
 The [outstanding release decisions](UNRESOLVED_QUESTIONS.md) cover licensing, public hostnames and store publishing.
 

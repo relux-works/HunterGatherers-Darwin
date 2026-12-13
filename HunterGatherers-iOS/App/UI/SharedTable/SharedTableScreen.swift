@@ -648,7 +648,7 @@ private struct TableVoiceControls: View {
     @Binding var consent: Bool
     @Environment(\.scenePhase) private var scenePhase
     @GestureState private var pressed = false
-    @State private var holding = false
+    @State private var hold = AppleVoiceHold()
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if handoff.linked {
@@ -667,7 +667,7 @@ private struct TableVoiceControls: View {
                 switch voice.status {
                 case .disconnected, .failed:
                     if voice.status == .failed {
-                        Text("Voice connection failed. Check your connection and microphone permission.").font(
+                        Text("Voice is disconnected. Check your connection and try joining again.").font(
                             .footnote)
                     }
                     Button {
@@ -695,38 +695,12 @@ private struct TableVoiceControls: View {
                         Button(voice.status == .speaking ? "Mute microphone" : "Turn on microphone") {
                             voice.toggleMicrophone()
                         }
-                        .disabled(voice.changing || !model.connected)
+                        .disabled(voice.changing || hold.down || !model.connected)
                         Button("Leave voice", role: .destructive) { voice.leave() }
                     }
-                    Text("Hold to talk").padding(8).background(.teal.opacity(0.15), in: Capsule())
-                        .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, down, _ in down = true })
-                        // Respond to touch edges, not repeated drag updates. A cancelled gesture also
-                        // resets GestureState, so neither the permission sheet nor a lost pointer can latch PTT.
-                        .onChange(of: pressed) { _, down in
-                            if down {
-                                guard scenePhase == .active, model.connected, voice.status == .listening else {
-                                    return
-                                }
-                                holding = true
-                                voice.requestMicrophone(true)
-                            } else if holding {
-                                holding = false
-                                voice.requestMicrophone(false)
-                            }
-                        }
-                        .onChange(of: scenePhase) { _, phase in
-                            if phase != .active, holding {
-                                holding = false
-                                voice.requestMicrophone(false)
-                            }
-                        }
-                        .onDisappear {
-                            if holding {
-                                holding = false
-                                voice.requestMicrophone(false)
-                            }
-                        }
-                        .accessibilityHidden(true)
+                    if hold.offered(listening: voice.status == .listening, changing: voice.changing) {
+                        holdToTalk
+                    }
                     if let table = model.table {
                         ForEach(table.players.filter { $0.id != table.memberId }) { member in
                             Menu {
@@ -739,11 +713,36 @@ private struct TableVoiceControls: View {
                                     systemImage: voice.volume(for: member.id) == 0
                                         ? "speaker.slash" : "speaker.wave.2")
                             }
+                            if voice.reception.isUnavailable(member.id) {
+                                Label("Audio from \(member.name) is unavailable.", systemImage: "speaker.slash")
+                                    .font(.footnote).accessibilityIdentifier("shared.voice.memberAudioUnavailable")
+                            }
                         }
-
                     }
                 }
             }
         }
     }
+
+    private var holdToTalk: some View {
+        Text(hold.down ? "Release to mute" : "Hold to talk").padding(.horizontal, 12).frame(minHeight: 44)
+            .background(.teal.opacity(0.15), in: Capsule())
+            .gesture(DragGesture(minimumDistance: 0).updating($pressed) { _, down, _ in down = true })
+            .onChange(of: pressed) { _, down in
+                if down {
+                    guard scenePhase == .active, model.connected,
+                          hold.begin(listening: voice.status == .listening, changing: voice.changing) else { return }
+                    voice.requestMicrophone(true)
+                } else { endHold() }
+            }
+            .onChange(of: scenePhase) { _, phase in if phase != .active { endHold() } }
+            .onDisappear(perform: endHold)
+            // VoiceOver and Switch Control use the adjacent explicit microphone toggle.
+            .accessibilityHidden(true)
+    }
+
+    private func endHold() {
+        if hold.end() { voice.requestMicrophone(false) }
+    }
+
 }

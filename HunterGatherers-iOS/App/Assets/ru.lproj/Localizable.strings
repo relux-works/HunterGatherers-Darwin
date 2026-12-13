@@ -100,7 +100,9 @@
 "Turn on microphone" = "Включить микрофон";
 "Update Tundra Clans to open this version of the table." = "Обновите Tundra Clans, чтобы открыть эту версию стола.";
 "View" = "Вид";
-"Voice connection failed. Check your connection and microphone permission." = "Не удалось подключить голос. Проверьте связь и разрешение на микрофон.";
+"Voice is disconnected. Check your connection and try joining again." = "Голосовая связь недоступна. Проверьте соединение и попробуйте подключиться ещё раз.";
+"Audio from %@ is unavailable." = "Не слышно клан «%@».";
+"Release to mute" = "Отпустите, чтобы выключить микрофон";
 "Voice is unavailable on this server." = "На этом сервере голос недоступен.";
 "Wait for the server to confirm your departure. Other players keep their seats." = "Дождитесь подтверждения выхода. Остальные игроки сохранят свои места.";
 "Waiting for the other clan." = "Ожидаем ход другого клана.";

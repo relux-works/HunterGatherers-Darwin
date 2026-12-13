@@ -314,6 +314,37 @@
       "run": {
         "config": "Debug"
       }
+    },
+    "apple-voice-qualification": {
+      "build": {
+        "targets": {
+          "app-ios": "all",
+          "app-ios-voice-tests": [
+            "test"
+          ]
+        }
+      },
+      "test": {
+        "config": "Debug",
+        "targets": [
+          "app-ios-voice-tests"
+        ],
+        "environmentVariables": [
+          {
+            "variable": "TUNDRA_APPLE_VOICE_ENDPOINT",
+            "value": "$(TUNDRA_APPLE_VOICE_ENDPOINT)",
+            "isEnabled": true
+          },
+          {
+            "variable": "TUNDRA_APPLE_VOICE_CODE",
+            "value": "$(TUNDRA_APPLE_VOICE_CODE)",
+            "isEnabled": true
+          }
+        ]
+      },
+      "run": {
+        "config": "Debug"
+      }
     }
   },
   "settingGroups": {
@@ -368,7 +399,7 @@
       "SWIFT_VERSION": "6.0"
     },
     "versioningSettings": {
-      "CURRENT_PROJECT_VERSION": "261213.2",
+      "CURRENT_PROJECT_VERSION": "261213.3",
       "MARKETING_VERSION": "1.0.0"
     }
   },
@@ -844,7 +875,8 @@
       "platform": "iOS",
       "deploymentTarget": "17.0",
       "sources": [
-        "HunterGatherers-iOS/Tests"
+        "HunterGatherers-iOS/Tests",
+        "HunterGatherers-iOS/VoiceQualification/ToneSequence.swift"
       ],
       "dependencies": [
         {
@@ -969,6 +1001,33 @@
           "CODE_SIGN_STYLE": "Manual",
           "DEVELOPMENT_TEAM": ""
         }
+      }
+    },
+    "app-ios-voice-tests": {
+      "type": "bundle.unit-test",
+      "platform": "iOS",
+      "deploymentTarget": "17.0",
+      "sources": [
+        "HunterGatherers-iOS/VoiceQualification"
+      ],
+      "dependencies": [
+        {
+          "target": "app-ios"
+        }
+      ],
+      "settings": {
+        "base": {
+          "PRODUCT_BUNDLE_IDENTIFIER": "$(PROJECT_BUNDLE_ID_BASE).$(HOST_BUNDLE_IDENTIFIER_SUFFIX).voice-qualification",
+          "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/$(HOST_PRODUCT_MODULE_NAME).app/$(HOST_PRODUCT_MODULE_NAME)",
+          "BUNDLE_LOADER": "$(TEST_HOST)",
+          "GENERATE_INFOPLIST_FILE": "YES",
+          "PRODUCT_MODULE_NAME": "TundraVoiceQualification",
+          "HOST_PRODUCT_MODULE_NAME": "TundraClans",
+          "TEST_TARGET_NAME": "app-ios"
+        },
+        "groups": [
+          "compilerSettings"
+        ]
       }
     }
   }

@@ -352,6 +352,7 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     @Published private(set) var microphoneDenied = false
     @Published private(set) var requestingPermission = false
     @Published private(set) var permissionReady = false
+    @Published private(set) var reception = AppleVoiceReception()
     private var activeRoom: LiveKit.Room?
     private var generation = 0
 
@@ -362,6 +363,7 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     func setRoster(_ ids: Set<String>) {
         guard ids != allowedMembers else { return }
         allowedMembers = ids
+        reception.retain(ids)
         schedulePolicy()
     }
 
@@ -380,8 +382,8 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     private func schedulePolicy() {
         policyRevision += 1
         guard let room = activeRoom, status == .speaking || status == .listening, policyTask == nil else { return }
+        let epoch = generation
         policyTask = Task {
-            let epoch = generation
             do {
                 while generation == epoch {
                     let before = policyRevision
@@ -399,11 +401,31 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     }
 
     nonisolated func room(_ room: LiveKit.Room, participantDidConnect participant: RemoteParticipant) {
-        Task { @MainActor [weak self] in if self?.activeRoom === room { self?.schedulePolicy() } }
+        Task { @MainActor [weak self] in
+            guard let self, let member = self.currentMember(participant, in: room) else { return }
+            self.reception.arrived(member, participant: ObjectIdentifier(participant))
+            self.schedulePolicy()
+        }
+    }
+
+    private func currentMember(_ participant: RemoteParticipant, in room: LiveKit.Room) -> String? {
+        guard activeRoom === room, let identity = participant.identity,
+              allowedMembers.contains(identity.stringValue), room.remoteParticipants[identity] === participant
+        else { return nil }
+        return identity.stringValue
+    }
+
+    nonisolated func room(_ room: LiveKit.Room, participantDidDisconnect participant: RemoteParticipant) {
+        Task { @MainActor [weak self] in
+            guard let self, self.activeRoom === room else { return }
+            self.reception.departed(ObjectIdentifier(participant))
+            self.schedulePolicy()
+        }
     }
 
     func join(_ grant: @escaping () async throws -> TableVoiceGrant) {
         guard activeRoom == nil, !changing else { return }
+        reception = AppleVoiceReception()
         generation += 1
         let epoch = generation
         let room = LiveKit.Room(delegate: self)
@@ -460,10 +482,35 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
         _ room: LiveKit.Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication
     ) {
         Task { @MainActor [weak self] in
-            guard let self, self.activeRoom === room, let member = participant.identity?.stringValue,
+            guard let self, let member = self.currentMember(participant, in: room),
+                participant.trackPublications[publication.sid] === publication,
                 let audio = publication.track as? RemoteAudioTrack
             else { return }
             audio.volume = self.volume(for: member)
+            self.reception.heard(member, participant: ObjectIdentifier(participant), track: publication.sid.stringValue)
+        }
+    }
+
+    nonisolated func room(
+        _ room: LiveKit.Room, participant: RemoteParticipant, didFailToSubscribeTrackWithSid trackSid: Track.Sid,
+        error: LiveKitError
+    ) {
+        Task { @MainActor [weak self] in
+            guard let self, let member = self.currentMember(participant, in: room) else { return }
+            // The SDK may report a missing publication. This table grants microphone-only media.
+            if let publication = participant.trackPublications[trackSid], publication.kind != .audio { return }
+            let hearing = participant.audioTracks.contains { $0.track is RemoteAudioTrack }
+            self.reception.failed(member, participant: ObjectIdentifier(participant), track: trackSid.stringValue,
+                                  hearingAudio: hearing)
+        }
+    }
+
+    nonisolated func room(
+        _ room: LiveKit.Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication
+    ) {
+        Task { @MainActor [weak self] in
+            guard let self, let member = self.currentMember(participant, in: room) else { return }
+            self.reception.withdrew(member, participant: ObjectIdentifier(participant), track: publication.sid.stringValue)
         }
     }
 
@@ -541,6 +588,7 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
         requestingPermission = false
         permissionReady = false
         microphoneDenied = false
+        reception = AppleVoiceReception()
         wantsMicrophone = false
         gains = [:]
         status = .disconnected
@@ -553,8 +601,11 @@ final class AppleTableVoice: NSObject, ObservableObject, RoomDelegate {
     ) {
         if connectionState == .disconnected {
             Task { @MainActor [weak self] in
-                guard let self, self.activeRoom === room else { return }
+                // The initial connect task owns its failure. An explicit leave already detached this room.
+                guard let self, self.activeRoom === room, room.connectionState == .disconnected,
+                      self.status != .connecting else { return }
                 self.leave()
+                self.status = .failed
             }
         }
     }

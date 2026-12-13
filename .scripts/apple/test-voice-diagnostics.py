@@ -98,5 +98,111 @@ class VoiceDiagnosticsTests(unittest.TestCase):
                 os.kill(int(pid_path.read_text()), 0)
 
 
+class SimulatorReadinessTests(unittest.TestCase):
+    serial = "00000000-0000-4000-8000-000000000001"
+    other = "00000000-0000-4000-8000-000000000002"
+    runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-0"
+    device_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.scratch = self.root / "ui.A1b2C3"
+        self.scratch.mkdir()
+        (self.scratch / "template").write_text(self.runtime + "\n" + self.device_type + "\n")
+        # A real subprocess exercises argument selection, bounded calls, scrubbed environment
+        # and suppressed device output. The transcript contains only synthetic simulator rows.
+        tool = self.root / "xcrun"
+        tool.write_text("#!" + sys.executable + "\n" + """
+import json, os, sys, time
+from pathlib import Path
+root = Path(__file__).parent
+argv = sys.argv[1:]
+with (root / "calls").open("a") as calls:
+    calls.write(json.dumps(argv) + "\\n")
+steps = root / "steps"
+plan = json.loads(steps.read_text())
+args, response, status, delay = plan.pop(0)
+steps.write_text(json.dumps(plan))
+if argv != ["simctl", *args] or os.environ.get("TUNDRA_ENV_CONTROL"):
+    sys.exit(71)
+print("private simulator details", file=sys.stderr)
+time.sleep(delay)
+print(json.dumps(response))
+sys.exit(status)
+""")
+        tool.chmod(0o700)
+
+    def device(self, state="Booted", **changes):
+        return dict({"udid": self.serial, "name": "Tundra Clans QA " + self.scratch.name,
+                     "deviceTypeIdentifier": self.device_type, "isAvailable": True, "state": state}, **changes)
+
+    def inventory(self, *devices, runtime=None):
+        return [["list", "devices", "-j"], {"devices": {runtime or self.runtime: list(devices)}}, 0, 0]
+
+    def boot(self, status=0, delay=0):
+        return [["bootstatus", self.serial, "-b"], "private boot output", status, delay]
+
+    def exercise(self, steps, failure=None, timeout=5):
+        (self.root / "steps").write_text(json.dumps(steps))
+        (self.root / "calls").write_text("")
+        with patch.dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"], TUNDRA_ENV_CONTROL="set"):
+            if failure:
+                with self.assertRaisesRegex(voice.SimulatorReadinessError, failure):
+                    voice.ready_simulator(self.scratch, self.serial, timeout=timeout)
+            else:
+                voice.ready_simulator(self.scratch, self.serial, timeout=timeout)
+        calls = [json.loads(v) for v in (self.root / "calls").read_text().splitlines()]
+        self.assertEqual(calls, [["simctl", *step[0]] for step in steps])
+
+    # Shutdown, starting and already-booted phones must all finish the service-readiness
+    # barrier. An unrelated booted iPhone is never targeted. Revalidate after the barrier.
+    def test_only_the_named_phone_is_booted_and_rechecked(self):
+        other = self.device(udid=self.other, name="Unrelated iPhone")
+        for state in ("Shutdown", "Booting", "Booted"):
+            with self.subTest(state=state):
+                self.exercise([self.inventory(other, self.device(state)), self.boot(), self.inventory(self.device())])
+        self.exercise([self.inventory(self.device("Shutting Down")), self.inventory(self.device("Shutdown")),
+                       self.boot(), self.inventory(self.device())])
+        self.exercise([self.inventory(self.device()), self.boot(status=1), self.inventory(self.device("Shutdown")),
+                       self.boot(), self.inventory(self.device())])
+
+    # A missing/duplicated UUID, wrong name, platform, type, availability or unknown state
+    # cannot authorize a boot. A changed identity after boot cannot authorize the audio fixture.
+    def test_foreign_or_ambiguous_simulator_is_refused(self):
+        for listing, message in (
+            (self.inventory(self.device(udid=self.other)), "exactly one"),
+            (self.inventory(self.device(), self.device()), "exactly one"),
+            (self.inventory(self.device(name="Tundra Clans QA ui.other1")), "not this run"),
+            (self.inventory(self.device(deviceTypeIdentifier=self.device_type + "-Pro")), "not this run"),
+            (self.inventory(self.device(), runtime="com.apple.CoreSimulator.SimRuntime.tvOS-26-0"), "not this run"),
+            (self.inventory(self.device(isAvailable=False)), "not this run"),
+            (self.inventory(self.device(isAvailable=None)), "not this run"),
+            (self.inventory(self.device("Creating")), "unexpected state"),
+        ):
+            with self.subTest(message=message):
+                self.exercise([listing], message)
+        self.exercise([self.inventory(self.device("Shutdown")), self.boot(),
+                       self.inventory(self.device(name="Private device"))], "not this run")
+
+    # A zero exit without the Booted readback is insufficient, and a stalled boot is bounded.
+    def test_boot_must_finish_and_produce_a_booted_device(self):
+        self.exercise([self.inventory(self.device("Booting")), self.boot(), self.inventory(self.device("Booting")),
+                       self.boot(), self.inventory(self.device("Shutdown"))], "did not become ready")
+        self.exercise([self.inventory(self.device("Shutdown")), self.boot(delay=5)], "Timed out", timeout=1)
+
+    # Never send a simctl command for an alias, a non-fixture directory or a tablet template.
+    def test_exact_identity_inputs_are_required(self):
+        with patch.object(voice.subprocess, "run") as process:
+            for serial, directory in (("booted", self.scratch), (self.serial, self.root)):
+                with self.assertRaises(voice.SimulatorReadinessError):
+                    voice.ready_simulator(directory, serial)
+            (self.scratch / "template").write_text(self.runtime + "\ncom.apple.CoreSimulator.SimDeviceType.iPad-Pro\n")
+            with self.assertRaisesRegex(voice.SimulatorReadinessError, "iPhone simulator template"):
+                voice.ready_simulator(self.scratch, self.serial)
+            process.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

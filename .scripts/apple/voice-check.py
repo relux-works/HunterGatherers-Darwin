@@ -76,6 +76,79 @@ def clean_environment():
     return {name: os.environ[name] for name in names if name in os.environ}
 
 
+class SimulatorReadinessError(ValueError):
+    """Only fixed, non-private readiness diagnostics cross the qualification boundary."""
+
+
+def ready_simulator(scratch, serial, timeout=120):
+    if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", serial):
+        raise SimulatorReadinessError("Expected the disposable iPhone Simulator UUID.")
+    if not re.fullmatch(r"ui\.[a-zA-Z0-9]{6}", scratch.name):
+        raise SimulatorReadinessError("Expected this run's disposable simulator directory.")
+    try:
+        # check-mac.sh records these before creating the named device from its template.
+        runtime, device_type = (scratch / "template").read_text().splitlines()
+    except (OSError, ValueError):
+        raise SimulatorReadinessError("The disposable simulator template is unavailable.") from None
+    if not runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-") or not device_type.startswith(
+        "com.apple.CoreSimulator.SimDeviceType.iPhone-"
+    ):
+        raise SimulatorReadinessError("Expected an iOS iPhone simulator template.")
+    deadline = time.monotonic() + timeout
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise SimulatorReadinessError("Timed out preparing the disposable iPhone Simulator.")
+        return seconds
+
+    def simctl(arguments, inventory=False):
+        try:
+            return subprocess.run(
+                ["xcrun", "simctl", *arguments], env=clean_environment(),
+                stdout=subprocess.PIPE if inventory else subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=min(remaining(), 15) if inventory else remaining(), check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise SimulatorReadinessError("Timed out preparing the disposable iPhone Simulator.") from None
+        except OSError:
+            raise SimulatorReadinessError("Could not run simctl for the disposable iPhone Simulator.") from None
+
+    def state():
+        listing = simctl(["list", "devices", "-j"], inventory=True)
+        try:
+            devices = json.loads(listing.stdout)["devices"]
+            if listing.returncode or not isinstance(devices, dict) or not all(isinstance(group, list) for group in devices.values()):
+                raise ValueError
+            matches = [(key, d) for key, group in devices.items() for d in group
+                       if isinstance(d, dict) and isinstance(d.get("udid"), str) and d["udid"].upper() == serial.upper()]
+        except (ValueError, KeyError, TypeError):
+            raise SimulatorReadinessError("Could not verify the simulator inventory.") from None
+        if len(matches) != 1:
+            raise SimulatorReadinessError("Expected exactly one simulator with this run's UUID.")
+        key, device = matches[0]
+        if (key != runtime or device.get("name") != "Tundra Clans QA " + scratch.name
+                or device.get("deviceTypeIdentifier") != device_type or device.get("isAvailable") is not True):
+            raise SimulatorReadinessError("The selected simulator is not this run's available iPhone.")
+        status = device.get("state")
+        if status not in ("Booted", "Booting", "Shutdown", "Shutting Down"):
+            raise SimulatorReadinessError("The disposable iPhone Simulator has an unexpected state.")
+        return status
+
+    status = state()
+    # Xcode can shut down a destination after its UI suite. bootstatus -b waits for
+    # system services and boots a stopped device. Never target a default or an alias.
+    for _ in range(2):
+        while status == "Shutting Down":
+            time.sleep(min(0.5, remaining()))
+            status = state()
+        boot = simctl(["bootstatus", serial, "-b"])
+        status = state()
+        if boot.returncode == 0 and status == "Booted":
+            return
+    raise SimulatorReadinessError("The disposable iPhone Simulator did not become ready.")
+
+
 def stop_command(child):
     if child.poll() is not None:
         return
@@ -192,14 +265,7 @@ def main():
         if args.mode == "simulator":
             if platform.system() != "Darwin" or platform.machine() != "arm64" or args.binary or args.browser:
                 parser.error("Use an arm64 macOS runner and its stock Chrome browser")
-            if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", args.simulator):
-                parser.error("Expected a disposable iPhone Simulator UUID")
-            devices = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","booted","-j"],
-                                 env=clean_environment()))["devices"]
-            if not any(d["udid"].upper()==args.simulator.upper() and d["name"].startswith("Tundra Clans QA ui.")
-                       and "iPhone" in d.get("deviceTypeIdentifier","")
-                       for group in devices.values() for d in group):
-                parser.error("Expected the booted disposable Tundra iPhone")
+            ready_simulator(args.scratch, args.simulator)
             browser = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").resolve(strict=True)
             binary = darwin_server(folder)
             modes = ("simulator",)
@@ -221,6 +287,8 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         sys.exit("Audio qualification interrupted.")
+    except SimulatorReadinessError as error:
+        sys.exit(str(error))
     except (OSError,ValueError,KeyError,tarfile.TarError,subprocess.SubprocessError) as error:
         # HTTP errors can carry a signed URL. Print only our own enumerated
         # failure messages, never included headers, URLs or subprocess output.

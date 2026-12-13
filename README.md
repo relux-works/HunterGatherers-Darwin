@@ -72,6 +72,8 @@ The manual **Native Apple game** workflow also launches a local macOS game under
 
 ---
 
+For optimized Apple builds, run `.scripts/apple/check-mac.sh preflight` followed by `python3 .scripts/apple/optimized-build.py macos` or `python3 .scripts/apple/optimized-build.py iphoneos`. The manual workflow retains the verified universal Mac ZIP and the two SDK reports. Local outputs are under `.temp/apple/app-zips/` and `.temp/apple/optimized-results/`. [Apple build guide](Docs/11_Apple_Shared_Tables.md)
+
 ## 🎨 Tile Skins
 
 Tile artwork ships as interchangeable **skins**. A skin is purely cosmetic — rules, topology, and

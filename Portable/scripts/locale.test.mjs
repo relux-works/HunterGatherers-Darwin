@@ -230,12 +230,48 @@ test(
           }
         }).observe(node, { childList: true });
       });
-      for (const text of ['Across the ford', 'Beside the pine']) {
-        await en.locator('#table-message').fill(text);
-        await en.locator('[data-talk=send]').press('Enter');
+      const composer = en.locator('#table-message');
+      const send = en.locator('[data-talk=send]');
+      const enabledSend = en.locator('[data-talk=send]:enabled');
+      const first = 'Across the ford', second = 'Beside the pine';
+      const firstAck = Promise.withResolvers();
+      const posts = [];
+      const chatRoute = '**/api/v1/rooms/*/chat';
+      // Commit the first POST normally, but hold its response at the sender. The guest's
+      // confirmed transcript can therefore advance while the host still guards a duplicate send.
+      const holdFirstAck = async route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        const text = route.request().postDataJSON().text;
+        posts.push(text);
+        if (text !== first) return route.continue();
+        const response = await route.fetch();
+        await firstAck.promise;
+        await route.fulfill({ response });
+      };
+      const delivered = async text => {
         await transcript.getByRole('listitem').filter({ hasText: text }).waitFor();
         await ru.waitForFunction(value => window.spokenAdditions.some(line => line.includes(value)), text);
         assert.equal(await draft.evaluate(el => el === document.activeElement), true);
+      };
+      await en.route(chatRoute, holdFirstAck);
+      try {
+        await composer.fill(first);
+        await enabledSend.press('Enter');
+        await delivered(first);
+        assert.equal(await send.isDisabled(), true);
+        await composer.fill(second);
+        await composer.press('Enter');
+        assert.deepEqual(posts, [first]);
+
+        firstAck.resolve();
+        await enabledSend.waitFor();
+        assert.equal(await composer.inputValue(), second);
+        await enabledSend.press('Enter');
+        await delivered(second);
+        assert.deepEqual(posts, [first, second]);
+      } finally {
+        firstAck.resolve();
+        await en.unroute(chatRoute, holdFirstAck);
       }
       assert.equal(await transcript.getByRole('listitem').count(), 2);
       assert.deepEqual(await ru.evaluate(() => window.spokenAdditions), ['Heron · Across the ford', 'Heron · Beside the pine']);
@@ -254,7 +290,7 @@ test(
       assert.equal(await ru.evaluate(() => window.spokenAdditions.length), 2);
       await ru.getByRole('tab', { name: 'Разговор' }).press('ArrowRight');
       await en.locator('#table-message').fill('While you were listening');
-      await en.locator('[data-talk=send]').press('Enter');
+      await enabledSend.press('Enter');
       await transcript.locator('li').filter({ hasText: 'While you were listening' }).waitFor({ state: 'attached' });
       await ru.locator('[data-talk=voice]').press('ArrowLeft');
       assert.equal(await transcript.getByRole('listitem').count(), 3);

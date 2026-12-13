@@ -102,7 +102,7 @@ class FirstLightTest {
     // persist separately from the player's existing 97-tile memorial skin.
     @Test
     fun oldTableRendersAndSwitchesBothRealLooksWithoutWritingMoves() {
-        node("resume-local").performClick()
+        ui.resumeSavedMatch()
         val dawn = boardSample()
         assertTrue("The starting tile is genuinely painted", dawn.toSet().size > 70)
         capture("ancient-trails-first-light")
@@ -243,7 +243,7 @@ class FirstLightTest {
     // Only the canonical move ID can appear in the durable, portable record.
     @Test
     fun rotatedPaintedMapTargetCommitsTheOriginalHunter() {
-        node("resume-local").performClick()
+        ui.resumeSavedMatch()
         artReady()
         val board = node("native-board")
         val map = board.fetchSemanticsNode().config[MapViewportGeometry]

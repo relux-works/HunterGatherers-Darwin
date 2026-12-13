@@ -114,7 +114,7 @@ class PlacementGestureTest {
     // Both genuine layouts use the same seed from the real game engine. The
     // east edge needs a clockwise turn, west fits at 0°, and no angle fits north.
     private fun exerciseStaging(expectLarge: Boolean) {
-        node("resume-local").performClick()
+        ui.resumeSavedMatch()
         ui.waitUntil(20_000) {
             ui.onAllNodesWithTag("hand-tile").fetchSemanticsNodes().isNotEmpty()
         }
@@ -242,7 +242,7 @@ class PlacementGestureTest {
     // available piece is named alongside the same glyph used at its real anchor.
     @Test
     fun crowdedLakeWithTigerShowsItsFourNamedRoles() {
-        node("resume-local").performClick()
+        ui.resumeSavedMatch()
         ui.waitUntil(20_000) {
             ui.onAllNodesWithTag("hand-tile").fetchSemanticsNodes().isNotEmpty()
         }
@@ -287,7 +287,7 @@ class PlacementGestureTest {
         node("native-board").fetchSemanticsNode().config[MapViewportGeometry]
 
     private fun onThreeArms() {
-        node("resume-local").performClick()
+        ui.resumeSavedMatch()
         ui.waitUntil(20_000) {
             ui.onAllNodesWithTag("hand-tile").fetchSemanticsNodes().isNotEmpty()
         }
@@ -413,7 +413,7 @@ class PlacementGestureTest {
     // disconnected mid-drag seat may inspect the map but cannot write a move.
     @Test
     fun pinchAndLostAuthorityCannotCommitTheDraft() {
-        node("resume-local").performClick()
+        ui.resumeSavedMatch()
         val activity = ui.activity
         val model = ui.runOnIdle { ViewModelProvider(activity)[TableModel::class.java] }
         val game = model.local!!

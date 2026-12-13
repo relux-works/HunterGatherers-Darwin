@@ -46,6 +46,8 @@ struct SharedNativeBoard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var zoom: CGFloat = 86
     @State private var inspected: TableTile?
+    @State private var showingClans = false
+    @ScaledMetric(relativeTo: .body) private var trayLineHeight: CGFloat = 22
     private let colors: [Color] = [CampStyle.gold, .pink, .mint, .cyan, .purple]
     private func words(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
     private var ownsTurn: Bool { model.connected && room.seat == game.current && game.phase != .finished }
@@ -64,18 +66,8 @@ struct SharedNativeBoard: View {
         GeometryReader { geo in
             if game.phase == .finished {
                 CampFinishedTable(size: geo.size) { board } results: { finalResults }
-            } else if geo.size.width >= 720 && !typeSize.isAccessibilitySize {
-                HStack(spacing: 0) {
-                    board
-                    Divider()
-                    ScrollView { controls.padding(12) }.frame(width: min(345, geo.size.width * 0.36))
-                }
             } else {
-                VStack(spacing: 0) {
-                    board.frame(height: min(geo.size.height * 0.55, max(130, geo.size.height * 0.43)))
-                    Divider()
-                    ScrollView { controls.padding(10) }
-                }
+                activeTable(in: geo.size)
             }
         }
         .overlay {
@@ -99,6 +91,7 @@ struct SharedNativeBoard: View {
             stageSize = $0
         }
         .onChange(of: room.gameRevision) { _, _ in
+            if game.phase == .finished { showingClans = false }
             clearDraft()
             action = nil
             selectedRole = nil
@@ -109,6 +102,7 @@ struct SharedNativeBoard: View {
             if !enabled { cancelAutomaticCamera() }
         }
         .onChange(of: room.tableId) { _, _ in
+            showingClans = false
             mapMargins = SharedMapMargins()
             clearDraft()
             dragSource = UUID()
@@ -118,6 +112,7 @@ struct SharedNativeBoard: View {
             preferredSide = nil
         }
         .onChange(of: room.epoch) { _, _ in
+            showingClans = false
             mapMargins = SharedMapMargins()
             cancelAutomaticCamera()
             framedTurn = nil
@@ -162,6 +157,61 @@ struct SharedNativeBoard: View {
                 Button("Done") { inspected = nil }
             }.padding().presentationDetents([.medium])
         }
+        .sheet(isPresented: $showingClans) {
+            NavigationStack {
+                ScrollView { standingsRows(details: true).padding(18) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(CampStyle.paper).background(CampStyle.night)
+                    .navigationTitle(Text("Clans at the table"))
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingClans = false }.accessibilityIdentifier("shared.clans.done")
+                        }
+                    }
+            }.presentationDetents([.medium, .large])
+        }
+    }
+
+    @ViewBuilder private func activeTable(in size: CGSize) -> some View {
+        #if os(iOS)
+        if size.width >= 560, size.height < 440, size.width > size.height {
+            let rail = min(320, max(218, size.width * 0.39))
+            HStack(spacing: 0) {
+                map(showClans: true)
+                Divider()
+                ScrollView { compactTurn(in: CGSize(width: rail, height: size.height)) }
+                    .frame(width: rail).background(CampStyle.surface)
+            }
+        } else if size.width < 720 || typeSize.isAccessibilitySize {
+            let height = SharedPhoneTableLayout.trayHeight(in: size, line: trayLineHeight, accessibility: typeSize.isAccessibilitySize)
+            VStack(spacing: 0) {
+                map(showClans: true)
+                Divider()
+                ViewThatFits(in: .vertical) {
+                    compactTurn(in: size).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { compactTurn(in: size) }.scrollBounceBehavior(.basedOnSize)
+                }.frame(height: height, alignment: .topLeading).background(CampStyle.surface)
+            }
+        } else { desktopTable(in: size) }
+        #else
+        desktopTable(in: size)
+        #endif
+    }
+
+    @ViewBuilder private func desktopTable(in size: CGSize) -> some View {
+        if size.width >= 720 && !typeSize.isAccessibilitySize {
+            HStack(spacing: 0) {
+                board
+                Divider()
+                ScrollView { controls.padding(12) }.frame(width: min(345, size.width * 0.36))
+            }
+        } else {
+            VStack(spacing: 0) {
+                board.frame(height: min(size.height * 0.55, max(130, size.height * 0.43)))
+                Divider()
+                ScrollView { controls.padding(10) }
+            }
+        }
     }
 
     private struct TileSelection: Identifiable {
@@ -170,7 +220,9 @@ struct SharedNativeBoard: View {
         init(_ value: TableTile) { tile = value }
     }
 
-    private var board: some View {
+    private var board: some View { map(showClans: false) }
+
+    private func map(showClans: Bool) -> some View {
         ScrollViewReader { reader in
             let e = extent
             let fittingCells = Set(game.legalPlacements.map(\.point))
@@ -228,18 +280,33 @@ struct SharedNativeBoard: View {
                     .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportFrame = $0 }
                 }
-                HStack(spacing: 0) {
-                    cameraButton("Zoom out", symbol: "minus") { manualZoom(max(44, zoom / 1.25)) }
-                        .disabled(zoom <= 44)
-                    cameraButton("Zoom in", symbol: "plus") { manualZoom(min(285, zoom * 1.25)) }
-                        .disabled(zoom >= 285)
-                    cameraButton("Last tile", symbol: "scope") {
-                        cancelAutomaticCamera()
-                        reader.scrollTo(game.board.last?.point ?? .init(x: 0, y: 0), anchor: .center)
+                HStack(spacing: 4) {
+                    HStack(spacing: 0) {
+                        cameraButton("Zoom out", symbol: "minus") { manualZoom(max(44, zoom / 1.25)) }
+                            .disabled(zoom <= 44)
+                        cameraButton("Zoom in", symbol: "plus") { manualZoom(min(285, zoom * 1.25)) }
+                            .disabled(zoom >= 285)
+                        cameraButton("Last tile", symbol: "scope") {
+                            cancelAutomaticCamera()
+                            reader.scrollTo(game.board.last?.point ?? .init(x: 0, y: 0), anchor: .center)
+                        }
+                    }
+                    .background(CampStyle.surface, in: Capsule())
+                    .overlay { Capsule().strokeBorder(CampStyle.line).allowsHitTesting(false) }
+                    if showClans {
+                        Spacer(minLength: 0)
+                        Button { showingClans = true } label: {
+                            ViewThatFits(in: .horizontal) {
+                                Label(words("Clans & scores", "Кланы и очки"), systemImage: "person.2")
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Image(systemName: "person.2")
+                            }.font(.callout.weight(.semibold)).padding(.horizontal, 10)
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundStyle(CampStyle.gold)
+                            .accessibilityLabel(words("Clans and scores", "Кланы и очки"))
+                            .accessibilityIdentifier("shared.clans.open")
                     }
                 }
-                .background(CampStyle.surface, in: Capsule())
-                .overlay { Capsule().strokeBorder(CampStyle.line).allowsHitTesting(false) }
                 .padding(.horizontal, 8).padding(.vertical, 3)
             }
             .background(CampStyle.raised)
@@ -331,7 +398,8 @@ struct SharedNativeBoard: View {
         let occupied = game.board.filter { $0.point != point }.map { tileRect($0.point, lattice: lattice) }
         let tile = tileRect(point, lattice: lattice)
         let size = CampPlacementTools.size
-        let placement = CampPlacementAnchor.placement(tile: tile, in: viewport, controlSize: size,
+        let bounds = game.phase == .action ? roleBounds(in: viewport) : viewport
+        let placement = CampPlacementAnchor.placement(tile: tile, in: bounds, controlSize: size,
             avoiding: occupied, preferred: game.phase == .action ? preferredSide : nil)
         guard game.phase == .place else { return placement }
         let targets = frontier.filter { $0 != point }.map {
@@ -395,7 +463,9 @@ struct SharedNativeBoard: View {
         framedTurn = turn
         guard autoRoleZoom else { return }
         let anchors = roleSpots.filter { $0.point == point }.map(\.actual)
-        let desired = CampRoleLayout.comfortableSide(anchors: anchors, viewport: view.viewport.size)
+        let focusBounds = roleBounds(in: view.viewport)
+        let measured = CampRoleLayout.comfortableSide(anchors: anchors, viewport: focusBounds.size)
+        let desired = focusBounds == view.viewport ? measured : max(232, measured)
         let displayed = tileRect(point, lattice: view.lattice)
         let reference = placementReference
         placementReference = nil
@@ -409,11 +479,21 @@ struct SharedNativeBoard: View {
             CGSize(width: CGFloat($0.x - point.x), height: CGFloat($0.y - point.y))
         }
         let layout = CampPlacementAnchor.roleFrame(
-            from: old, holding: controls, desired: desired, viewport: view.viewport,
+            from: old, holding: controls, desired: desired, viewport: focusBounds,
             controlSize: CampPlacementTools.size, relativeNeighbors: neighbors)
         preferredSide = layout.tools.side
         if abs(zoom - layout.tile.width) > 0.1 { cameraReturn.remember(zoom, context: turn) }
         frameCamera(on: point, tile: layout.tile, in: view.viewport)
+    }
+
+    private func roleBounds(in viewport: CGRect) -> CGRect {
+        #if os(iOS)
+        // A portrait phone has no cursor to keep pinned to the physical edge. Leave enough
+        // breathing room to see the whole feature and a little of the neighboring landscape.
+        return SharedPhoneTableLayout.roleBounds(viewport, portrait: stageSize.width < stageSize.height)
+        #else
+        return viewport
+        #endif
     }
 
     private func centerDistance(_ point: TablePoint, in view: MapUpdate) -> CGFloat {
@@ -505,34 +585,107 @@ struct SharedNativeBoard: View {
         }
     }
 
+    @ViewBuilder private var turnIdentity: some View {
+        if room.seat == game.current {
+            Text(verbatim: words("Your turn", "Ваш ход")).font(.caption.weight(.semibold))
+                .foregroundStyle(CampStyle.muted)
+        } else {
+            Text("Waiting for the other clan.").font(.caption).foregroundStyle(CampStyle.muted)
+                .accessibilityIdentifier("shared.turn.waiting")
+        }
+        Text(verbatim: game.players[game.current].name)
+            .font(.system(.title2, design: .serif, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("shared.turn.name")
+    }
+
+    private func handAndRotations(_ hand: String, side: CGFloat, spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            draggableTile(hand, size: side, id: "shared.hand")
+            if canAct {
+                CampTileRotationControls(left: { rotateDraft(-1) }, right: { rotateDraft(1) },
+                                         idPrefix: "shared.rotate", axis: .vertical)
+            }
+        }
+    }
+
+    private func compactTurn(in size: CGSize) -> some View {
+        let side = SharedPhoneTableLayout.handSide(in: size)
+        let narrow = size.width < 285 || typeSize.isAccessibilitySize
+        let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                            : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(alignment: .leading, spacing: 6) {
+            if game.players.indices.contains(game.current) {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.circle.fill").font(.title3)
+                        .foregroundStyle(colors[game.current % colors.count]).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 0) { turnIdentity }
+                    Spacer(minLength: 3)
+                    Text(verbatim: words("Tiles left: ", "Осталось тайлов: ") + String(game.remaining))
+                        .font(.footnote.monospacedDigit()).foregroundStyle(CampStyle.muted)
+                }
+                if game.phase == .place, let hand = game.hand {
+                    layout {
+                        handAndRotations(hand, side: side, spacing: 4)
+                        if canAct { placementControls }
+                    }
+                } else if game.phase == .action, canAct {
+                    roleControls
+                }
+            }
+        }.padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(CampStyle.paper)
+    }
+
+    private func standingsRows(details: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(game.players.indices, id: \.self) { i in
+                HStack {
+                    Image(
+                        systemName: i == game.current && game.phase != .finished
+                            ? "chevron.right.circle.fill" : "circle.fill"
+                    )
+                    .font(.footnote).foregroundStyle(colors[i % colors.count]).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: game.players[i].name)
+                        if details {
+                            let player = game.players[i]
+                            Text(verbatim: words("Figures: ", "Фигуры: ") + String(player.meeples) +
+                                 words(" · Huts: ", " · Хижины: ") + String(player.huts))
+                                .font(.footnote).foregroundStyle(CampStyle.muted)
+                        }
+                    }
+                    if game.players[i].camp != nil {
+                        Image(systemName: "tent.2.fill").accessibilityLabel("Winter camp")
+                    }
+                    Spacer()
+                    Text(verbatim: String(game.players[i].score)).font(.headline.monospacedDigit())
+                        .foregroundStyle(CampStyle.gold)
+                }.accessibilityElement(children: .combine).accessibilityIdentifier("shared.clans.row.\(i)")
+            }
+            ForEach(Array(game.events.enumerated()), id: \.offset) { _, event in
+                ForEach(event.players, id: \.self) { seat in
+                    if game.players.indices.contains(seat) {
+                        let label = game.players[seat].name + (details ? " · " + awardName(event.reason) : "")
+                        Label(label + " +" + String(event.points), systemImage: "sparkle")
+                            .font(.footnote.weight(.semibold)).foregroundStyle(CampStyle.muted)
+                    }
+                }
+            }
+        }
+    }
+
     private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
             TablePanel {
                 if game.players.indices.contains(game.current) {
-                    if room.seat == game.current {
-                        Text(verbatim: words("Your turn", "Ваш ход")).font(.caption.weight(.semibold))
-                            .foregroundStyle(CampStyle.muted)
-                    } else {
-                        Text("Waiting for the other clan.").font(.caption).foregroundStyle(CampStyle.muted)
-                            .accessibilityIdentifier("shared.turn.waiting")
-                    }
-                    Text(verbatim: game.players[game.current].name)
-                        .font(.system(.title2, design: .serif, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("shared.turn.name")
+                    turnIdentity
                     if game.phase == .place, let hand = game.hand {
-                        HStack(spacing: 12) {
-                            #if os(macOS)
-                                let side = CampHandSize.side(in: stageSize, desktop: true)
-                            #else
-                                let side = CampHandSize.side(in: stageSize, desktop: stageSize.width >= 720)
-                            #endif
-                            draggableTile(hand, size: side, id: "shared.hand")
-                            if canAct {
-                                CampTileRotationControls(
-                                    left: { rotateDraft(-1) }, right: { rotateDraft(1) },
-                                    idPrefix: "shared.rotate", axis: .vertical)
-                            }
-                        }
+                        #if os(macOS)
+                        let side = CampHandSize.side(in: stageSize, desktop: true)
+                        #else
+                        let side = CampHandSize.side(in: stageSize, desktop: stageSize.width >= 720)
+                        #endif
+                        handAndRotations(hand, side: side, spacing: 12)
                         Text(verbatim: words("Tiles left: ", "Осталось тайлов: ") + String(game.remaining))
                             .font(.footnote).foregroundStyle(CampStyle.muted)
                         if canAct { placementControls }
@@ -543,30 +696,7 @@ struct SharedNativeBoard: View {
             TablePanel {
                 Text("Clans at the table").font(.system(.title3, design: .serif, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
-                ForEach(game.players.indices, id: \.self) { i in
-                    HStack {
-                        Image(
-                            systemName: i == game.current && game.phase != .finished
-                                ? "chevron.right.circle.fill" : "circle.fill"
-                        )
-                        .font(.footnote).foregroundStyle(colors[i % colors.count]).accessibilityHidden(true)
-                        Text(verbatim: game.players[i].name)
-                        if game.players[i].camp != nil {
-                            Image(systemName: "tent.2.fill").accessibilityLabel("Winter camp")
-                        }
-                        Spacer()
-                        Text(verbatim: String(game.players[i].score)).font(.headline.monospacedDigit())
-                            .foregroundStyle(CampStyle.gold)
-                    }.accessibilityElement(children: .combine)
-                }
-                ForEach(Array(game.events.enumerated()), id: \.offset) { _, event in
-                    ForEach(event.players, id: \.self) { seat in
-                        if game.players.indices.contains(seat) {
-                            Label(game.players[seat].name + " +" + String(event.points), systemImage: "sparkle")
-                                .font(.footnote.weight(.semibold)).foregroundStyle(CampStyle.muted)
-                        }
-                    }
-                }
+                standingsRows()
             }
         }
         .foregroundStyle(CampStyle.paper)
@@ -1213,6 +1343,29 @@ struct SharedCameraRecall {
         let result = scale
         cancel()
         return result
+    }
+}
+
+/// The portrait table uses the whole stage for sizing, including the camera row, before either turn phase is drawn.
+enum SharedPhoneTableLayout {
+    static func handSide(in size: CGSize) -> CGFloat {
+        let side = CampHandSize.side(in: size, desktop: false)
+        return size.width >= 350 && size.height > size.width ? max(104, side) : side
+    }
+
+    static func trayHeight(in size: CGSize, line: CGFloat, accessibility: Bool) -> CGFloat {
+        let hand = handSide(in: size)
+        let natural = CampCompactTray.height(in: size, handSide: hand, textLine: line, accessibility: accessibility)
+        guard !accessibility, natural > 0 else { return natural }
+        let ideal = min(floor(size.height * 0.52), max(natural, ceil(hand) + 82))
+        // The 44pt camera/score controls have 3pt vertical padding. The divider takes at most one point.
+        if size.width >= 350, size.height >= 560 { return min(ideal, size.height - 360 - 51) }
+        return ideal
+    }
+
+    static func roleBounds(_ viewport: CGRect, portrait: Bool) -> CGRect {
+        guard portrait, viewport.width >= 330, viewport.width < 560, viewport.height >= 360 else { return viewport }
+        return viewport.insetBy(dx: 14, dy: 14)
     }
 }
 

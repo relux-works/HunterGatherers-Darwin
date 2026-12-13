@@ -893,6 +893,7 @@ extension UI.GameBoard {
                         highlightedRole: highlightedRole,
                         displayAnchors: appearance.anchors(for: tile.definition),
                         obstacles: roleObstacles(at: state.meepleHighlights.tileCoordinate),
+                        paintedRegions: visiblePaintedRegions(in: CGRect(origin: .zero, size: boardSize)),
 	                    tile: tile,
 		                    zoom: zoom,
 	                    boardOffset: boardOffset,
@@ -2145,6 +2146,15 @@ extension UI.GameBoard {
             }
         }
         
+        private func visiblePaintedRegions(in viewport: CGRect) -> [CGRect] {
+            guard let family = appearance.clueFamily, let art = CampPaintedClues.bundled else { return [] }
+            return state.tiles.flatMap { item -> [CGRect] in
+                let rect = tileRect(item.coordinate)
+                guard viewport.intersects(rect) else { return [] }
+                return art.regions(family, tile: item.tile.definition.id, rotation: item.tile.instance.rotation.rawValue, in: rect)
+            }
+        }
+
         private func drawMeepleOccupants(for tile: BoardTile, in rect: CGRect, scale: CGFloat, topology: TopologySnapshot?, context: inout GraphicsContext) {
             guard let topology else { return }
             
@@ -2156,6 +2166,15 @@ extension UI.GameBoard {
                 isShamanSelectionActive: state.isShamanSelectionActive
             )
 
+            guard !selections.isEmpty else { return }
+            let painted = CampPaintedClues.bundled?.regions(appearance.clueFamily, tile: tile.definition.id,
+                                                            rotation: tile.instance.rotation.rawValue, in: rect) ?? []
+            func marker(at point: CGPoint, protected: Bool, count: Int = 1) -> CGPoint {
+                let piece = max(10, 16 * scale)
+                let spread = CGFloat(max(0, count - 1)) * max(14 * scale, piece * 0.85)
+                return CampFeatureMarker.settled(for: point, in: rect, diameter: max(14, 17 * scale) + spread,
+                                                 containsArtwork: protected, painted: painted)
+            }
             for selection in selections {
                 let fallbackConnectionID = selection.fallbackConnectionID
                 let terrain = topology.features[selection.featureID]?.type
@@ -2171,7 +2190,7 @@ extension UI.GameBoard {
                     let connectionID = occupant.placement?.connectionID ?? fallbackConnectionID
                     let connection = tile.definition.connections.first { $0.id == connectionID }
                     let protectedArtwork = connection.map { !$0.assets.animals.isEmpty || $0.assets.menhir || $0.assets.fish > 0 } ?? false
-                    let token = CampFeatureMarker.center(for: point, in: rect, diameter: max(14, 17 * scale), containsArtwork: protectedArtwork)
+                    let token = marker(at: point, protected: protectedArtwork)
                     if token != point {
                         var leader = Path(); leader.move(to: point); leader.addLine(to: token)
                         context.stroke(leader, with: .color(CampStyle.night.opacity(0.82)), lineWidth: max(1.5, 1.1 * scale))
@@ -2187,7 +2206,12 @@ extension UI.GameBoard {
                         anchorLookup: anchorLookup
                     )
                     let point = GameBoardLogic.rotatedAnchorPoint(for: anchor, in: rect, rotation: tile.instance.rotation)
-                    draw(occupants: selection.occupantsWithoutPlacement, terrain: terrain, at: point, scale: scale, in: &context)
+                    let token = marker(at: point, protected: false, count: selection.occupantsWithoutPlacement.count)
+                    if token != point {
+                        var leader = Path(); leader.move(to: point); leader.addLine(to: token)
+                        context.stroke(leader, with: .color(CampStyle.night.opacity(0.82)), lineWidth: max(1.5, 1.1 * scale))
+                    }
+                    draw(occupants: selection.occupantsWithoutPlacement, terrain: terrain, at: token, scale: scale, in: &context)
                 }
 
                 if !selection.replicatedOccupants.isEmpty,

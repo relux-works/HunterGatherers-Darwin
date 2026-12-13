@@ -92,12 +92,21 @@ def validate_assets(rows, early, current):
     return len(required)
 
 
-def resources(app, target, root):
+def sealed_resources(app, target, root):
     directory = app / "Contents/Resources" if target == "macos" else app
     for original in ("Specs/tile_db.json", "Specs/tile_db_new.json", "Specs/first_light_anchors.json",
-                     "Portable/visuals/valley.webp"):
-        if (directory / Path(original).name).read_bytes() != (root / original).read_bytes():
+                     "Portable/visuals/valley.webp", "HunterGatherers-iOS/App/Assets/painted-clues.json"):
+        packaged = directory / Path(original).name
+        if not packaged.is_file():
+            raise ValueError(f"Missing packaged game resource: {original}")
+        if packaged.read_bytes() != (root / original).read_bytes():
             raise ValueError(f"Packaged game resource differs: {original}")
+    return directory
+
+
+def resources(app, target, root):
+    directory = sealed_resources(app, target, root)
+    clues = (directory / "painted-clues.json").read_bytes()
     def ids(name):
         return {t["id"] for t in json.loads((directory / name).read_bytes())["tiles"]}
     early, current = ids("tile_db.json"), ids("tile_db_new.json")
@@ -113,7 +122,8 @@ def resources(app, target, root):
             raise ValueError("Invalid Northern overview PNG")
     rows = json.loads(subprocess.check_output(["xcrun", "assetutil", "--info", str(directory / "Assets.car")]))
     return {"earlyTiles": len(early), "currentTiles": len(current), "smallPaintings": len(current),
-            "compiledPaintings": validate_assets(rows, early, current)}
+            "compiledPaintings": validate_assets(rows, early, current),
+            "paintedClueBytes": len(clues), "paintedClueSHA256": hashlib.sha256(clues).hexdigest()}
 
 
 def verify(app, target, settings):

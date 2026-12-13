@@ -145,6 +145,29 @@ struct CampRoleGlyph: View {
     }
 }
 
+/// A site has one circular hit area. Its distinct choices share the artwork inside that circle.
+struct CampRoleBadgeGlyphs<Glyph: View>: View {
+    let roles: [String]
+    let diameter: CGFloat
+    let singleSide: CGFloat
+    @ViewBuilder let glyph: (String) -> Glyph
+
+    var body: some View {
+        let distinct = roles.reduce(into: [String]()) { result, role in
+            if !result.contains(role) { result.append(role) }
+        }
+        Group {
+            if distinct.count == 1, let role = distinct.first {
+                glyph(role).frame(width: singleSide, height: singleSide)
+            } else {
+                HStack(spacing: 0) {
+                    ForEach(distinct, id: \.self) { role in glyph(role).padding(1) }
+                }.padding(4)
+            }
+        }.frame(width: diameter, height: diameter)
+    }
+}
+
 struct CampTilePressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {

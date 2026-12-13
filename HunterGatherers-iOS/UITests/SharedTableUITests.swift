@@ -286,6 +286,7 @@ final class SharedTableUITests: XCTestCase {
             XCTContext.runActivity(named: "Shared portrait map \(Int(viewport.frame.height)) pt, role tile \(Int(committed.frame.width)) pt") { _ in }
         }
         #endif
+        assertSharedDeerClear(app, tile: committed)
         tap("shared.nearby.pass")
         _ = visibleText("shared.turn.waiting", matching: equals("Waiting for the other clan."))
         _ = visibleText("shared.turn.name", matching: equals("Browser"))

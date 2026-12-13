@@ -184,6 +184,53 @@ enum CampPlacementAnchor {
 }
 
 enum CampFeatureMarker {
+    /// An opaque circular site must clear the nearest point of each painted rectangle.
+    /// Settled figures use the square envelope as huts have painted corners.
+    static func inkCost(_ point: CGPoint, radius: CGFloat, boxes: [CGRect], square: Bool = false) -> CGFloat {
+        var total: CGFloat = 0
+        let edge = radius + 1.5
+        for box in boxes {
+            let dx = max(0, box.minX - point.x, point.x - box.maxX)
+            let dy = max(0, box.minY - point.y, point.y - box.maxY)
+            if dx >= edge || dy >= edge { continue }
+            let distance = square ? max(dx, dy) : hypot(dx, dy)
+            if distance < edge { total += edge - distance }
+        }
+        return total == 0 ? 0 : 1_000_000 + total * 1000
+    }
+
+    static func settled(for anchor: CGPoint, in tile: CGRect, diameter: CGFloat, containsArtwork: Bool,
+                        painted boxes: [CGRect]) -> CGPoint {
+        let usual = center(for: anchor, in: tile, diameter: diameter, containsArtwork: containsArtwork)
+        let radius = diameter / 2
+        guard !boxes.isEmpty, tile.width > diameter + 4, tile.height > diameter + 4 else { return usual }
+        let bounds = tile.insetBy(dx: radius + 2, dy: radius + 2)
+        let initial = CGPoint(x: min(max(usual.x, bounds.minX), bounds.maxX),
+                              y: min(max(usual.y, bounds.minY), bounds.maxY))
+        if inkCost(initial, radius: radius, boxes: boxes, square: true) == 0 { return initial }
+        var best = initial, bestCost = CGFloat.infinity
+        func consider(_ x: CGFloat, _ y: CGFloat) {
+            let p = CGPoint(x: min(max(x, bounds.minX), bounds.maxX), y: min(max(y, bounds.minY), bounds.maxY))
+            let score = inkCost(p, radius: radius, boxes: boxes, square: true) + hypot(p.x-anchor.x, p.y-anchor.y)
+            if score < bestCost { best = p; bestCost = score }
+        }
+        consider(initial.x, initial.y)
+        consider(anchor.x, anchor.y)
+        let gap = radius + 2
+        for box in boxes {
+            consider(box.minX-gap, anchor.y); consider(box.maxX+gap, anchor.y)
+            consider(anchor.x, box.minY-gap); consider(anchor.x, box.maxY+gap)
+        }
+        if bestCost >= 1_000_000 {
+            for y in 0...4 {
+                for x in 0...4 {
+                    consider(bounds.minX + CGFloat(x)*bounds.width/4, bounds.minY + CGFloat(y)*bounds.height/4)
+                }
+            }
+        }
+        return best
+    }
+
     /// A short leader still points to the exact board anchor. Keep the token inside the tile and clear of central artwork.
     static func center(for anchor: CGPoint, in tile: CGRect, diameter: CGFloat, containsArtwork: Bool) -> CGPoint {
         guard containsArtwork, tile.width > diameter + 5 else { return anchor }
@@ -282,7 +329,8 @@ enum CampRoleLayout {
         return min(285, desired, available)
     }
 
-    static func centers(for sites: [Site], tile: CGRect, viewport: CGRect, hit: CGFloat, avoiding obstacles: [CGRect])
+    static func centers(for sites: [Site], tile: CGRect, viewport: CGRect, hit: CGFloat, avoiding obstacles: [CGRect],
+                        painted boxes: [CGRect] = [])
         -> [Int: CGPoint]
     {
         guard hit > 0, viewport.width >= hit + 4, viewport.height >= hit + 4, !sites.isEmpty else { return [:] }
@@ -307,7 +355,8 @@ enum CampRoleLayout {
         func cost(_ p: CGPoint, near site: Site) -> CGFloat {
             let distance = hypot(site.anchor.x - p.x, site.anchor.y - p.y)
             let coversArt = artwork.reduce(CGFloat.zero) { $0 + max(0, radius + 4 - hypot(p.x - $1.x, p.y - $1.y)) }
-            return distance + 6 * coversArt + (tile.contains(p) ? 0 : radius * 0.55)
+            return CampFeatureMarker.inkCost(p, radius: radius, boxes: boxes) + distance + 6 * coversArt
+                + (tile.contains(p) ? 0 : radius * 0.55)
         }
         func nearest(_ choices: [CGPoint], to site: Site, keeping occupied: [CGPoint]) -> CGPoint? {
             var best: CGPoint?
@@ -339,8 +388,13 @@ enum CampRoleLayout {
                                 y: site.anchor.y + sin(angle) * step * ring)))
                 }
             }
-            guard let p = nearest(near, to: site, keeping: occupied) ?? nearest(grid, to: site, keeping: occupied)
-            else { break }
+            var candidate = nearest(near, to: site, keeping: occupied)
+            if candidate.map({ CampFeatureMarker.inkCost($0, radius: radius, boxes: boxes) > 0 }) ?? true,
+               let alternate = nearest(grid, to: site, keeping: occupied),
+               candidate.map({ cost(alternate, near: site) < cost($0, near: site) }) ?? true {
+                candidate = alternate
+            }
+            guard let p = candidate else { break }
             result[site.id] = p
             occupied.append(p)
         }

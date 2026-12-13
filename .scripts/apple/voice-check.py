@@ -80,7 +80,7 @@ class SimulatorReadinessError(ValueError):
     """Only fixed, non-private readiness diagnostics cross the qualification boundary."""
 
 
-def ready_simulator(scratch, serial, timeout=7 * 60):
+def ready_simulator(scratch, serial, timeout=7 * 60, *, report=None):
     if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", serial):
         raise SimulatorReadinessError("Expected the disposable iPhone Simulator UUID.")
     if not re.fullmatch(r"ui\.[a-zA-Z0-9]{6}", scratch.name):
@@ -102,13 +102,11 @@ def ready_simulator(scratch, serial, timeout=7 * 60):
             raise SimulatorReadinessError(f"Timed out during iPhone simulator {barrier}.")
         return seconds
 
-    def simctl(arguments, barrier, inventory=False):
-        budget = remaining(barrier)
+    def simctl(arguments, barrier, stdout=subprocess.DEVNULL):
         try:
             return subprocess.run(
                 ["xcrun", "simctl", *arguments], env=clean_environment(),
-                stdout=subprocess.PIPE if inventory else subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=min(budget, 60) if inventory else budget, check=False,
+                stdout=stdout, stderr=subprocess.DEVNULL, timeout=remaining(barrier), check=False,
             )
         except subprocess.TimeoutExpired:
             raise SimulatorReadinessError(f"Timed out during iPhone simulator {barrier}.") from None
@@ -116,14 +114,25 @@ def ready_simulator(scratch, serial, timeout=7 * 60):
             raise SimulatorReadinessError(f"Could not run simctl during iPhone simulator {barrier}.") from None
 
     def state(barrier):
-        listing = simctl(["list", "devices", "-j"], barrier, inventory=True)
         try:
-            devices = json.loads(listing.stdout)["devices"]
-            if listing.returncode or not isinstance(devices, dict) or not all(isinstance(group, list) for group in devices.values()):
+            # A CoreSimulator helper can inherit stdout beyond xcrun's lifetime. Wait for the
+            # direct process, then read the unlinked private file independently of its writer.
+            with tempfile.TemporaryFile(dir=scratch) as listing:
+                result = simctl(["list", "devices", "-j"], barrier, stdout=listing)
+                size = os.fstat(listing.fileno()).st_size
+                if result.returncode or not 0 < size <= 4 * 1024 * 1024:
+                    raise ValueError
+                data = os.pread(listing.fileno(), size + 1, 0)
+                if len(data) != size:
+                    raise ValueError
+            devices = json.loads(data)["devices"]
+            if not isinstance(devices, dict) or not all(isinstance(group, list) for group in devices.values()):
                 raise ValueError
             matches = [(key, d) for key, group in devices.items() for d in group
                        if isinstance(d, dict) and isinstance(d.get("udid"), str) and d["udid"].upper() == serial.upper()]
-        except (ValueError, KeyError, TypeError):
+        except SimulatorReadinessError:
+            raise
+        except (OSError, ValueError, KeyError, TypeError):
             raise SimulatorReadinessError(f"Could not verify the simulator {barrier}.") from None
         if len(matches) != 1:
             raise SimulatorReadinessError("Expected exactly one simulator with this run's UUID.")
@@ -134,9 +143,12 @@ def ready_simulator(scratch, serial, timeout=7 * 60):
         status = device.get("state")
         if status not in ("Booted", "Booting", "Shutdown", "Shutting Down"):
             raise SimulatorReadinessError("The disposable iPhone Simulator has an unexpected state.")
+        remaining(barrier)
         return status
 
     status = state("initial inventory")
+    if report:
+        report("Apple voice: initial simulator identity verified.")
     # Xcode can shut down a destination after its UI suite. bootstatus -b waits for
     # system services and boots a stopped device. Never target a default or an alias.
     for _ in range(2):
@@ -144,6 +156,8 @@ def ready_simulator(scratch, serial, timeout=7 * 60):
             time.sleep(min(0.5, remaining("shutdown transition")))
             status = state("shutdown transition")
         boot = simctl(["bootstatus", serial, "-b"], "boot services")
+        if report and not boot.returncode:
+            report("Apple voice: boot services completed; checking final simulator inventory.")
         status = state("post-boot inventory")
         if boot.returncode == 0 and status == "Booted":
             return
@@ -267,7 +281,8 @@ def main():
         if args.mode == "simulator":
             if platform.system() != "Darwin" or platform.machine() != "arm64" or args.binary or args.browser:
                 parser.error("Use an arm64 macOS runner and its stock Chrome browser")
-            ready_simulator(args.scratch, args.simulator)
+            ready_simulator(args.scratch, args.simulator, report=lambda message: print(message, flush=True))
+            print("Apple voice: disposable simulator confirmed Booted.", flush=True)
             browser = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").resolve(strict=True)
             binary = darwin_server(folder)
             modes = ("simulator",)

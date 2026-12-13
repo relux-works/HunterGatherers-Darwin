@@ -176,7 +176,7 @@ class RoleFinishTest {
                         null,
                         false,
                         tile.cell,
-                        { _, _ -> },
+                        { _, _, _ -> },
                         0,
                         null,
                         null,

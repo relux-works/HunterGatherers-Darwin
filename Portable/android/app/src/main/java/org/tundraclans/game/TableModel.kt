@@ -48,7 +48,7 @@ internal class TableModel(app: Application) : AndroidViewModel(app) {
         Executors.newSingleThreadExecutor { Thread(it, "Tundra rules") }.asCoroutineDispatcher()
     val art = TileArt(app.assets)
     private val engine =
-        RulesRuntime(worker) { name ->
+        RulesRuntime(worker, art::installDefinitions) { name ->
             app.assets.open(name).bufferedReader().use { it.readText() }
         }
     var prefs by

@@ -49,9 +49,10 @@ class PlacementGestureTest {
                         val seed =
                             when {
                                 testName.methodName.startsWith("threeArms") -> "android-water-162"
-                                testName.methodName ==
-                                    "crowdedLakeWithTigerShowsItsFourNamedRoles" ->
+                                testName.methodName.startsWith("crowdedLakeWithTiger") ->
                                     "android-camp-137"
+                                testName.methodName == "compactMenhirAndFishRemainVisible" ->
+                                    "marker-portrait-29"
                                 else -> "native-drop-0"
                             }
                         val selected = JSONObject(record).put("seed", seed).toString()
@@ -286,6 +287,76 @@ class PlacementGestureTest {
     private fun observedMap() =
         node("native-board").fetchSemanticsNode().config[MapViewportGeometry]
 
+    // Both neighboring real paintings fit the normal compact zoom; their settled geometry and
+    // resources stay legible regardless of which feature is offered as a role.
+    @Test
+    @Config(qualifiers = "en-rUS-w384dp-h768dp-port-200dpi")
+    fun crowdedLakeWithTigerLeavesTheAnimalVisible() =
+        checkCompactInk("REG_LAKE_N_FOREST_S_TIGER_01", 4, "compact-four-site-tiger")
+
+    @Test
+    @Config(qualifiers = "en-rUS-w384dp-h768dp-port-200dpi")
+    fun compactMenhirAndFishRemainVisible() =
+        checkCompactInk("REG_LAKE_N_FOREST_WS_E_MENHIR_01", 5, "compact-five-site-menhir")
+
+    private fun checkCompactInk(id: String, count: Int, captureName: String) {
+        ui.resumeSavedMatch()
+        ui.waitUntil(20_000) {
+            ui.onAllNodesWithTag("hand-tile").fetchSemanticsNodes().isNotEmpty()
+        }
+        val cell = Cell(0, -1)
+        ui.onRoot().performTouchInput { click(observedMap().rect(cell).center) }
+        repeat(2) { node("preview-right").performClick() }
+        node("place").performClick()
+        ui.waitUntil(20_000) {
+            ui.onAllNodesWithTag("action-pass").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.mainClock.advanceTimeBy(600)
+        ui.waitForIdle()
+        val game = ui.runOnIdle { ViewModelProvider(ui.activity)[TableModel::class.java].local!! }
+        assertEquals(id, game.latest.id)
+        val map = observedMap()
+        assertTrue(map.camera.unit / context.resources.displayMetrics.density in 170f..172f)
+        val targets = mapRoles()
+        assertEquals(count, targets.size)
+        assertPrintedInkClear(map, targets)
+        capture(captureName)
+    }
+
+    private fun mapRoles() =
+        ui.onAllNodes(
+                SemanticsMatcher("An actual map role target") {
+                    SemanticsProperties.TestTag in it.config &&
+                        it.config[SemanticsProperties.TestTag].startsWith("map-role-")
+                }
+            )
+            .fetchSemanticsNodes()
+
+    private fun assertPrintedInkClear(
+        map: BoardViewport,
+        roles: List<androidx.compose.ui.semantics.SemanticsNode>,
+    ) {
+        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[TableModel::class.java] }
+        val game = model.local!!
+        val tile = game.latest
+        val land =
+            kotlinx.coroutines.runBlocking { model.art.definitions(game.deck).getValue(tile.id) }
+        val ink = printedMarks(land, emptyMap())
+        assertTrue(ink.isNotEmpty())
+        val density = context.resources.displayMetrics.density
+        for (role in roles) {
+            val point = map.hit(role.boundsInWindow.center)!!.second
+            for (mark in ink) {
+                val location = mark.center.rotated(tile.rotation)
+                val distance = kotlin.math.hypot(point.x - location.x, point.y - location.y)
+                assertTrue(
+                    "A lake role covers printed ink",
+                    (distance - mark.radius) * map.camera.unit >= 19f * density,
+                )
+            }
+        }
+    }
+
     private fun onThreeArms() {
         ui.resumeSavedMatch()
         ui.waitUntil(20_000) {
@@ -302,7 +373,19 @@ class PlacementGestureTest {
     // the same point confirms placement and offers Pass throughout the phase.
     @Test
     fun threeArmsExpandAroundTheClickedEdgeAndRestoreTheMap() {
+        checkLakeTargets(strictEdge = true)
+    }
+
+    // At 200 dpi this portrait needs clearance before confirmation for eight full-size targets.
+    @Test
+    @Config(qualifiers = "en-rUS-w384dp-h768dp-port-200dpi")
+    fun threeArmsKeepAllEightSitesOnCompactPortrait() {
+        checkLakeTargets(strictEdge = false)
+    }
+
+    private fun checkLakeTargets(strictEdge: Boolean) {
         onThreeArms()
+        val density = context.resources.displayMetrics.density
         val before = observedMap()
         val oldTile = before.rect(Cell(0, -1))
         val oldBar = bounds("tile-tools")
@@ -310,32 +393,29 @@ class PlacementGestureTest {
         node("place").performClick()
         ui.waitUntil(15_000) {
             ui.onAllNodesWithTag("action-pass").fetchSemanticsNodes().isNotEmpty() &&
-                observedMap().camera.unit >= 170f
+                observedMap().camera.unit >= 170f * density
         }
         ui.mainClock.advanceTimeBy(600)
         ui.waitForIdle()
         val focused = observedMap()
-        assertTrue(focused.camera.unit in 170f..220f)
+        assertTrue(focused.camera.unit / density in 170f..220f)
         val newTile = focused.rect(Cell(0, -1))
         assertEquals(oldBar.left, bounds("tile-tools").left, 1.5f)
         assertEquals(oldBar.top, bounds("tile-tools").top, 1.5f)
         assertEquals(oldConfirm.x, bounds("action-pass").center.x, 1.5f)
         assertEquals(oldConfirm.y, bounds("action-pass").center.y, 1.5f)
-        if (oldBar.bottom <= oldTile.top + 1) assertEquals(oldTile.top, newTile.top, 1.5f)
-        else if (oldBar.top >= oldTile.bottom - 1)
-            assertEquals(oldTile.bottom, newTile.bottom, 1.5f)
-        val targets =
-            ui.onAllNodes(
-                    SemanticsMatcher("An actual map role target") {
-                        SemanticsProperties.TestTag in it.config &&
-                            it.config[SemanticsProperties.TestTag].startsWith("map-role-")
-                    }
-                )
-                .fetchSemanticsNodes()
+        assertFalse(newTile.overlaps(oldBar))
+        if (strictEdge) {
+            if (oldBar.bottom <= oldTile.top + 1) assertEquals(oldTile.top, newTile.top, 1.5f)
+            else if (oldBar.top >= oldTile.bottom - 1)
+                assertEquals(oldTile.bottom, newTile.bottom, 1.5f)
+        }
+        val targets = mapRoles()
         assertEquals(8, targets.size)
+        assertPrintedInkClear(focused, targets)
         for (one in targets) {
             val box = one.boundsInRoot
-            assertTrue(box.width >= 47.8f && box.height >= 47.8f)
+            assertTrue(box.width >= 47.8f * density && box.height >= 47.8f * density)
             for (other in targets) if (one.id != other.id) {
                 val overlap = box.intersect(other.boundsInRoot)
                 assertFalse(
@@ -346,7 +426,7 @@ class PlacementGestureTest {
             node(one.config[SemanticsProperties.TestTag]).assertIsSelected()
             assertEquals(1, moves())
         }
-        capture("phone-three-arm-lake-focused")
+        capture(if (strictEdge) "phone-three-arm-lake-focused" else "compact-lake-focused")
         node("action-pass").performClick()
         node("confirm-action").performClick()
         ui.waitUntil(20_000) {

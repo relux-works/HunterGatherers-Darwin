@@ -164,6 +164,7 @@ internal data class Game(
 /** Callers supply only structured commands, and the loader admits only packaged modules. */
 internal class RulesRuntime(
     private val worker: CoroutineDispatcher,
+    private val installTileDefinitions: (deck: String, document: String) -> Unit = { _, _ -> },
     private val asset: (String) -> String,
 ) {
     private var runtime: QuickJs? = null
@@ -238,7 +239,9 @@ internal class RulesRuntime(
             val catalogPath = deckFiles.getValue(deck)
             val js = initialized()
             if (deck !in catalogs) {
-                js.evaluate<Any?>("nativeCatalog(${JSONObject.quote(deck)}, ${asset(catalogPath)})")
+                val document = asset(catalogPath)
+                installTileDefinitions(deck, document)
+                js.evaluate<Any?>("nativeCatalog(${JSONObject.quote(deck)}, $document)")
                 catalogs.add(deck)
             }
             val payload = JSONObject.quote(argument.toString())

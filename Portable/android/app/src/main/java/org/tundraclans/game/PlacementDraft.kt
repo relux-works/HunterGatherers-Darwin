@@ -83,6 +83,7 @@ internal fun placementToolbarOrigin(
     tools: Size,
     gap: Float,
     occupied: List<Rect> = emptyList(),
+    workspace: Size = Size.Zero,
     cameraFits: (Rect) -> Boolean = { true },
 ): Offset? {
     val area = board.intersect(root)
@@ -92,10 +93,10 @@ internal fun placementToolbarOrigin(
     val y = (tile.center.y - tools.height / 2f).coerceIn(area.top, area.bottom - tools.height)
     val candidates =
         listOf(
-            Offset(x, tile.bottom + gap),
-            Offset(x, tile.top - gap - tools.height),
-            Offset(tile.right + gap, y),
-            Offset(tile.left - gap - tools.width, y),
+            Offset(x, maxOf(tile.bottom, area.top + workspace.height) + gap),
+            Offset(x, minOf(tile.top, area.bottom - workspace.height) - gap - tools.height),
+            Offset(maxOf(tile.right, area.left + workspace.width) + gap, y),
+            Offset(minOf(tile.left, area.right - workspace.width) - gap - tools.width, y),
         )
     var best: Offset? = null
     var bestCovered = Float.POSITIVE_INFINITY

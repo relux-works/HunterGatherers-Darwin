@@ -142,7 +142,7 @@ internal fun BoardCanvas(
     action: Action?,
     legal: Boolean,
     focusCell: Cell?,
-    onPick: (Cell, Anchor) -> Unit,
+    onPick: (Cell, Anchor, RoleTargets) -> Unit,
     rotation: Int,
     stepDraft: ((Int) -> Unit)?,
     rotateDraft: ((Int) -> Unit)?,
@@ -259,9 +259,27 @@ internal fun BoardCanvas(
             ids.isNotEmpty() && ids.all { art.cached(Sprite(game.deck, skin, it, side)) != null }
         }
     val allMarkers = remember(game.actions, game.board, painted) { markers(game, painted) }
+    val roleInk =
+        remember(allMarkers, game.board, lands, skin) {
+            if (skin == "tundra")
+                allMarkers
+                    .map { it.cell }
+                    .distinct()
+                    .associateWith { cell ->
+                        val tile = game.board.first { it.cell == cell }
+                        lands[tile.id]
+                            ?.let { land ->
+                                printedMarks(land, emptyMap()).map {
+                                    it.copy(center = it.center.rotated(tile.rotation))
+                                }
+                            }
+                            .orEmpty()
+                    }
+            else emptyMap()
+        }
     val targets =
-        remember(allMarkers, camera.unit, tilt, density) {
-            roleTargets(allMarkers, camera.unit, tilt, density)
+        remember(allMarkers, camera.unit, tilt, density, roleInk) {
+            roleTargets(allMarkers, camera.unit, tilt, density, roleInk)
         }
     val markerLayout = targets.sites
     val choiceLeaders =
@@ -296,14 +314,19 @@ internal fun BoardCanvas(
             }
             return@LaunchedEffect
         }
-        if (!legal || drag.manualCamera || (skin == FIRST_LIGHT && lands.isEmpty()))
+        if (
+            !legal ||
+                drag.manualCamera ||
+                ((skin == FIRST_LIGHT || skin == "tundra") && lands.isEmpty())
+        )
             return@LaunchedEffect
         val anchor = drag.pendingRole ?: return@LaunchedEffect
         drag.pendingRole = null
         if (anchor.cell != game.latest.cell || anchor.viewport.bounds != viewport.bounds)
             return@LaunchedEffect
-        val plan = focusForRoleSites(anchor, allMarkers, density) ?: return@LaunchedEffect
+        val plan = focusForRoleSites(anchor, allMarkers, density) ?: RoleFocus(anchor, camera)
         drag.roleFocus = plan
+        if (plan.camera == camera) return@LaunchedEffect
         val motion =
             android.provider.Settings.Global.getFloat(
                 context.contentResolver,
@@ -560,7 +583,7 @@ internal fun BoardCanvas(
                         }
                     ) { p ->
                         drag.viewport?.hit(origin + p)?.let { (cell, anchor) ->
-                            currentPick(cell, anchor)
+                            currentPick(cell, anchor, observedTargets)
                         }
                     }
                 }
@@ -795,7 +818,7 @@ internal fun BoardCanvas(
                                 this.selected = action?.id == marker.option.id
                                 contentDescription = words.site(marker.option, marker)
                                 onClick {
-                                    currentPick(marker.cell, marker.point)
+                                    currentPick(marker.cell, marker.point, targets)
                                     true
                                 }
                             }

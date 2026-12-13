@@ -1,13 +1,78 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {catalogFor} from '../catalog.js';
+import {createHash} from 'node:crypto';
+import {catalogFor, hashText, shuffledDecks} from '../catalog.js';
 import {buildTopology} from '../topology.js';
 import {grasslandPoints, immediateScore} from '../scoring.js';
 import {createGame, applyMove, exportGame, restoreGame, legalPlacements, legalActions} from '../index.js';
 
 const currentTiles = JSON.parse(fs.readFileSync(new URL('../../../Specs/tile_db_new.json',import.meta.url)));
 const legacyTiles = JSON.parse(fs.readFileSync(new URL('../../../Specs/tile_db.json',import.meta.url)));
+// Save and seed hashes use UTF-16 code units, including unmatched surrogates.
+// BigInt serves as an independent fixed-width reference for long and changed inputs.
+test('32-bit replay hashes preserve the original code-unit contract', () => {
+  for (const [value, expected] of [
+    ['', 0x811c9dc5], ['a', 0xe40c292c], ['hello', 0x4f9f2cab], ['a\0b', 0x10f3abd2],
+    ['Кедр', 0x6c6b623c], ['🦌', 0xc92be557], ['\ud800', 0x0481d51f], ['archive-v1-proof', 0x9498b462]
+  ]) assert.equal(hashText(value), expected);
+  const reference = (text) => {
+    let word = 0x811c9dc5n;
+    for (let i = 0; i < text.length; i++) {
+      word = BigInt.asUintN(32, (word ^ BigInt(text.charCodeAt(i))) * 0x01000193n);
+    }
+    return Number(word);
+  };
+  const long = 'Тундра 🌲 '.repeat(4000);
+  for (const input of [long, long + '!', long.slice(1)]) assert.equal(hashText(input), reference(input));
+});
+
+// These frozen pre-change fingerprints and complete two-deck digests protect both
+// the archive and newer edition, including a one-field near neighbor in each catalog.
+test('catalog fingerprints and seeded deck orders match the existing editions', () => {
+  for (const [input, original, changed, ascii, unicode] of [
+    [legacyTiles, 'e9e09bda', 'dcf390e3',
+      '002ce54b39b5e6851118e5c7ce1f6d8f617fa15586e6415b76a94a8819e51e4b',
+      '8a781945705a3f8a3a72eda4f2708df4ea5cd531a00ca0bad15a38a174c17c47'],
+    [currentTiles, '06388854', 'de2f3a69',
+      'bd7fbede984e003d0ee82c07aedbfb97988103e051789a18a6d0626b52dc318f',
+      'f48919b028edab70d51a989372a302424acc93316c4730535d4f86132e2ac77f']
+  ]) {
+    const catalog = catalogFor(input);
+    assert.equal(catalog.fingerprint, original);
+    const altered = structuredClone(input);
+    altered.tiles[0].connections[0].assets.fish++;
+    assert.equal(catalogFor(altered).fingerprint, changed);
+    for (const [seed, digest] of [['archive-v1-proof', ascii], ['🦌', unicode]]) {
+      const { regular, menhir } = shuffledDecks(catalog, seed);
+      assert.equal(createHash('sha256').update(JSON.stringify([regular, menhir])).digest('hex'), digest);
+    }
+  }
+});
+
+// A separate fixed-width implementation supplies the Fisher-Yates indices. Check
+// the whole permutation on both decks, including states on both sides of 2^31.
+test('seeded shuffles match unsigned Mulberry32 draw by draw', () => {
+  const decks = { regular: Array.from({length: 97}, (_, i) => i), menhir: ['A', 'B', 'C', 'D', 'E'] };
+  for (const seed of ['', '0', '1', '123456789', 'archive-v1-proof', 'Кедр 🦌', '\ud800']) {
+    let word = 0x811c9dc5n;
+    for (let i = 0; i < seed.length; i++) {
+      word = BigInt.asUintN(32, (word ^ BigInt(seed.charCodeAt(i))) * 0x01000193n);
+    }
+    function expected(ids) {
+      const out = [...ids];
+      for (let i = out.length - 1; i > 0; i--) {
+        word = BigInt.asUintN(32, word + 0x6d2b79f5n);
+        let n = BigInt.asUintN(32, (word ^ (word >> 15n)) * (word | 1n));
+        n = BigInt.asUintN(32, (n + (n ^ (n >> 7n)) * (n | 61n)) ^ n);
+        const j = Number(((n ^ (n >> 14n)) * BigInt(i + 1)) >> 32n);
+        [out[i], out[j]] = [out[j], out[i]];
+      }
+      return out;
+    }
+    assert.deepEqual(shuffledDecks(decks, seed), {regular: expected(decks.regular), menhir: expected(decks.menhir)});
+  }
+});
 function part(id, type, connects, assets = {}) { return {id, type, connects, assets}; }
 function tile(id, deck, edges, connections, extra = {}) {
   return {id, deck, edges: Object.fromEntries([...('NESW')].map((dir,i) => [dir, edges[i]])), connections, ...extra};

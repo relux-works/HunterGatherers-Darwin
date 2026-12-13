@@ -32,9 +32,11 @@ const commandPaths = {
   confirm: 'm4 12 5 5L20 6',
   cancel: 'm6 6 12 12M18 6 6 18'
 };
+const owns = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
 export function roleIcon(key) {
-  const figure = Object.hasOwn(figurePaths, key);
-  if (!figure && !Object.hasOwn(commandPaths, key)) return '';
+  const figure = owns(figurePaths, key);
+  if (!figure && !owns(commandPaths, key)) return '';
   const extent = figure ? 100 : 24;
   const path = figure ? figurePaths[key] : commandPaths[key];
   return `<svg class="play-glyph"${figure ? ` data-figure="${key}"` : ''} aria-hidden="true" focusable="false"
@@ -44,7 +46,7 @@ export function roleIcon(key) {
 
 const strokedGlyphs = new Map();
 export function paintOccupant(c, x, y, role, color) {
-  const figure = Object.hasOwn(figurePaths, role) ? role : 'gatherer';
+  const figure = owns(figurePaths, role) ? role : 'gatherer';
   let stroke = strokedGlyphs.get(figure);
   if (!stroke) {
     stroke = new Path2D(figurePaths[figure]);
@@ -199,7 +201,6 @@ export class PlacementUI {
     this.layer.append(this.spots, this.strip, this.picker);
     board.canvas.parentElement.append(this.layer);
     this.root = board.canvas.closest('#game-screen');
-    const signal = board.listeners.signal;
     const hint = (event) => {
       const row = event.target.closest?.('#turn-panel [data-action],#turn-panel [data-role-group]');
       if (!row) return;
@@ -208,66 +209,52 @@ export class PlacementUI {
         this.groups?.find((s) => s.choices.some((a) => a.id === row.dataset.action))?.id || null;
       board.invalidate();
     };
-    this.root.addEventListener('focusin', hint, { signal });
-    this.root.addEventListener('pointerover', hint, { signal });
+    board.listen(this.root, 'focusin', hint);
+    board.listen(this.root, 'pointerover', hint);
     for (const event of ['focusout', 'pointerout'])
-      this.root.addEventListener(
-        event,
-        (e) => {
-          if (e.target.closest?.('#turn-panel [data-action],#turn-panel [data-role-group]')) {
-            this.hoverRole = null;
-            this.hoverSpot = null;
-            board.invalidate();
-          }
-        },
-        { signal }
-      );
-    this.root.addEventListener(
+      board.listen(this.root, event, (e) => {
+        if (e.target.closest?.('#turn-panel [data-action],#turn-panel [data-role-group]')) {
+          this.hoverRole = null;
+          this.hoverSpot = null;
+          board.invalidate();
+        }
+      });
+    board.listen(
+      this.root,
       'pointerdown',
       (e) => {
         this.swallow = false;
         if (this.openSite && !e.target.closest('.site-picker,.role-token,.role-menu'))
           this.closeMenu();
       },
-      { signal, capture: true }
+      { capture: true }
     );
-    this.root.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (e.button === 0 && e.isPrimary && e.target.closest('[data-do="inspect-hand"]'))
-          this.begin(e, 'hand');
-      },
-      { signal }
-    );
-    window.addEventListener('pointermove', (e) => this.move(e), {
-      signal,
+    board.listen(this.root, 'pointerdown', (e) => {
+      if (e.button === 0 && e.isPrimary && e.target.closest('[data-do="inspect-hand"]'))
+        this.begin(e, 'hand');
+    });
+    board.listen(window, 'pointermove', (e) => this.move(e), {
       capture: true,
       passive: false
     });
-    window.addEventListener('pointerup', (e) => this.end(e), { signal, capture: true });
-    window.addEventListener(
+    board.listen(window, 'pointerup', (e) => this.end(e), { capture: true });
+    board.listen(
+      window,
       'pointercancel',
       (e) => {
         if (this.drag?.id === e.pointerId) this.cancel();
       },
-      { signal, capture: true }
+      { capture: true }
     );
-    this.root.addEventListener(
-      'lostpointercapture',
-      (e) => {
-        if (this.drag?.id === e.pointerId && e.target === this.root) this.cancel();
-      },
-      { signal }
-    );
-    window.addEventListener('blur', () => this.cancel(), { signal });
-    document.addEventListener(
-      'visibilitychange',
-      () => {
-        if (document.hidden) this.cancel();
-      },
-      { signal }
-    );
-    window.addEventListener(
+    board.listen(this.root, 'lostpointercapture', (e) => {
+      if (this.drag?.id === e.pointerId && e.target === this.root) this.cancel();
+    });
+    board.listen(window, 'blur', () => this.cancel());
+    board.listen(document, 'visibilitychange', () => {
+      if (document.hidden) this.cancel();
+    });
+    board.listen(
+      window,
       'keydown',
       (e) => {
         if (e.key === 'Escape' && (this.drag || this.openSite)) {
@@ -277,9 +264,10 @@ export class PlacementUI {
           e.stopImmediatePropagation();
         }
       },
-      { signal, capture: true }
+      { capture: true }
     );
-    this.root.addEventListener(
+    board.listen(
+      this.root,
       'click',
       (e) => {
         if (
@@ -293,36 +281,32 @@ export class PlacementUI {
           e.stopImmediatePropagation();
         }
       },
-      { signal, capture: true }
+      { capture: true }
     );
-    this.layer.addEventListener(
-      'click',
-      (e) => {
-        if (e.target.closest('[data-close-sites]')) {
-          this.closeMenu(true);
-          return;
-        }
-        const spot = e.target.closest('[data-spot]');
-        if (spot) {
-          this.activateSpot(spot.dataset.spot);
-          return;
-        }
-        const role = e.target.closest('[data-map-role]');
-        if (role) {
-          this.filterRole(role.dataset.mapRole);
-          return;
-        }
-        const option = e.target.closest('[data-role-choice]');
-        if (option) {
-          const id = option.dataset.roleChoice;
-          this.closeMenu();
-          this.callbacks.selectRole(id, false);
-          if (e.detail === 0)
-            this.strip.querySelector('[data-do=confirm]:enabled')?.focus({ preventScroll: true });
-        }
-      },
-      { signal }
-    );
+    board.listen(this.layer, 'click', (e) => {
+      if (e.target.closest('[data-close-sites]')) {
+        this.closeMenu(true);
+        return;
+      }
+      const spot = e.target.closest('[data-spot]');
+      if (spot) {
+        this.activateSpot(spot.dataset.spot);
+        return;
+      }
+      const role = e.target.closest('[data-map-role]');
+      if (role) {
+        this.filterRole(role.dataset.mapRole);
+        return;
+      }
+      const option = e.target.closest('[data-role-choice]');
+      if (option) {
+        const id = option.dataset.roleChoice;
+        this.closeMenu();
+        this.callbacks.selectRole(id, false);
+        if (e.detail === 0)
+          this.strip.querySelector('[data-do=confirm]:enabled')?.focus({ preventScroll: true });
+      }
+    });
   }
 
   update(m) {
@@ -354,8 +338,8 @@ export class PlacementUI {
     ]);
     if (this.key === key) return;
     this.key = key;
-    this.strip.replaceChildren();
-    this.spots.replaceChildren();
+    this.strip.textContent = '';
+    this.spots.textContent = '';
     this.groups = [];
     const board = this.board;
     if (m.game.phase === 'action' && m.canAct) {
@@ -419,7 +403,7 @@ export class PlacementUI {
       }
     }
     const p =
-      m.game.phase === 'place' ? m.preview : m.game.phase === 'action' ? m.game.board.at(-1) : null;
+      m.game.phase === 'place' ? m.preview : m.game.phase === 'action' ? m.game.board[m.game.board.length - 1] : null;
     this.anchor = m.canAct ? p : null;
     this.strip.hidden = !this.anchor;
     this.strip.dataset.phase = m.game.phase;
@@ -521,7 +505,7 @@ export class PlacementUI {
     const source = this.openSite;
     this.openSite = null;
     this.picker.hidden = true;
-    this.picker.replaceChildren();
+    this.picker.textContent = '';
     this.syncDisclosure();
     for (const button of this.strip.querySelectorAll('.occluded')) {
       button.classList.remove('occluded');
@@ -555,7 +539,7 @@ export class PlacementUI {
       return;
     }
     this.openSite = id;
-    this.picker.replaceChildren();
+    this.picker.textContent = '';
     const shown = id === 'all' ? [...new Map(options.map((a) => [a.role, a])).values()] : options;
     for (const choice of shown) {
       const b = el('button', 'map-role-option');

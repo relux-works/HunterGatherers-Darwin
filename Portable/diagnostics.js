@@ -1,3 +1,5 @@
+import { replaceChildren } from './table-dom.js';
+
 // Player names, invitations, session credentials, and seeds never enter this
 // report. It is suitable for copying into a bug report.
 let getSnapshot = () => ({});
@@ -148,7 +150,7 @@ if (typeof customElements !== 'undefined') {
           definition.textContent = value;
           return [term, definition];
         });
-        list.replaceChildren(...fields);
+        replaceChildren(list, ...fields);
         return rows.map(([label, value]) => label + ': ' + value).join('\n');
       };
       details.addEventListener('toggle', () => {
@@ -172,7 +174,7 @@ if (typeof customElements !== 'undefined') {
         }
       });
       details.append(summary, list, copy, note);
-      this.replaceChildren(details);
+      replaceChildren(this, details);
     }
   }
   customElements.define('tundra-diagnostics', Diagnostics);

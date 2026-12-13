@@ -359,7 +359,7 @@ export class TableVoice {
     this.speakers.clear();
     this.error = null;
     for (const identity of this.attached.keys()) this.detachPeer(identity);
-    this.audioHost.replaceChildren();
+    this.audioHost.textContent = '';
     if (previous) previous.disconnect(true).catch(() => {});
     this.changed();
   }

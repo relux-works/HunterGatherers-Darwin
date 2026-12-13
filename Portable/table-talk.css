@@ -6,6 +6,7 @@
   border: 1px solid #6b796b;
   border-radius: 20px;
   width: min(440px, calc(100vw - 24px));
+  max-height: min(850px, 90vh);
   max-height: min(850px, 90dvh);
   overflow: auto;
   box-shadow: 0 24px 90px #071719ae;
@@ -111,6 +112,7 @@
   padding: 0;
   list-style: none;
   overflow: auto;
+  max-height: min(38vh, 350px);
   max-height: min(38dvh, 350px);
   scrollbar-width: thin;
   overscroll-behavior: contain;
@@ -272,10 +274,12 @@
 @media (max-width: 520px) {
   .talk-messages,
   .talk-audio {
-    padding-inline: 13px;
+    padding-left: 13px;
+    padding-right: 13px;
   }
   .talk-head {
-    padding-inline: 15px;
+    padding-left: 15px;
+    padding-right: 15px;
   }
   .board-tools .talk-launch {
     padding: 8px 5px;
@@ -427,7 +431,8 @@
 @media (max-width: 350px) {
   .talk-voice-actions button,
   .talk-quick button {
-    padding-inline: 7px;
+    padding-left: 7px;
+    padding-right: 7px;
   }
   .talk-compose {
     gap: 4px;

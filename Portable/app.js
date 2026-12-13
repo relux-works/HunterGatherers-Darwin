@@ -110,6 +110,7 @@ let tiles,
 const catalogs = new Map();
 let localDeck = 'new-horizons';
 let saved = read(SAVE),
+  localConfirmation = null,
   saveError = '',
   pending = false,
   transition = '',
@@ -181,6 +182,7 @@ function setMode(mode) {
     .forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.pack === prefs.mode)));
 }
 function dismiss() {
+  localConfirmation = null;
   modal = null;
   closePanel();
 }
@@ -312,7 +314,7 @@ function home() {
   roots.game.hidden = true;
   roots.local.hidden = false;
   offlineHome.after($('#offline'));
-  roots.game.replaceChildren();
+  roots.game.textContent = '';
   $('#nav-home').classList.add('active');
   document.title = 'Tundra Clans';
   refreshSaved();
@@ -356,14 +358,58 @@ function syncForm() {
   if (values.has('count')) form.count = Number(values.get('count'));
   if (values.has('deck')) form.deck = String(values.get('deck'));
 }
-function saveLocal(state) {
-  const serialized = JSON.stringify({ ...exportGame(state), deck: localDeck });
-  if (write(SAVE, serialized)) {
+// A missing record is a real state. Only undefined means the browser denied a read.
+function durableSave() {
+  try { return localStorage.getItem(SAVE); } catch { return undefined; }
+}
+function adoptLocal(value) {
+  saved = value;
+  local = null;
+  saveError = '';
+  if (value !== null) {
+    try { local = restoreLocal(value); } catch { saveError = 'error.record'; }
+  }
+}
+function refreshLocal(value, interrupted) {
+  if (interrupted) dismiss();
+  adoptLocal(value);
+  if (active === 'local') {
+    if (local) mountGame();
+    else home();
+  }
+  refreshSaved();
+  if (interrupted) {
+    if (!active) {
+      const row = $('#saved-area [data-do="resume"], #saved-area [data-do="forget"]');
+      (row || roots.local.querySelector('[data-do="setup"]')).focus({preventScroll:true});
+    }
+    toast(msg('notice.saveChanged'));
+  }
+}
+function confirmLocal(action, title, body, label) {
+  const current = durableSave();
+  if (current !== undefined && current !== saved) {
+    refreshLocal(current, true);
+    return;
+  }
+  localConfirmation = { action, value: saved };
+  modal = 'confirm';
+  confirmPanel(title, body, action, label);
+}
+function saveLocal(state, expected, deck) {
+  const serialized = JSON.stringify({ ...exportGame(state), deck });
+  const current = durableSave();
+  if (current !== undefined && current !== expected) {
+    refreshLocal(current, true);
+    return false;
+  }
+  if (current !== undefined && write(SAVE, serialized)) {
     saved = serialized;
     saveError = '';
   } else {
     toast(msg('error.save'));
   }
+  return true;
 }
 function restoreLocal(serialized) {
   if (serialized.length > 128000) throw Error(msg('error.size'));
@@ -420,25 +466,26 @@ function artwork(def, pixelSize) {
       })
     : northernTile(def, pixelSize, artReady, northernPreview, tileArtwork);
 }
-function startLocal() {
+function startLocal(expected = saved) {
   try {
     const players = form.names.slice(0, form.count).map((x) => x.trim());
     if (players.some((x) => !x)) throw Error(msg('error.names'));
     const deck = prefs.mode === 'hg-classic' ? form.deck : 'new-horizons';
     const catalog = catalogs.get(deck);
     if (!catalog) throw Error(msg('error.install'));
-    local = createGame({
+    const next = createGame({
       mode: prefs.mode,
       players,
       seed: crypto.getRandomValues(new Uint32Array(1))[0],
       tiles: catalog.doc
     });
+    if (!saveLocal(next, expected, deck)) return;
+    local = next;
     localDeck = deck;
     if (prefs.mode === 'hg-classic') {
       prefs.classicDeck = deck;
       persistPrefs();
     }
-    saveLocal(local);
     openLocal();
   } catch (e) {
     tell(e.message);
@@ -669,7 +716,7 @@ function boardLayout() {
       const tile = game?.board.find((t) => t.x === p.x && t.y === p.y);
       if (tile) inspectTile(tile);
     },
-    center: () => board?.centerAt(preview || game?.board.at(-1)),
+    center: () => board?.centerAt(preview || game?.board[game.board.length - 1]),
     unstage: () => {
       if (!pending && ownTurn() && game?.phase === 'place') {
         preview = null;
@@ -1008,15 +1055,8 @@ async function commit() {
       updateHUD();
       await client.move(move);
     } else {
-      const current = read(SAVE);
-      if (current && current !== saved) {
-        local = restoreLocal(current);
-        saved = current;
-        toast(msg('notice.tab'));
-      } else {
-        local = applyMove(local, move);
-        saveLocal(local);
-      }
+      const next = applyMove(local, move);
+      if (saveLocal(next, saved, localDeck)) local = next;
     }
   } catch (e) {
     tell(active === 'online' ? networkMessage(e) : msg('error.move'));
@@ -1133,27 +1173,25 @@ document.addEventListener('click', async (e) => {
       menu();
       break;
     case 'replace-local':
-      startLocal();
+      if (localConfirmation?.action === 'replace-local') startLocal(localConfirmation.value);
       break;
     case 'forget':
-      confirmPanel(
-        msg('confirm.delete'),
-        msg('confirm.deleteBody'),
-        'confirm-forget',
-        msg('action.delete')
-      );
+      confirmLocal('confirm-forget', msg('confirm.delete'), msg('confirm.deleteBody'), msg('action.delete'));
       break;
-    case 'confirm-forget':
+    case 'confirm-forget': {
+      if (localConfirmation?.action !== 'confirm-forget') break;
+      const current = durableSave();
+      if (current === undefined) { tell(msg('error.delete')); break; }
+      if (current !== localConfirmation.value) { refreshLocal(current, true); break; }
       try {
         localStorage.removeItem(SAVE);
-        saved = null;
-        local = null;
-        saveError = '';
+        adoptLocal(null);
         home();
       } catch {
         tell(msg('error.delete'));
       }
       break;
+    }
     case 'zoom-in':
       board?.zoom(1.25);
       break;
@@ -1203,7 +1241,7 @@ document.addEventListener('click', async (e) => {
       }
       break;
     case 'show-active':
-      board?.centerAt(preview || game?.board.at(-1));
+      board?.centerAt(preview || game?.board[game.board.length - 1]);
       break;
     case 'rotate':
       rotate(1);
@@ -1321,11 +1359,11 @@ document.addEventListener('submit', async (e) => {
     return;
   }
   if (local || saveError) {
-    modal = 'confirm';
-    confirmPanel(msg('confirm.new'), msg('confirm.newBody'), 'replace-local', msg('action.new'));
+    confirmLocal('replace-local', msg('confirm.new'), msg('confirm.newBody'), msg('action.new'));
   } else startLocal();
 });
 $('#panel').addEventListener('cancel', () => {
+  localConfirmation = null;
   modal = null;
 });
 $('#panel').addEventListener('click', (e) => {
@@ -1374,21 +1412,9 @@ for (const name of ['online', 'offline', 'pageshow', 'focus'])
   window.addEventListener(name, connection);
 document.addEventListener('visibilitychange', connection);
 window.addEventListener('storage', (e) => {
-  if (e.key !== SAVE || !tiles) return;
-  try {
-    if (e.newValue) {
-      local = restoreLocal(e.newValue);
-      saved = e.newValue;
-      if (active === 'local') mountGame();
-    } else {
-      local = null;
-      saved = null;
-      if (active === 'local') home();
-    }
-    refreshSaved();
-  } catch {
-    toast(msg('error.tab'));
-  }
+  if ((e.key !== SAVE && e.key !== null) || !tiles) return;
+  const current = durableSave();
+  if (current !== undefined && current !== saved) refreshLocal(current, localConfirmation !== null);
 });
 fillIcons();
 document.querySelectorAll('[data-scene]').forEach((c) => paintPack(c, c.dataset.scene));
@@ -1425,13 +1451,8 @@ async function bootstrap() {
     );
     tiles = catalogs.get('new-horizons').doc;
     definitions = catalogs.get('new-horizons').definitions;
-    if (saved) {
-      try {
-        local = restoreLocal(saved);
-      } catch {
-        saveError = 'error.record';
-      }
-    }
+    const current = durableSave();
+    adoptLocal(current === undefined ? saved : current);
     refreshSaved();
     client = makeClient(form.endpoint);
     try {

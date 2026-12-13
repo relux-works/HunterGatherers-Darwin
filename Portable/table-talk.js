@@ -4,7 +4,7 @@ import { TableVoice } from './net/table-voice.js';
 
 const reactions = ['hello', 'nice', 'thanks', 'wait'];
 const PREF_KEY = 'tundra.table.preferences.v1';
-import { el, label } from './table-dom.js';
+import { el, label, replaceChildren } from './table-dom.js';
 import { renderVoicePanel } from './table-voice-view.js';
 
 export class TableTalk {
@@ -164,7 +164,7 @@ export class TableTalk {
         }
       }
       this.q('#table-message').value = '';
-      this.q('#table-pin').replaceChildren();
+      this.q('#table-pin').textContent = '';
       this.pinKey = null;
       if (!view) this.close();
     } else if (!view?.connected && this.voice.state !== 'left') this.voice.leave();
@@ -450,7 +450,7 @@ export class TableTalk {
     if (pinKey !== this.pinKey) {
       this.pinKey = pinKey;
       const selected = pins.value;
-      pins.replaceChildren(new Option(t('table.noPin'), ''));
+      replaceChildren(pins, new Option(t('table.noPin'), ''));
       for (const tile of [...board].reverse())
         pins.add(new Option(this.formatCoordinate(tile), tile.x + ',' + tile.y));
       if ([...pins.options].some((o) => o.value === selected)) pins.value = selected;
@@ -482,7 +482,7 @@ export class TableTalk {
 
   resetAnnouncements() {
     this.announcementCursor = null;
-    this.q('.talk-announcements').replaceChildren();
+    this.q('.talk-announcements').textContent = '';
   }
 
   // The visible list may be rebuilt for history recovery, translations or muted players.
@@ -496,7 +496,7 @@ export class TableTalk {
     if (previous && previous.epoch === roomEpoch && previous.head === head) return;
     this.announcementCursor = { epoch: roomEpoch, head };
     if (!previous || previous.epoch !== roomEpoch || head < previous.head) {
-      live.replaceChildren();
+      live.textContent = '';
       return;
     }
     const updates = [];
@@ -508,7 +508,7 @@ export class TableTalk {
       else if (event.text) parts.push(event.text);
       updates.push(el('p', '', parts.join(' · ')));
     }
-    if (updates.length) live.replaceChildren(...updates);
+    if (updates.length) replaceChildren(live, ...updates);
   }
 
   timeline(lang) {
@@ -517,11 +517,11 @@ export class TableTalk {
     const key = this.view?.tableId + ':' + lang + ':' + this.channel.resetCount;
     const previous = Number(log.lastElementChild?.dataset.seq) || 0;
     if (this.logKey !== key || (previous && !events.some((e) => e.seq === previous))) {
-      log.replaceChildren();
+      log.textContent = '';
       this.logKey = key;
     }
     const last = Number(log.lastElementChild?.dataset.seq) || 0;
-    if (!events.length || events.at(-1).seq === last) return;
+    if (!events.length || events[events.length - 1].seq === last) return;
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
     while (log.firstElementChild && Number(log.firstElementChild.dataset.seq) < events[0].seq)
       log.firstElementChild.remove();
@@ -579,7 +579,7 @@ export class TableTalk {
     if (this.prefsKey === key) return;
     this.prefsKey = key;
     const list = opts.querySelector('ul');
-    list.replaceChildren();
+    list.textContent = '';
     for (const p of peers) {
       const row = el('li', 'talk-pref-row');
       row.append(el('span', '', p.name));

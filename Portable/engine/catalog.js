@@ -3,11 +3,16 @@ const cardinals = ['N', 'E', 'S', 'W'];
 const compiled = new WeakMap();
 
 export function hashText(value) {
-  let hash = 2166136261;
+  // Multiply by the FNV-1a prime 0x01000193 in two 16-bit limbs. All intermediate
+  // products stay exact, including on older WebViews while their hot loops compile.
+  let high = 0x811c, low = 0x9dc5;
   for (let i = 0; i < value.length; i++) {
-    hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+    low ^= value.charCodeAt(i);
+    const product = low * 403;
+    high = (high * 403 + low * 256 + Math.floor(product / 65536)) % 65536;
+    low = product % 65536;
   }
-  return hash >>> 0;
+  return high * 65536 + low;
 }
 
 function slotsFor(keyword) {
@@ -63,18 +68,38 @@ export function catalogFor(input) {
   return result;
 }
 
+// Use exact unsigned Number arithmetic for Mulberry32. Limiting bitwise inputs to
+// 16 bits avoids legacy WebView conversions of words above the signed 32-bit limit.
+const limb = 65536, width = 4294967296;
+
+function xorWords(a, b) {
+  return (Math.floor(a / limb) ^ Math.floor(b / limb)) * limb + ((a % limb) ^ (b % limb));
+}
+
+function orLowBits(value, bits) {
+  const low = value % limb;
+  return value - low + (low | bits);
+}
+
+function multiplyWords(a, b) {
+  const lowA = a % limb, lowB = b % limb, product = lowA * lowB;
+  const high = Math.floor(product / limb) + Math.floor(a / limb) * lowB + lowA * Math.floor(b / limb);
+  return (high % limb) * limb + product % limb;
+}
+
 export function shuffledDecks(catalog, seed) {
   let word = hashText(String(seed));
-  function random() {
-    word = (word + 0x6d2b79f5) >>> 0;
-    let n = Math.imul(word ^ (word >>> 15), 1 | word);
-    n = (n + Math.imul(n ^ (n >>> 7), 61 | n)) ^ n;
-    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  function nextIndex(size) {
+    word = (word + 0x6d2b79f5) % width;
+    let n = multiplyWords(xorWords(word, Math.floor(word / 32768)), orLowBits(word, 1));
+    const product = multiplyWords(xorWords(n, Math.floor(n / 128)), orLowBits(n, 61));
+    n = xorWords((n + product) % width, n);
+    return Math.floor(xorWords(n, Math.floor(n / 16384)) * size / width);
   }
   function shuffle(ids) {
     const result = [...ids];
     for (let i = result.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
+      const j = nextIndex(i + 1);
       [result[i], result[j]] = [result[j], result[i]];
     }
     return result;

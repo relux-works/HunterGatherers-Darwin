@@ -51,7 +51,7 @@ jobs:
           npm run --prefix tools/media-sdk build
           git diff --exit-code -- vendor scripts/vendor
       - run: npm run build
-      - run: node --test engine/tests/*.test.mjs scripts/rooms.test.mjs scripts/table.test.mjs scripts/locale.test.mjs scripts/first-light.test.mjs scripts/northern-detail.test.mjs
+      - run: node --test engine/tests/*.test.mjs scripts/rooms.test.mjs scripts/table.test.mjs scripts/locale.test.mjs scripts/first-light.test.mjs scripts/northern-detail.test.mjs scripts/compatibility.test.mjs scripts/save-conflicts.test.mjs
         env:
           TUNDRA_TEST_DIST: ${{ github.workspace }}/.temp/portable-dist
       - run: npm run test:placement

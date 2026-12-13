@@ -220,7 +220,7 @@ export class TableChannel {
   }
 
   acceptReceipt(event) {
-    const last = this.events.at(-1)?.seq ?? 0;
+    const last = this.events[this.events.length - 1]?.seq ?? 0;
     if (event.seq < last && !this.events.some((e) => e.seq === event.seq)) this.resetCount++;
     this.events = ordered(this.events, [event]);
     this.head = advance(this.head, this.events);
@@ -254,11 +254,11 @@ export class TableChannel {
           !Number.isSafeInteger(start) ||
           chat.events.some((event, i) => event.seq !== start + i) ||
           (chat.events.length
-            ? chat.events.at(-1).seq !== chat.head
+            ? chat.events[chat.events.length - 1].seq !== chat.head
             : !reset && requested !== chat.head)
         )
           throw Error('Incomplete chat response.');
-        const oldLast = this.events.at(-1)?.seq ?? 0;
+        const oldLast = this.events[this.events.length - 1]?.seq ?? 0;
         const later = this.receipts.filter((r) => r.stamp > observed && r.event.seq > chat.head);
         if (
           reset ||

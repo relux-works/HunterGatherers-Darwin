@@ -17,8 +17,8 @@
       var hint = document.getElementById('runtime-load-retry');
       hint.textContent =
         language === 'ru'
-          ? 'Если браузер уже обновлён, откройте сайт с подключением к сети или переустановите полную сборку приложения.'
-          : 'If your browser is already up to date, reopen this site online or reinstall the complete app.';
+          ? 'Откройте сайт с подключением к сети. На Android обновите приложение поверх установленной версии, чтобы сохранить местные партии.'
+          : 'Reopen the site with a network connection. On Android, update the existing app to keep your local games.';
     }
   }
   if (
@@ -35,11 +35,19 @@
     !window.Intl ||
     !window.Intl.PluralRules ||
     !Array.prototype.flatMap ||
-    !window.Element.prototype.replaceChildren
+    typeof window.Element.prototype.append !== 'function'
   ) {
     unavailable('features');
     return;
   }
+  // Legacy Chromium accepts the gap property for grids while ignoring it on flex rows.
+  var probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;display:flex;flex-direction:column;row-gap:1px;';
+  probe.appendChild(document.createElement('i'));
+  probe.appendChild(document.createElement('i'));
+  document.body.appendChild(probe);
+  if (probe.scrollHeight !== 1) page.classList.add('no-flex-gap');
+  probe.remove();
   page.setAttribute('data-runtime', 'loading');
   check.type = 'module';
   check.src = new URL('./app.js', document.currentScript.src).href;

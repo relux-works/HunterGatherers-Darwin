@@ -1,3 +1,5 @@
+import { replaceChildren } from './table-dom.js';
+
 // Downloads and install prompts belong to the browser. The Android package
 // reads its signed, bundled copy on first launch, even without connectivity.
 const bundled = location.hostname === 'appassets.androidplatform.net';
@@ -105,7 +107,7 @@ class OfflineStatus extends HTMLElement {
     detail.className = 'field-help';
     detail.setAttribute('role', 'status');
     detail.textContent = copy[status];
-    this.replaceChildren(heading, detail);
+    replaceChildren(this, heading, detail);
     if (bundled || status !== 'ready') return;
     if (installPrompt && !installed) {
       const button = document.createElement('button');

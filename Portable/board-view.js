@@ -16,71 +16,65 @@ export class BoardView {
     this.dragged = false;
     this.resize = new ResizeObserver(() => this.invalidate());
     this.resize.observe(canvas);
-    this.listeners = new AbortController();
-    const signal = this.listeners.signal;
+    this.removeListeners = [];
     this.controls = new PlacementUI(this, callbacks);
     // Browser text resizing can reflow these controls without resizing the board canvas.
     this.resize.observe(this.controls.strip);
     this.resize.observe(this.controls.picker);
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    canvas.addEventListener(
-      'contextmenu',
-      (e) => {
-        const p = this.at(e),
-          w = this.world(p.x, p.y),
-          x = Math.floor(w.x),
-          y = Math.floor(w.y);
-        if (this.model?.game.board.some((t) => t.x === x && t.y === y)) {
-          e.preventDefault();
-          clearTimeout(this.hold);
-          callbacks.inspect({ x, y });
-        }
-      },
-      { signal }
-    );
-    canvas.addEventListener('pointerdown', (e) => this.down(e), { signal });
-    canvas.addEventListener('pointermove', (e) => this.move(e), { signal });
-    canvas.addEventListener('pointerup', (e) => this.up(e), { signal });
-    canvas.addEventListener(
-      'pointercancel',
-      (e) => {
+    this.listen(canvas, 'contextmenu', (e) => {
+      const p = this.at(e),
+        w = this.world(p.x, p.y),
+        x = Math.floor(w.x),
+        y = Math.floor(w.y);
+      if (this.model?.game.board.some((t) => t.x === x && t.y === y)) {
+        e.preventDefault();
         clearTimeout(this.hold);
-        this.fingers.delete(e.pointerId);
-      },
-      { signal }
-    );
-    canvas.addEventListener(
+        callbacks.inspect({ x, y });
+      }
+    });
+    this.listen(canvas, 'pointerdown', (e) => this.down(e));
+    this.listen(canvas, 'pointermove', (e) => this.move(e));
+    this.listen(canvas, 'pointerup', (e) => this.up(e));
+    this.listen(canvas, 'pointercancel', (e) => {
+      clearTimeout(this.hold);
+      this.fingers.delete(e.pointerId);
+    });
+    this.listen(
+      canvas,
       'wheel',
       (e) => {
         e.preventDefault();
         this.zoom(Math.exp(-clamp(e.deltaY, -150, 150) * 0.002), this.at(e));
       },
-      { passive: false, signal }
+      { passive: false }
     );
-    canvas.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.altKey || e.ctrlKey || e.metaKey) return;
-        if (e.key === '+' || e.key === '=') this.zoom(1.25);
-        else if (e.key === '-') this.zoom(0.8);
-        else if (e.key === 'Home') this.fit();
-        else if (e.key === 'End') callbacks.center();
-        else if (e.key === 'Escape' && this.model?.preview) callbacks.unstage();
-        else if (e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 'к')
-          callbacks.rotate(e.shiftKey ? -1 : 1);
-        else if (e.key === 'Enter' || e.key === ' ') callbacks.confirm();
-        else if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(e.key))
-          callbacks.step(e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1);
-        else return;
-        e.preventDefault();
-      },
-      { signal }
-    );
+    this.listen(canvas, 'keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === '+' || e.key === '=') this.zoom(1.25);
+      else if (e.key === '-') this.zoom(0.8);
+      else if (e.key === 'Home') this.fit();
+      else if (e.key === 'End') callbacks.center();
+      else if (e.key === 'Escape' && this.model?.preview) callbacks.unstage();
+      else if (e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 'к')
+        callbacks.rotate(e.shiftKey ? -1 : 1);
+      else if (e.key === 'Enter' || e.key === ' ') callbacks.confirm();
+      else if (['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(e.key))
+        callbacks.step(e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1);
+      else return;
+      e.preventDefault();
+    });
+  }
+  // Older touch engines ignore the signal option to addEventListener. Own the
+  // window and canvas listeners explicitly so an old table cannot receive the next table's input.
+  listen(target, type, listener, options) {
+    target.addEventListener(type, listener, options);
+    this.removeListeners.push(() => target.removeEventListener(type, listener, options));
   }
   destroy() {
     this.controls.cancel();
     clearTimeout(this.hold);
-    this.listeners.abort();
+    for (const remove of this.removeListeners.splice(0)) remove();
     this.resize.disconnect();
     cancelAnimationFrame(this.frame);
     clearTimeout(this.pinTimer);
@@ -92,7 +86,7 @@ export class BoardView {
       model.game.board.length === previous.game.board.length + 1 &&
       !this.reducedMotion.matches
     )
-      this.settle = { tile: model.game.board.at(-1), start: performance.now() };
+      this.settle = { tile: model.game.board[model.game.board.length - 1], start: performance.now() };
 
     if (model.game.phase !== 'action') {
       if (this.roleCamera && !this.roleCamera.adjusted) {
@@ -104,7 +98,7 @@ export class BoardView {
       this.roleOrigin = null;
       this.controls.roleBox = null;
     } else if (previous?.game.phase === 'place') {
-      const tile = model.game.board.at(-1);
+      const tile = model.game.board[model.game.board.length - 1];
       const staged =
         previous.preview && tile && previous.preview.x === tile.x && previous.preview.y === tile.y;
       this.roleOrigin = staged ? this.controls.lastBox?.rect : null;
@@ -117,7 +111,7 @@ export class BoardView {
 
   expandForRoles() {
     const m = this.model,
-      tile = m?.game.board.at(-1);
+      tile = m?.game.board[m.game.board.length - 1];
     if (!tile || !m.canAct || m.game.phase !== 'action') return;
     this.roleCamera = { x: this.cx, y: this.cy, size: this.size, adjusted: false };
     const [left, top] = this.screen(tile.x, tile.y);

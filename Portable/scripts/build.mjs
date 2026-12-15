@@ -56,6 +56,9 @@ const legacy = await fs.readFile(path.join(portable, '../Specs/tile_db.json'), '
 content.set('data/tile_db.json', Buffer.from(JSON.stringify(JSON.parse(legacy))));
 const dawnAnchors = await fs.readFile(path.join(portable, '../Specs/first_light_anchors.json'), 'utf8');
 content.set('data/first-light-anchors.json', Buffer.from(JSON.stringify(JSON.parse(dawnAnchors))));
+content.set('data/painted-clues.json', await fs.readFile(
+  path.join(portable, '../HunterGatherers-iOS/App/Assets/painted-clues.json')
+));
 for (const [name,data] of await classicAssets(path.dirname(portable))) content.set(name,data);
 const northern = await northernAssets(path.dirname(portable));
 for (const [name,data] of northern) content.set(name,data);

@@ -6,6 +6,7 @@ on:
       - 'Portable/**'
       - 'Specs/tile_db*.json'
       - 'Specs/first_light_anchors.json'
+      - 'HunterGatherers-iOS/App/Assets/painted-clues.json'
       - '.scripts/assets/first-light/**'
       - '.scripts/assets/render-northern-detail.mjs'
       - 'HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_*/**'
@@ -17,6 +18,7 @@ on:
       - 'Portable/**'
       - 'Specs/tile_db*.json'
       - 'Specs/first_light_anchors.json'
+      - 'HunterGatherers-iOS/App/Assets/painted-clues.json'
       - '.scripts/assets/first-light/**'
       - '.scripts/assets/render-northern-detail.mjs'
       - 'HunterGatherers-iOS/App/Assets/Assets.xcassets/TILES_*/**'
@@ -51,7 +53,7 @@ jobs:
           npm run --prefix tools/media-sdk build
           git diff --exit-code -- vendor scripts/vendor
       - run: npm run build
-      - run: node --test engine/tests/*.test.mjs scripts/rooms.test.mjs scripts/table.test.mjs scripts/locale.test.mjs scripts/first-light.test.mjs scripts/northern-detail.test.mjs scripts/compatibility.test.mjs scripts/save-conflicts.test.mjs
+      - run: node --test engine/tests/*.test.mjs scripts/rooms.test.mjs scripts/table.test.mjs scripts/locale.test.mjs scripts/first-light.test.mjs scripts/northern-detail.test.mjs scripts/archived-clues.test.mjs scripts/compatibility.test.mjs scripts/save-conflicts.test.mjs
         env:
           TUNDRA_TEST_DIST: ${{ github.workspace }}/.temp/portable-dist
       - run: npm run test:placement

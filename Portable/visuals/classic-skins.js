@@ -1,3 +1,4 @@
+import { paintedSurface } from './painted-clues.js';
 import { readImage } from './tile-images.js';
 
 // Each catalog owns its art choices. A shared ID can describe different land in another deck.
@@ -97,7 +98,8 @@ export function classicTile(definition,{deck='new-horizons',skin='woodcut',onRea
   if (deck === 'ancient-trails') {
     const url = new URL('../classic/first-light/' + encodeURIComponent(definition.id) + '.png', import.meta.url).href;
     const size = [96,192,384].find(n => n >= (pixelSize || 192)) || 384;
-    return readImage(url, size, onReady) || trailMap(definition);
+    const image = readImage(url, size, onReady);
+    return image ? paintedSurface(image, 'dawn') : trailMap(definition);
   }
   const style = currentStyles.find(s=>s.id===skin)?.id || 'woodcut';
   // The vector source is identical to the native Woodcut raster authoring source.
@@ -106,5 +108,6 @@ export function classicTile(definition,{deck='new-horizons',skin='woodcut',onRea
   const suffix = source === 'woodcut' ? '.png' : '.svg';
   const url = new URL('../classic/'+source+'/'+encodeURIComponent(definition.id)+suffix,import.meta.url).href;
   const size = [96,192,384,768,1152].find(n => n >= (pixelSize || 192)) || 1152;
-  return readImage(url,size,onReady) || trailMap(definition);
+  const image = readImage(url, size, onReady);
+  return image ? paintedSurface(image, style === 'scout-marks' ? 'scout' : 'ink') : trailMap(definition);
 }

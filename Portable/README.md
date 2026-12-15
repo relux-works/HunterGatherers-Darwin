@@ -64,6 +64,8 @@ The default limit is 512 rooms with up to five seats each. Room creation and joi
 
 Open **Table talk** in the lobby or on the board to exchange messages, replies, quick reactions and links to placed tiles. Conversation is readable during an interruption. At a voice-enabled table, **Join and listen** connects without opening the microphone. Each player controls their microphone, push-to-talk, listening volume, participant levels and local mutes. The optional self-hosted LiveKit setup, privacy boundaries, storage limits and integration tests are in [Hosting table chat and voice](TABLE-SERVER.md).
 
+The board keeps role buttons and placed figures clear of the symbols in the selected artwork. Woodcut and Living Ink share the same source drawings. Scout Marks, the northern artwork and First Light each have their own visual clue positions. Trail Map uses its terrain markers. The build copies the shared artwork geometry to `data/painted-clues.json` and includes it in the offline installation. [Artwork geometry](../Docs/Apple_Painted_Clues.md)
+
 ## Install and play offline
 
 The static build may be served at a subpath, including on an HTTPS static host. Install the PWA through the browser's install action or Add to Home Screen. The first visit downloads a complete version with the engine, catalogs, fonts and tile artwork. Wait for the offline cache to finish before taking that device offline. The Android package includes the same assets on installation. Local games support offline play. Saved online rooms reopen with their last confirmed state and require a connection for moves. Browsers and operating systems control storage quotas and may clear site data.

@@ -1,3 +1,4 @@
+import { loadPaintedClues } from './visuals/painted-clues.js';
 import './pwa-status.js';
 import { configureDiagnostics } from './diagnostics.js';
 import { countLabel, localizePage, setLanguage, t as msg } from './locale.js';
@@ -1490,5 +1491,6 @@ async function bootstrap() {
 const code = new URLSearchParams(location.search).get('room') || '';
 startupInvite = /^[A-Z2-9]{6}$/i.test(code) ? code.toUpperCase() : '';
 void loadFirstLightAnchors();
+void loadPaintedClues(() => board?.invalidate());
 document.documentElement.setAttribute('data-runtime', 'ready');
 bootstrap();

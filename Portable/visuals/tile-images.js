@@ -1,3 +1,4 @@
+import { paintedSurface } from './painted-clues.js';
 const images = new Map();
 const pixelBudget = 8 * 1024 * 1024;
 let cachedPixels = 0;
@@ -104,16 +105,16 @@ export function loadNorthernPreview(tiles, onReady) {
 // the existing decoded-pixel budget with Classic. Neither path paints a full-size tile in a frame.
 export function northernTile(definition, pixelSize = 144, onReady, preview, archive) {
   const atlasCell = northernAtlas && northernRects.get(definition.id);
-  if (pixelSize <= 144)
-    return (
-      atlasCell || (northernAtlasFailed ? archive(definition, pixelSize) : preview(definition, 48))
-    );
+  if (pixelSize <= 144) {
+    if (!atlasCell && northernAtlasFailed) return archive(definition, pixelSize);
+    return paintedSurface(atlasCell || preview(definition, 48), 'north');
+  }
   const size = pixelSize <= 192 ? 192 : pixelSize <= 288 ? 288 : 432;
   const url = new URL('../northern/' + encodeURIComponent(definition.id) + '.png', import.meta.url)
     .href;
   const surface = readImage(url, size, onReady, true);
-  if (surface) return surface;
+  if (surface) return paintedSurface(surface, 'north');
   return images.get(size + '/' + url)?.failedAt
     ? archive(definition, 144)
-    : atlasCell || preview(definition, 48);
+    : paintedSurface(atlasCell || preview(definition, 48), 'north');
 }

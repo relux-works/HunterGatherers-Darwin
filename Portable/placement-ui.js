@@ -46,7 +46,7 @@ export function roleIcon(key) {
 }
 
 const strokedGlyphs = new Map();
-export function paintOccupant(c, x, y, role, color) {
+export function paintOccupant(c, x, y, role, color, scale = 1) {
   const figure = owns(figurePaths, role) ? role : 'gatherer';
   let stroke = strokedGlyphs.get(figure);
   if (!stroke) {
@@ -55,6 +55,7 @@ export function paintOccupant(c, x, y, role, color) {
   }
   c.save();
   c.translate(x, y);
+  c.scale(scale, scale);
   c.beginPath();
   c.arc(0, 0, 0.165, 0, Math.PI * 2);
   c.fillStyle = color;
@@ -86,37 +87,66 @@ function paintedClues(def, rotation, positions) {
       || trailMapAnchor(feature);
     clues.push({
       ...rotatedAnchor(point, rotation),
-      id: feature.id,
+      halfWidth: 0, halfHeight: 0,
       radius: 0.16 + 0.05 * Math.min(3, count - 1)
     });
   }
   return clues;
 }
-export function occupantSpot(def, occupant, rotation, positions) {
+// Signed distance to a rounded rectangle. A degenerate rectangle with radius
+// represents the fallback footprint around a terrain anchor.
+function signedDistance(x, y, clue) {
+  const dx = Math.abs(x - clue.x) - clue.halfWidth;
+  const dy = Math.abs(y - clue.y) - clue.halfHeight;
+  return Math.hypot(Math.max(0, dx), Math.max(0, dy)) + Math.min(0, Math.max(dx, dy));
+}
+const settledMarkers = new WeakMap();
+export function occupantSpot(def, occupant, rotation, positions, boxes) {
+  const cached = settledMarkers.get(occupant);
+  if (cached && cached.def === def && cached.rotation === rotation &&
+      cached.positions === positions && cached.boxes === boxes) return cached.result;
   const actual = rotatedAnchor(positions?.[occupant.connection] || occupant.anchor, rotation);
-  const protectedSpots = paintedClues(def, rotation, positions);
-  const coverAt = (p) => protectedSpots.reduce(
-    (total, clue) => total + Math.max(0, 0.165 + clue.radius - Math.hypot(p.x - clue.x, p.y - clue.y)), 0
-  );
-  let marker = actual, leastCover = coverAt(actual), distance = 0;
-  if (!leastCover) return { actual, marker };
-  for (const shift of [0.26, 0.36, 0.48]) {
-    for (let i = 0; i < 16; i++) {
-      const angle = (Math.PI * i) / 8;
-      const candidate = {
-        x: clamp(actual.x + shift * Math.cos(angle), 0.17, 0.83),
-        y: clamp(actual.y + shift * Math.sin(angle), 0.17, 0.83)
-      };
-      const cover = coverAt(candidate);
-      const travel = Math.hypot(candidate.x - actual.x, candidate.y - actual.y);
-      if (cover < leastCover || (cover === leastCover && travel < distance)) {
-        leastCover = cover;
-        distance = travel;
-        marker = candidate;
-      }
+  const protectedSpots = boxes || paintedClues(def, rotation, positions);
+  const result = settle(actual, protectedSpots);
+  settledMarkers.set(occupant, {def, rotation, positions, boxes, result});
+  return result;
+}
+
+function settle(actual, clues) {
+  const radius = 0.165, pad = 0.005, edge = radius + pad;
+  const limit = n => clamp(n, edge, 1 - edge);
+  const clearanceAt = (p) => clues.reduce((nearest, clue) =>
+    Math.min(nearest, signedDistance(p.x, p.y, clue) - clue.radius), Infinity);
+  let marker = actual.x === limit(actual.x) && actual.y === limit(actual.y)
+    ? actual : { x: limit(actual.x), y: limit(actual.y) };
+  let best = Math.min(edge, clearanceAt(marker));
+  let travel = Math.hypot(marker.x - actual.x, marker.y - actual.y);
+  if (best >= edge) return { actual, marker, scale: 1 };
+
+  function consider(x, y) {
+    const p = { x: limit(x), y: limit(y) };
+    const clearance = Math.min(edge, clearanceAt(p));
+    const distance = Math.hypot(p.x - actual.x, p.y - actual.y);
+    if (clearance > best || (clearance === best && distance < travel)) {
+      marker = p;
+      best = clearance;
+      travel = distance;
     }
   }
-  return { actual, marker };
+  for (const shift of [0.06, 0.12, 0.18, 0.26, 0.36, 0.48]) {
+    for (let i = 0; i < 16; i++) {
+      const angle = Math.PI * i / 8;
+      consider(actual.x + shift * Math.cos(angle), actual.y + shift * Math.sin(angle));
+    }
+  }
+  if (best < edge) {
+    // A dense illustration can leave a clear pocket between the radial candidates.
+    for (let row = 0; row <= 24; row++) for (let col = 0; col <= 24; col++)
+      consider(edge + (1 - 2 * edge) * col / 24, edge + (1 - 2 * edge) * row / 24);
+  }
+  // Some special illustrations fill the center. Only a settled, noninteractive
+  // piece may shrink to the available clearance; map choices keep their full targets.
+  return { actual, marker, scale: clamp((best - pad) / radius, 0.8, 1) };
 }
 
 export function frontier(board) {
@@ -680,12 +710,13 @@ export class PlacementUI {
         const rect = this.rect(tile);
         if (rect.x + rect.w < -46 || rect.y + rect.h < -46 || rect.x > w + 46 || rect.y > h + 46) continue;
         occupied.push({ tile, rect });
-        const localClues = paintedClues(
+        const localClues = b.clues.get(tile) || paintedClues(
           b.definitions.get(tile.id), tile.rotation, b.model.displayAnchors?.[tile.id]
         );
         for (const clue of localClues) {
           clues.push({
-            x: rect.x + rect.w * clue.x, y: rect.y + rect.h * clue.y, radius: rect.w * clue.radius
+            x: rect.x + rect.w * clue.x, y: rect.y + rect.h * clue.y,
+            halfWidth: rect.w * clue.halfWidth, halfHeight: rect.h * clue.halfHeight, radius: rect.w * clue.radius
           });
         }
       }
@@ -716,7 +747,7 @@ export class PlacementUI {
           continue;
         const d = Math.hypot(px - x, py - y);
         const cover = clues.reduce(
-          (n, c) => n + Math.max(0, radius + c.radius + 2 - Math.hypot(px - c.x, py - c.y)), 0
+          (n, c) => n + Math.max(0, radius + 2 + c.radius - signedDistance(px, py, c)), 0
         );
         const overlap = occupied.reduce(
           (n, t) => n + (t.tile === site.tile ? 0 : area(hit, t.rect)), 0

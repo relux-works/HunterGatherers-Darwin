@@ -1,3 +1,4 @@
+import { visibleClues } from './visuals/painted-clues.js';
 import { colors, drawRotated } from './visuals/art.js';
 import { PlacementUI, occupantSpot, paintOccupant } from './placement-ui.js';
 
@@ -17,6 +18,7 @@ export class BoardView {
     this.resize = new ResizeObserver(() => this.invalidate());
     this.resize.observe(canvas);
     this.removeListeners = [];
+    this.clues = new Map();
     this.controls = new PlacementUI(this, callbacks);
     // Browser text resizing can reflow these controls without resizing the board canvas.
     this.resize.observe(this.controls.strip);
@@ -370,6 +372,8 @@ export class BoardView {
     for (const t of m.game.board) {
       if (visible(t)) c.fillRect(t.x + 0.019, t.y + 0.035, 0.98, m.tilt ? 1.06 : 0.98);
     }
+    this.clues.clear();
+    const choosingRole = this.controls.groups?.length > 0;
     for (const t of m.game.board) {
       if (!visible(t)) continue;
       const def = this.definitions.get(t.id);
@@ -382,7 +386,10 @@ export class BoardView {
           this.invalidate();
         } else this.settle = null;
       }
-      drawRotated(c, m.artwork(def, this.size * dpr), t.x + 0.008, t.y + 0.008, 0.984, t.rotation);
+      const painting = m.artwork(def, this.size * dpr);
+      const clues = choosingRole || t.occupant ? visibleClues(painting, t.id, t.rotation) : undefined;
+      if (choosingRole && clues) this.clues.set(t, clues);
+      drawRotated(c, painting, t.x + 0.008, t.y + 0.008, 0.984, t.rotation);
       c.restore();
       if (t.winterCamp) {
         c.strokeStyle = '#ffd98b';
@@ -398,7 +405,7 @@ export class BoardView {
         c.strokeRect(t.x + 0.05, t.y + 0.05, 0.9, 0.9);
       }
       if (t.occupant) {
-        const { actual, marker } = occupantSpot(def, t.occupant, t.rotation, m.displayAnchors?.[t.id]);
+        const { actual, marker, scale } = occupantSpot(def, t.occupant, t.rotation, m.displayAnchors?.[t.id], clues);
         if (marker !== actual) {
           c.beginPath();
           c.moveTo(t.x + actual.x, t.y + actual.y);
@@ -415,7 +422,8 @@ export class BoardView {
           t.x + marker.x,
           t.y + marker.y,
           t.occupant.role,
-          colors[t.occupant.player] || colors[0]
+          colors[t.occupant.player] || colors[0],
+          scale
         );
       }
     }

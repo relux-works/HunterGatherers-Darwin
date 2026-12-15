@@ -670,6 +670,14 @@ private struct TableVoiceControls: View {
     @Environment(\.scenePhase) private var scenePhase
     @GestureState private var pressed = false
     @State private var hold = AppleVoiceHold()
+    private var microphoneAccessHint: LocalizedStringKey {
+        #if os(macOS)
+        "Microphone access granted. Click “Turn on microphone” or hold the talk button."
+        #else
+        "Microphone access granted. Tap or hold again to speak."
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if model.table?.voiceAvailable != true {
@@ -695,7 +703,7 @@ private struct TableVoiceControls: View {
                 case .connecting: ProgressView("Connecting voice…")
                 case .listening, .speaking:
                     if voice.permissionReady {
-                        Text("Microphone access granted. Tap or hold again to speak.")
+                        Text(microphoneAccessHint)
                             .font(.footnote).accessibilityIdentifier("shared.voice.permissionReady")
                     }
                     if voice.microphoneDenied {

@@ -152,6 +152,7 @@
 "Landscape" = "Ландшафт";
 "Microphone access was denied. You can keep listening. Allow microphone access in Settings to speak." = "Доступ к микрофону запрещён. Вы можете слушать дальше. Чтобы говорить, разрешите доступ к микрофону в настройках.";
 "Use a clan name of 1–32 Unicode characters without control characters." = "Введите имя клана длиной от 1 до 32 символов Unicode без управляющих символов.";
+"Microphone access granted. Click “Turn on microphone” or hold the talk button." = "Доступ к микрофону разрешён. Нажмите «Включить микрофон» или удерживайте кнопку, пока говорите.";
 "Microphone access granted. Tap or hold again to speak." = "Доступ к микрофону разрешён. Нажмите или снова удерживайте кнопку, чтобы говорить.";
 
 "Waiting for conversation history. Confirmed messages are available offline." = "Ожидаем историю чата. Подтверждённые сообщения можно читать без сети.";

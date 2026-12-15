@@ -76,6 +76,10 @@ final class VisualLocalWindowTests: XCTestCase {
         #endif
         choose("local.start")
         _ = visibleText("board.turn", containing: [firstClan, "Place a land tile"])
+        #if os(macOS)
+        // The idle desktop table must teach the real pointer action in each supported language.
+        _ = visibleText("board.draftStatus", containing: ["Drag to a neighboring space, or click one."])
+        #endif
         try attachWindow(app, after: "board.turn", named: platform + "-first-turn")
         let place = app.buttons["board.place"].firstMatch
         let preview = app.descendants(matching: .any)["board.preview"].firstMatch
@@ -160,6 +164,7 @@ final class VisualLocalWindowTests: XCTestCase {
         try attachWindow(app, after: "local.resume", named: "macos-ru-home")
         choose("local.resume")
         _ = visibleText("board.turn", containing: [nextClan, "Выложить тайл местности"])
+        _ = visibleText("board.draftStatus", containing: ["Перетащите тайл на соседнюю клетку или щёлкните по ней."])
         try attachWindow(app, after: "board.turn", named: "macos-ru-restored")
         choose("board.history")
         _ = visibleText("board.history.event", containing: ["Выложен тайл местности", firstClan])

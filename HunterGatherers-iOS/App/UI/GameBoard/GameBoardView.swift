@@ -1343,7 +1343,11 @@ extension UI.GameBoard {
                     case .cannotFit: return t("No rotation fits here. Move the tile to a different space.", "Ни один поворот не подходит. Переместите тайл на другую клетку.")
                     }
                 }
+                #if os(macOS)
+                return t("Drag to a neighboring space, or click one.", "Перетащите тайл на соседнюю клетку или щёлкните по ней.")
+                #else
                 return t("Drag to a neighboring space, or tap one.", "Перетащите тайл на соседнюю клетку или коснитесь её.")
+                #endif
             case .meepleAction:
                 if highlightedRole != nil { return t("Choose one of the highlighted sites on the tile.", "Выберите один из подсвеченных участков на тайле.") }
                 return isMeepleRotationTemporarilyIllegal ? t("Rotate the tile until the edges match.", "Поверните тайл, чтобы края совпали.") : t("Choose a role on your tile, or pass.", "Выберите роль на тайле или пропустите этот шаг.")

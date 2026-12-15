@@ -686,7 +686,9 @@ internal fun BoardCanvas(
                     c.save()
                     c.translate(x + .5f, y + .5f)
                     c.rotate(rotation * 90f)
-                    val image = art.display(Sprite(game.deck, skin, id, side))
+                    val image =
+                        art.display(Sprite(game.deck, skin, id, side))
+                            ?: art.immediateDiagram(game.deck, id, lands[id])
                     if (image != null) {
                         paint.color = android.graphics.Color.WHITE
                         c.drawBitmap(image, null, RectF(-.492f, -.492f, .492f, .492f), paint)
@@ -949,12 +951,13 @@ internal fun HandTile(
     val pixels = spriteSize(width.toFloat(), skin)
     val sprite = Sprite(game.deck, skin, id, pixels)
     val measured = width > 0
+    val definition = art.currentDefinition(game.deck, id, land)
     val bitmap by
         key(game.deck, skin, id) {
-            produceState<Bitmap?>(null, sprite, land, measured) {
-                if (measured && land != null) {
+            produceState<Bitmap?>(null, sprite, definition, measured) {
+                if (measured && definition != null) {
                     art.display(sprite)?.let { value = it }
-                    value = art.sprite(sprite, land)
+                    value = art.sprite(sprite, definition)
                 }
             }
         }
@@ -962,9 +965,16 @@ internal fun HandTile(
         modifier
             .onSizeChanged { width = it.width }
             .clip(RoundedCornerShape(5.dp))
+            .semantics {
+                this[HandArtworkReady] = measured && bitmap != null && art.cached(sprite) != null
+            }
             .background(Color(0xff9ca178))
     ) {
-        bitmap?.let { b ->
+        // DrawScope already knows the real bounds on the very first frame; onSizeChanged and the
+        // background decoder can catch up later. Rotation applies to either representation.
+        val key = Sprite(game.deck, skin, id, spriteSize(size.width, skin))
+        val shown = art.display(key) ?: bitmap ?: art.immediateDiagram(game.deck, id, definition)
+        shown?.let { b ->
             drawIntoCanvas { target ->
                 val c = target.nativeCanvas
                 c.save()

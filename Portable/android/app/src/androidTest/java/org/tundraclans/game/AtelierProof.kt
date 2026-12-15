@@ -3,16 +3,76 @@ package org.tundraclans.game
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Build
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.ViewModelProvider
+import java.io.File
 import java.security.MessageDigest
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+
+// Compare the actual display capture with the expected current hand. The first draw may use
+// the playable diagram or the chosen painting. The final draw must show the actual painting.
+private fun assertAtelierHandImage(
+    ui: AndroidComposeTestRule<*, GameActivity>,
+    model: TableModel,
+    filename: String,
+    paintedOnly: Boolean,
+) {
+    val game = model.local!!
+    val id = "REG_FOREST_W_E_DEER_01"
+    assertEquals(id, game.hand)
+    val bounds = ui.onNodeWithTag("hand-tile").fetchSemanticsNode().boundsInWindow
+    val offset = ui.runOnIdle {
+        val screen = IntArray(2)
+        val window = IntArray(2)
+        ui.activity.window.decorView.getLocationOnScreen(screen)
+        ui.activity.window.decorView.getLocationInWindow(window)
+        (screen[0] - window[0]) to (screen[1] - window[1])
+    }
+    val width = bounds.width.roundToInt()
+    val height = bounds.height.roundToInt()
+    val side = spriteSize(bounds.width, "aurora")
+    val picture = BitmapFactory.decodeFile(File(ui.activity.filesDir, filename).path)
+    val painting = renderAtelier(side) { ui.activity.assets.open("atelier/aurora/$id.svg") }!!
+    val diagram = model.art.immediateDiagram(game.deck, id, null)!!
+    fun error(source: Bitmap): Double {
+        val scaled = Bitmap.createScaledBitmap(source, width, height, true)
+        var total = 0L
+        var count = 0
+        for (y in 6 until height - 6 step 2) for (x in 6 until width - 6 step 2) {
+            val observed =
+                picture.getPixel(
+                    bounds.left.roundToInt() + offset.first + x,
+                    bounds.top.roundToInt() + offset.second + y,
+                )
+            val expected = scaled.getPixel(x, y)
+            total +=
+                abs(Color.red(observed) - Color.red(expected)) +
+                    abs(Color.green(observed) - Color.green(expected)) +
+                    abs(Color.blue(observed) - Color.blue(expected))
+            count++
+        }
+        if (scaled !== source) scaled.recycle()
+        return total.toDouble() / (3 * count)
+    }
+    try {
+        val actual = error(painting)
+        val best = if (paintedOnly) actual else minOf(actual, error(diagram))
+        assertTrue("Actual hand must depict the accepted tile (mean RGB error $best)", best < 12)
+    } finally {
+        picture.recycle()
+        painting.recycle()
+    }
+}
 
 // The optional device test only replaces an empty slot, this specific fixture, or the exact
 // ordinary smoke-test record previously witnessed by this offline app. Guard both imports
@@ -160,7 +220,12 @@ internal fun exerciseAtelier(
                 sameFixture(model.local?.record, replay(2))
         }
         assertEquals(0, model.local!!.latest.piece!!.connection)
+        // Observe the next playable hand immediately, before waiting for its selected skin.
+        capture("native-atelier-next-hand-first.png", false)
+        assertAtelierHandImage(ui, model, "native-atelier-next-hand-first.png", paintedOnly = false)
+        ui.waitUntil(45_000) { node("hand-tile").fetchSemanticsNode().config[HandArtworkReady] }
         capture("native-atelier-occupied.png", true)
+        assertAtelierHandImage(ui, model, "native-atelier-occupied.png", paintedOnly = true)
     } finally {
         ui.runOnUiThread {
             if (

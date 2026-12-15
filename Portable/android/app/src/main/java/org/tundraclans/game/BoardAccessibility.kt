@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 // Rendering tests wait for actual tile sprites. This technical signal is
 // intentionally independent of the player's spoken board state.
 internal val MapArtworkReady = SemanticsPropertyKey<Boolean>("MapArtworkReady")
+internal val HandArtworkReady = SemanticsPropertyKey<Boolean>("HandArtworkReady")
 
 internal fun Words.cell(cell: Cell): String =
     invoke("Column ${cell.x}, row ${cell.y}", "Столбец ${cell.x}, строка ${cell.y}")

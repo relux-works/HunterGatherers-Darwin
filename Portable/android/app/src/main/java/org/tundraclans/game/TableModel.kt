@@ -44,11 +44,12 @@ internal data class NativePrefs(
     val classicSeries: AtelierSeries? = null,
 )
 
-internal class TableModel(app: Application) : AndroidViewModel(app) {
+internal class TableModel(app: Application, val art: TileArt) : AndroidViewModel(app) {
+    constructor(app: Application) : this(app, TileArt(app.assets))
+
     private val store = app.getSharedPreferences("native-table-v1", Context.MODE_PRIVATE)
     private val worker =
         Executors.newSingleThreadExecutor { Thread(it, "Tundra rules") }.asCoroutineDispatcher()
-    val art = TileArt(app.assets)
     private val engine =
         RulesRuntime(worker, art::installDefinitions) { name ->
             app.assets.open(name).bufferedReader().use { it.readText() }

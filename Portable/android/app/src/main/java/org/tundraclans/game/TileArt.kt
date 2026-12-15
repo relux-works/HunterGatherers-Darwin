@@ -12,6 +12,7 @@ import com.caverock.androidsvg.SVG
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -130,7 +131,10 @@ internal fun trailAnchor(slots: List<String>): Anchor {
  * Source definitions supply all art geometry. Earlier decks with different topology deliberately
  * use their own diagram instead of guessing artwork IDs.
  */
-internal class TileArt(private val assets: AssetManager) {
+internal class TileArt(
+    private val assets: AssetManager,
+    private val rasterWorker: CoroutineDispatcher = Dispatchers.Default,
+) {
     private fun document(name: String): JSONObject? =
         try {
             assets.open(name).bufferedReader().use { JSONObject(it.readText()) }
@@ -155,7 +159,7 @@ internal class TileArt(private val assets: AssetManager) {
     fun objectReady(key: AtelierObject) = objectImage(key) != null || key.path in absentObjects
 
     suspend fun loadObject(key: AtelierObject): Bitmap? =
-        withContext(Dispatchers.Default) {
+        withContext(rasterWorker) {
             if (key.path in absentObjects) return@withContext null
             objectImage(key)
                 ?: readAtelier(key.path, key.pixels)?.also { objects.put(key, it) }
@@ -288,6 +292,21 @@ internal class TileArt(private val assets: AssetManager) {
 
     fun cached(k: Sprite): Bitmap? = cache.get(k)
 
+    // A playable game already has its complete logical catalog. Never take another deck or
+    // tile's shape from a stale caller when that authoritative catalog is available.
+    fun currentDefinition(deck: String, id: String, supplied: Land?): Land? {
+        val known = catalog[deck] ?: return supplied?.takeIf { it.id == id }
+        return known[id]
+    }
+
+    // Share the smallest normal Trail Map bucket between hand, drag, stage and board. Only
+    // cold tiles pay this one bounded, asset-free drawing cost inside the existing LRU.
+    fun immediateDiagram(deck: String, id: String, supplied: Land?): Bitmap? {
+        val land = currentDefinition(deck, id, supplied) ?: return null
+        val key = Sprite(deck, TRAIL_MAP, id, 80)
+        return cache.get(key) ?: trailMap(land, key.side).also { cache.put(key, it) }
+    }
+
     /**
      * Keep the same painted tile visible while its higher-resolution bucket loads. Readiness still
      * uses cached() and requires the requested bucket to finish.
@@ -310,7 +329,7 @@ internal class TileArt(private val assets: AssetManager) {
     }
 
     suspend fun sprite(key: Sprite, land: Land): Bitmap =
-        withContext(Dispatchers.Default) {
+        withContext(rasterWorker) {
             cache.get(key)?.let {
                 return@withContext it
             }

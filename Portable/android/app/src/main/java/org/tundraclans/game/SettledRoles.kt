@@ -4,7 +4,23 @@ import kotlin.math.*
 
 internal const val SETTLED_RADIUS = .15f
 
-internal data class MapMark(val center: Anchor, val radius: Float)
+/** A point or authored box, optionally expanded by a radius for a procedural symbol. */
+internal data class MapMark(
+    val center: Anchor,
+    val radius: Float,
+    val halfWidth: Float = 0f,
+    val halfHeight: Float = 0f,
+) {
+    fun rotated(turns: Int): MapMark =
+        if (turns.mod(2) == 0) copy(center = center.rotated(turns))
+        else copy(center = center.rotated(turns), halfWidth = halfHeight, halfHeight = halfWidth)
+
+    fun clearance(point: Anchor): Float {
+        val dx = abs(point.x - center.x) - halfWidth
+        val dy = abs(point.y - center.y) - halfHeight
+        return hypot(max(dx, 0f), max(dy, 0f)) + min(max(dx, dy), 0f) - radius
+    }
+}
 
 internal data class SettledRole(val origin: Anchor, val center: Anchor, val leadStart: Anchor)
 
@@ -48,28 +64,33 @@ private val displacements =
  */
 internal fun settledRole(origin: Anchor, marks: List<MapMark>): SettledRole {
     val inset = SETTLED_RADIUS + .015f
-    fun inside(point: Anchor) =
-        Anchor(point.x.coerceIn(inset, 1 - inset), point.y.coerceIn(inset, 1 - inset))
-    fun distance(a: Anchor, b: Anchor) = hypot(a.x - b.x, a.y - b.y)
+    fun inside(p: Anchor) = Anchor(p.x.coerceIn(inset, 1 - inset), p.y.coerceIn(inset, 1 - inset))
     fun clearance(p: Anchor) =
-        marks.minOfOrNull { distance(p, it.center) - it.radius - SETTLED_RADIUS } ?: 1f
+        (marks.minOfOrNull { it.clearance(p) } ?: 1f) - SETTLED_RADIUS - .006f
     var best = inside(origin)
-    var safety = clearance(best)
-    var length = distance(best, origin)
-    if (safety < 0)
-        for (delta in displacements) {
-            val p = inside(Anchor(origin.x + delta.x, origin.y + delta.y))
-            val gap = clearance(p)
-            val move = distance(p, origin)
-            if (
-                (gap >= 0 && (safety < 0 || move < length - .001f)) ||
-                    (gap < 0 && safety < 0 && gap > safety)
-            ) {
-                best = p
-                safety = gap
-                length = move
-            }
+    var room = clearance(best)
+    var length = hypot(best.x - origin.x, best.y - origin.y)
+    if (room >= 0) return SettledRole(origin, best, leaderStart(origin, best, marks))
+    fun consider(candidate: Anchor) {
+        val p = inside(candidate)
+        val gap = clearance(p)
+        val move = hypot(p.x - origin.x, p.y - origin.y)
+        if (
+            (gap >= 0 && (room < 0 || move < length - .001f)) || (gap < 0 && room < 0 && gap > room)
+        ) {
+            best = p
+            room = gap
+            length = move
         }
+    }
+    for (delta in displacements) consider(Anchor(origin.x + delta.x, origin.y + delta.y))
+    // Broad illustrated animals and bonus symbols can occupy all of the nearby sites.
+    if (room < 0) {
+        val span = (1 - 2 * inset) / 12
+        for (row in 0..12) for (column in 0..12) consider(
+            Anchor(inset + column * span, inset + row * span)
+        )
+    }
     return SettledRole(origin, best, leaderStart(origin, best, marks))
 }
 
@@ -81,6 +102,25 @@ internal fun leaderStart(origin: Anchor, center: Anchor, marks: List<MapMark>): 
     // Clip the line to the outer edge of any artwork it would traverse.
     var start = 0f
     for (mark in marks) {
+        if (mark.halfWidth > 0f || mark.halfHeight > 0f) {
+            var enter = 0f
+            var exit = length
+            fun clip(offset: Float, direction: Float, extent: Float): Boolean {
+                if (abs(direction) < .000001f) return abs(offset) <= extent
+                val a = (-extent - offset) / direction
+                val b = (extent - offset) / direction
+                enter = max(enter, min(a, b))
+                exit = min(exit, max(a, b))
+                return enter <= exit
+            }
+            val padding = mark.radius + .008f
+            if (
+                clip(origin.x - mark.center.x, dx, mark.halfWidth + padding) &&
+                    clip(origin.y - mark.center.y, dy, mark.halfHeight + padding)
+            )
+                start = max(start, exit)
+            continue
+        }
         val x = mark.center.x - origin.x
         val y = mark.center.y - origin.y
         val along = x * dx + y * dy

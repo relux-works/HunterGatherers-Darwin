@@ -240,6 +240,48 @@ class NativeRoomTest {
             assertEquals(host.view.value!!.game!!.board, next.board)
         }
 
+    // Both clients restore the actual Woodcut regression turn through the room authority.
+    // The guest cannot place the fisher for the host, and no display offsets enter the record.
+    @Test
+    fun archivedRiverKeepsItsFisherIdentityAcrossSeats() =
+        withServer(seed = "8") { url, room ->
+            val host = room(Disk())
+            val mirror = Disk()
+            val guest = room(mirror)
+            host.open(url, "Cedar", CLASSIC, null)
+            guest.open(url, "Ember", CLASSIC, host.view.value!!.code)
+            host.view.first { it?.players?.size == 2 }
+            host.command("start")
+            val before = host.view.value!!.game!!
+            assertEquals("REG_RIVER_STRAIGHT_NS_FOREST_W_E_DEER_02", before.hand)
+            val position = before.placements.single { it.cell == Cell(0, 1) && it.rotation == 1 }
+            host.command("move", position.move())
+            val choice =
+                guest.view
+                    .first { it?.game?.phase == "action" }!!
+                    .game!!
+                    .actions
+                    .single { it.id == "fisher:0" }
+            assertTrue(
+                runCatching { guest.command("move", choice.move()) }.exceptionOrNull()
+                    is RoomFailure
+            )
+            assertEquals(1, guest.view.value!!.game!!.record.getJSONArray("moves").length())
+            host.command("move", choice.move())
+            val accepted = guest.view.first { it?.game?.current == 1 }!!.game!!
+            val occupied = accepted.board.single { it.cell == position.cell }
+            assertEquals(1, occupied.rotation)
+            assertEquals(0, occupied.piece!!.connection)
+            assertEquals(choice.anchor, occupied.piece!!.anchor)
+            guest.stop()
+            val restored = room(Disk(mirror.value))
+            restored.resume()
+            assertEquals(
+                accepted.board,
+                restored.view.first { it?.connected == true }!!.game!!.board,
+            )
+        }
+
     // Hold a real GET response collected before a POST succeeds. Even when
     // going offline immediately afterwards, its old empty result cannot erase
     // the acknowledged event from durable storage.

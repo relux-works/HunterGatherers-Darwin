@@ -167,13 +167,12 @@ private fun roleSlots(columns: Int, rows: Int): List<Anchor> =
 // Include the temporary selection pulse and one dp of air outside the painted piece.
 private fun roleInkClearance(at: Anchor, ink: List<MapMark>, widthDp: Float): Float {
     val radius = (18f / widthDp).coerceIn(.065f, .23f) * 1.065f + 1f / widthDp
-    return ink.minOfOrNull { hypot(it.center.x - at.x, it.center.y - at.y) - it.radius - radius }
-        ?: Float.POSITIVE_INFINITY
+    return ink.minOfOrNull { it.clearance(at) - radius } ?: Float.POSITIVE_INFINITY
 }
 
-internal fun northernRoleWorkspace(land: Land, rotation: Int, tilt: Float): Float {
+internal fun roleWorkspace(land: Land, rotation: Int, tilt: Float, marks: List<MapMark>): Float {
     val base = max(170f, 144f / tilt)
-    val ink = printedMarks(land, emptyMap()).map { it.copy(center = it.center.rotated(rotation)) }
+    val ink = marks.map { it.rotated(rotation) }
     if (ink.isEmpty()) return base
     // Reserve drawing room for the hand's features before any actual role is offered.
     // River sites can share a fisher and a hut. The engine alone decides availability.

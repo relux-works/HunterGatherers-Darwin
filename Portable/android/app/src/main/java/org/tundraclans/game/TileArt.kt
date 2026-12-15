@@ -37,6 +37,7 @@ internal data class Land(
     val lake: Boolean,
     val special: String,
     val firstLight: Map<Int, Anchor> = emptyMap(),
+    val clues: Map<String, List<MapMark>> = emptyMap(),
 )
 
 internal data class Sprite(val deck: String, val skin: String, val id: String, val side: Int)
@@ -129,6 +130,17 @@ internal fun trailAnchor(slots: List<String>): Anchor {
  * use their own diagram instead of guessing artwork IDs.
  */
 internal class TileArt(private val assets: AssetManager) {
+    private val clueAtlas: PaintedClues? by lazy {
+        try {
+            assets.open("data/painted-clues.json").bufferedReader().use {
+                PaintedClues(JSONObject(it.readText()))
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: org.json.JSONException) {
+            null
+        }
+    }
     private val missingPaintings = MutableStateFlow<Set<String>>(emptySet())
     val unavailableFirstLight = missingPaintings.asStateFlow()
     private val paintedPositions: PaintedAnchors by lazy {
@@ -229,6 +241,7 @@ internal class TileArt(private val assets: AssetManager) {
                                     }
                                     .orEmpty()
                             else emptyMap(),
+                            clueAtlas?.tile(deck, id).orEmpty(),
                         )
                 }
             }

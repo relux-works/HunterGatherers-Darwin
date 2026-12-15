@@ -244,6 +244,15 @@ class NativeTableTest {
         )
     }
 
+    // Actual quarter-turned Woodcut artwork, clickable roles and the durable settled fisher.
+    @Test
+    fun archivedWoodcutOnFreshEmulator() {
+        org.junit.Assume.assumeTrue(
+            InstrumentationRegistry.getArguments().getString("archivedWoodcutFixture") == "yes"
+        )
+        exerciseArchivedWoodcut(ui) { name -> screenshot(name, expectMap = true) }
+    }
+
     // Separate opt-in fixture for a new disposable emulator profile. It refuses
     // any pre-existing personal/other test table, even inside the smoke package.
     @Test

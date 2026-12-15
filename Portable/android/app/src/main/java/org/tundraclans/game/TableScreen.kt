@@ -110,10 +110,8 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
     val handLand = game.hand?.let(land::get)
     val tilt = drag.viewport?.tilt ?: 1f
     val roleWidth =
-        remember(handLand, rotation, tilt, skin) {
-            if (skin == "tundra" && handLand != null)
-                northernRoleWorkspace(handLand, rotation, tilt)
-            else 0f
+        remember(handLand, rotation, tilt, skin, painted) {
+            handLand?.let { roleWorkspace(it, rotation, tilt, it.visualMarks(skin, painted)) } ?: 0f
         }
     val toolsFrame =
         if (myTurn && !game.finished)

@@ -50,6 +50,17 @@ adb -s SERIAL shell am instrument -w -r \
   org.tundraclans.game.smoke.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
+On a fresh, disposable offline `.smoke` emulator, run the three-arm fixture above, followed by this Woodcut check with the default artwork, flat camera and automatic role zoom. It turns the actual straight-river tile once, presses and confirms its fisher, checks that the original fish is visible in both phases, and writes `files/native-woodcut-choice.png` and `files/native-woodcut-occupied.png`.
+
+```sh
+adb -s SERIAL shell am instrument -w -r \
+  -e class 'org.tundraclans.game.NativeTableTest#archivedWoodcutOnFreshEmulator' \
+  -e archivedWoodcutFixture yes \
+  org.tundraclans.game.smoke.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The Woodcut check accepts an empty save slot, its own exact synthetic opening, or the completed named three-arm fixture. It restores a preceding three-arm game through the importer and verifies its record. Starting from an empty slot leaves the repeatable synthetic Woodcut game. Other records are rejected before the test writes anything. To run all checks on one profile, use **three-arm → Woodcut → ordinary turn → separate cold restore → drag**. The last three commands use `phase turn`, `phase restore` and `checkDraftGestures yes` as shown above. The host pixel tests separately compare the actual fish and deer in the straight and curved Woodcut paintings with the overlays suppressed at the same camera position.
+
 The host suite additionally exercises camera pinch, canceled/outside/occupied drops, a square that cannot fit in any orientation, lost seat authority, and explicit Piece/Pass confirmation on both normal phone and tablet layouts. On the board, N selects an adjacent square, R turns the draft, and Shift reverses direction. Touch and keyboard staging preserve orientation and never send a move by themselves.
 
 ## Online Android to browser

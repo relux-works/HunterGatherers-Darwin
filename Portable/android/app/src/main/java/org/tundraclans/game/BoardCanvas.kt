@@ -260,22 +260,16 @@ internal fun BoardCanvas(
         }
     val allMarkers = remember(game.actions, game.board, painted) { markers(game, painted) }
     val roleInk =
-        remember(allMarkers, game.board, lands, skin) {
-            if (skin == "tundra")
-                allMarkers
-                    .map { it.cell }
-                    .distinct()
-                    .associateWith { cell ->
-                        val tile = game.board.first { it.cell == cell }
-                        lands[tile.id]
-                            ?.let { land ->
-                                printedMarks(land, emptyMap()).map {
-                                    it.copy(center = it.center.rotated(tile.rotation))
-                                }
-                            }
-                            .orEmpty()
+        remember(allMarkers, game.board, lands, skin, painted) {
+            allMarkers
+                .map { it.cell }
+                .distinct()
+                .associateWith { cell ->
+                    val tile = game.board.first { it.cell == cell }
+                    lands[tile.id]?.visualMarks(skin, painted).orEmpty().map {
+                        it.rotated(tile.rotation)
                     }
-            else emptyMap()
+                }
         }
     val targets =
         remember(allMarkers, camera.unit, tilt, density, roleInk) {
@@ -283,16 +277,11 @@ internal fun BoardCanvas(
         }
     val markerLayout = targets.sites
     val choiceLeaders =
-        remember(markerLayout, game.board, lands, painted) {
+        remember(markerLayout, roleInk) {
             buildMap {
                 for ((cell, markers) in
                     markerLayout.filter { it.point != it.origin }.groupBy { it.cell }) {
-                    val tile = game.board.firstOrNull { it.cell == cell } ?: continue
-                    val marks =
-                        lands[tile.id]
-                            ?.let { printedMarks(it, painted) }
-                            .orEmpty()
-                            .map { it.copy(center = it.center.rotated(tile.rotation)) }
+                    val marks = roleInk[cell].orEmpty()
                     for (m in markers) put(m.option.id, leaderStart(m.origin, m.point, marks))
                 }
             }
@@ -314,12 +303,7 @@ internal fun BoardCanvas(
             }
             return@LaunchedEffect
         }
-        if (
-            !legal ||
-                drag.manualCamera ||
-                ((skin == FIRST_LIGHT || skin == "tundra") && lands.isEmpty())
-        )
-            return@LaunchedEffect
+        if (!legal || drag.manualCamera || lands.isEmpty()) return@LaunchedEffect
         val anchor = drag.pendingRole ?: return@LaunchedEffect
         drag.pendingRole = null
         if (anchor.cell != game.latest.cell || anchor.viewport.bounds != viewport.bounds)
@@ -341,12 +325,12 @@ internal fun BoardCanvas(
     }
     // Only recalculate positions when accepted board state or active artwork changes.
     val settled =
-        remember(game.board, lands, painted) {
+        remember(game.board, lands, painted, skin) {
             buildMap {
                 for (tile in game.board) {
                     val piece = tile.piece ?: continue
                     val at = painted.locate(tile.id, piece.connection, piece.anchor) ?: piece.anchor
-                    val marks = lands[tile.id]?.let { printedMarks(it, painted) }.orEmpty()
+                    val marks = lands[tile.id]?.visualMarks(skin, painted).orEmpty()
                     put(tile.cell, settledRole(at, marks))
                 }
             }

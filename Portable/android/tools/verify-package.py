@@ -73,6 +73,10 @@ def verify(path, expected_abis):
         names = archive.namelist()
         if len(set(names)) != len(names):
             raise ValueError("Duplicate archive entries")
+        clue_asset = prefix + "assets/data/painted-clues.json"
+        clue_source = repo / "HunterGatherers-iOS/App/Assets/painted-clues.json"
+        if clue_asset not in names or archive.read(clue_asset) != clue_source.read_bytes():
+            raise ValueError("Packaged painted clues differ from the authored resource")
         runtime = [
             ("data/tiles.json", repo / "Specs/tile_db_new.json"),
             ("data/tile_db.json", repo / "Specs/tile_db.json"),

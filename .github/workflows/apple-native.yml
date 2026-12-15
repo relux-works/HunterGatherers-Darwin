@@ -20,7 +20,7 @@ jobs:
   apple:
     if: ${{ inputs.qualification == 'full' }}
     runs-on: ${{ inputs.game_host == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ inputs.game_host == 'macos-26-intel' && 210 || 90 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +61,7 @@ jobs:
         run: .scripts/apple/check-mac.sh ios-test
       - name: Rotate a staged local tile on a fresh iPad Simulator
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
-        timeout-minutes: 12
+        timeout-minutes: ${{ inputs.game_host == 'macos-26-intel' && 30 || 12 }}
         run: .scripts/apple/check-mac.sh ipad-test
       - name: Build and verify standalone iPhone Simulator app ZIP
         id: sim_zip

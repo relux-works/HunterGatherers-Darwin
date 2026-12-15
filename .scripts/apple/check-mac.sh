@@ -69,13 +69,13 @@ case "$mode" in
    fixture=$(mktemp -d "$scratch/ui.XXXXXX")
    fixture_pid=''
    trap 'if [[ -n $fixture_pid ]]; then kill "$fixture_pid" 2>/dev/null || true; fi' EXIT
-   start_table_fixture
    suite_status=0
    mac_ui=("${base[@]}" -scheme app-macos-visual -destination 'platform=macOS' PROJECT_BUNDLE_ID_BASE=org.tundraclans.visual)
    window_test macos-local "$fixture/MacWindows.xcresult" "${mac_ui[@]}" \
        -only-testing:app-macos-visual-tests/VisualLocalWindowTests || suite_status=$?
    window_test macos-gesture "$fixture/MacPlacement.xcresult" "${mac_ui[@]}" \
        -only-testing:app-macos-visual-tests/NativeTilePlacementUITests || suite_status=$?
+   start_table_fixture
    window_test macos-shared "$fixture/MacShared.xcresult" "${mac_ui[@]}" \
        -only-testing:app-macos-visual-tests/SharedTableUITests "TUNDRA_APPLE_TEST_SERVER=$endpoint" || suite_status=$?
    exit "$suite_status"

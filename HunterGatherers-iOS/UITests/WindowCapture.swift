@@ -24,7 +24,20 @@ extension XCTestCase {
         var invalidLabels = 0
         let registered = app.windows.descendants(matching: .any).matching(predicate).allElementsBoundByIndex
         let buttons = query.allElementsBoundByIndex
-        for item in buttons where item.isHittable && !item.frame.isEmpty {
+        // A newly placed tile may still be animating. Require every offered site in this
+        // full-inventory turn to become reachable in the game window within one bounded wait.
+        let ready = NSPredicate(format: "isEnabled == true AND isHittable == true")
+        let waits = buttons.map { XCTNSPredicateExpectation(predicate: ready, object: $0) }
+        let settled = !waits.isEmpty && XCTWaiter.wait(for: waits, timeout: 8) == .completed
+        var unavailable: [String] = []
+        for (index, item) in buttons.enumerated() {
+            let frame = item.frame
+            guard item.isEnabled, item.isHittable, !frame.isEmpty else {
+                if unavailable.count < 8 {
+                    unavailable.append("#" + String(index + 1) + " " + String(describing: frame))
+                }
+                continue
+            }
             let spoken = spokenRole(item)
             let parts = spoken.components(separatedBy: " / ")
             if !spoken.isEmpty && parts.allSatisfy(vocabulary.contains) { labels.insert(spoken) }
@@ -35,9 +48,11 @@ extension XCTestCase {
         let pairs = registered.filter { Set(spokenRole($0).components(separatedBy: " / ")) == water }
         let waterHits = pairs.filter { $0.isHittable }.count
         let summary = "Role sites: \(registered.count) nodes, \(buttons.count) buttons, \(sites.count) hittable; water \(pairs.count) nodes, \(waterHits) hittable; invalid labels \(invalidLabels)."
-        XCTContext.runActivity(named: summary + " Labels: " + labels.sorted().joined(separator: ", ")) { _ in }
+        let frames = unavailable.isEmpty ? "" : " Unreachable frames: " + unavailable.joined(separator: ", ")
+        XCTContext.runActivity(named: summary + " Labels: " + labels.sorted().joined(separator: ", ") + frames) { _ in }
         XCTAssertEqual(invalidLabels, 0, "A site must announce the localized role names without a compass suffix")
-        XCTAssertTrue(appeared && !sites.isEmpty, "A visible site must be a genuine hittable button")
+        XCTAssertTrue(appeared && settled, "Every offered role site must be an enabled, hittable button")
+        XCTAssertEqual(sites.count, registered.count, "Each announced physical site must be individually reachable")
         return Array(sites.values)
     }
 

@@ -138,7 +138,17 @@ final class VisualLocalWindowTests: XCTestCase {
         XCTAssertTrue(place.isEnabled)
         choose("board.place")
         XCTAssertTrue(app.buttons["board.pass"].firstMatch.waitForExistence(timeout: 15))
-        _ = roleSites(app, prefix: "board.site.", russian: true)
+        let sites = roleSites(app, prefix: "board.site.", russian: true)
+        let site = try XCTUnwrap(sites.sorted { $0.identifier < $1.identifier }.first)
+        let siteName = spokenRole(site)
+        site.click()
+        if siteName.contains(" / ") {
+            choose("board.siteChoices.option.fisher")
+        }
+        // A real click must reach the game and write the chosen clan's action to its Chronicle.
+        choose("board.history")
+        let event = siteName == "Хижина" ? "Построена хижина" : "На тайл отправлен житель"
+        _ = visibleText("board.history.event", containing: [event, nextClan])
         #endif
     }
 }

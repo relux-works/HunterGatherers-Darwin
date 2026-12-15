@@ -8,7 +8,8 @@ internal class PaintedClues(document: JSONObject) {
         buildMap<String, Map<String, List<MapMark>>> {
             if (document.opt("version") != 1) return@buildMap
             val source = document.optJSONObject("families") ?: return@buildMap
-            for (family in listOf("north", "ink", "scout", "dawn")) {
+            for (family in
+                listOf("north", "ink", "scout", "dawn") + AtelierSeries.entries.map { it.key }) {
                 val tiles = source.optJSONObject(family) ?: continue
                 put(
                     family,
@@ -53,7 +54,7 @@ internal fun Land.visualMarks(skin: String, painted: PaintedAnchors): List<MapMa
             "living-ink" -> "ink"
             "scout-marks" -> "scout"
             FIRST_LIGHT -> if (painted[id].isNullOrEmpty()) null else "dawn"
-            else -> null
+            else -> AtelierSeries.named(skin)?.key?.takeIf { !painted[id].isNullOrEmpty() }
         }
     return family?.let(clues::get) ?: printedMarks(this, painted)
 }

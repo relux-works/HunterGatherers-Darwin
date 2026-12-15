@@ -94,8 +94,8 @@ android {
         applicationId 'org.tundraclans.game'
         minSdk 24
         targetSdk 36
-        versionCode 7
-        versionName '0.2.5'
+        versionCode 8
+        versionName '0.2.6'
         testInstrumentationRunner(archiveProbe ? 'org.tundraclans.game.ArchiveTestRunner' : 'androidx.test.runner.AndroidJUnitRunner')
         buildConfigField 'boolean', 'ALLOW_LOOPBACK_HTTP', 'false'
         // The native rules, LiveKit FFI and WebRTC libraries all ship these ABIs.
@@ -176,7 +176,7 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         portableRoot.set(portable)
         inputs.files(fileTree(portable) {
             include '*.html', '*.css', '*.js', 'manifest.webmanifest', 'engine/**', 'icons/**',
-                    'visuals/**', 'net/**', 'vendor/**', 'scripts/build.mjs', 'scripts/worker.js', 'scripts/classic-assets.mjs', 'scripts/northern-preview.mjs', 'LICENSE'
+                    'visuals/**', 'net/**', 'vendor/**', 'atelier/**/*.svg', 'atelier/anchors.json', 'atelier-clues.json', 'scripts/build.mjs', 'scripts/worker.js', 'scripts/classic-assets.mjs', 'scripts/northern-preview.mjs', 'LICENSE'
             exclude '**/tests/**'
         })
         inputs.files(new File(portable, 'northern-preview.png'),

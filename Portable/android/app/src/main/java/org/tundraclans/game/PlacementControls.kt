@@ -418,7 +418,13 @@ internal fun PlacementOverlay(
                                 DropdownMenuItem(
                                     text = { Text(title) },
                                     leadingIcon = {
-                                        RoleIcon(option.role, choice?.id == option.id)
+                                        RoleIcon(
+                                            option.role,
+                                            choice?.id == option.id,
+                                            art,
+                                            AtelierSeries.named(skinFor(game, prefs)),
+                                            game.current,
+                                        )
                                     },
                                     modifier =
                                         Modifier.testTag(

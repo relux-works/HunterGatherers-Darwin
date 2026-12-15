@@ -61,6 +61,17 @@ adb -s SERIAL shell am instrument -w -r \
 
 The Woodcut check accepts an empty save slot, its own exact synthetic opening, or the completed named three-arm fixture. It restores a preceding three-arm game through the importer and verifies its record. Starting from an empty slot leaves the repeatable synthetic Woodcut game. Other records are rejected before the test writes anything. To run all checks on one profile, use **three-arm → Woodcut → ordinary turn → separate cold restore → drag**. The last three commands use `phase turn`, `phase restore` and `checkDraftGestures yes` as shown above. The host pixel tests separately compare the actual fish and deer in the straight and curved Woodcut paintings with the overlays suppressed at the same camera position.
 
+To check the four optional New Horizons illustrations on the same disposable emulator, run the following after the ordinary turn/restore/drag sequence. It opens the real gallery, chooses Polar Night for HG Classic, rotates the tile and confirms a fisher. Gallery, pressed choice and occupied-table screenshots are written under `files/native-atelier-*.png`.
+
+```sh
+adb -s SERIAL shell am instrument -w -r \
+  -e class 'org.tundraclans.game.NativeTableTest#atelierOnFreshEmulator' \
+  -e atelierFixture yes \
+  org.tundraclans.game.smoke.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The test accepts an empty slot, its own known synthetic opening or the exact saved record attested by this emulator package's prior ordinary smoke check. For that attested record it restores the original bytes and the affected artwork preference. Every import checks the live save and pending confirmation immediately before invoking the real confirmation button. The ordinary app, archive WebView and room credentials are outside the fixture.
+
 The host suite additionally exercises camera pinch, canceled/outside/occupied drops, a square that cannot fit in any orientation, lost seat authority, and explicit Piece/Pass confirmation on both normal phone and tablet layouts. On the board, N selects an adjacent square, R turns the draft, and Shift reverses direction. Touch and keyboard staging preserve orientation and never send a move by themselves.
 
 ## Online Android to browser

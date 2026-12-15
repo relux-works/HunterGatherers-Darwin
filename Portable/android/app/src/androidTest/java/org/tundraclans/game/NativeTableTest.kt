@@ -244,6 +244,15 @@ class NativeTableTest {
         )
     }
 
+    // Actual newly illustrated table and accepted upright fisher on a disposable smoke device.
+    @Test
+    fun atelierOnFreshEmulator() {
+        org.junit.Assume.assumeTrue(
+            InstrumentationRegistry.getArguments().getString("atelierFixture") == "yes"
+        )
+        exerciseAtelier(ui) { name, onMap -> screenshot(name, expectMap = onMap) }
+    }
+
     // Actual quarter-turned Woodcut artwork, clickable roles and the durable settled fisher.
     @Test
     fun archivedWoodcutOnFreshEmulator() {

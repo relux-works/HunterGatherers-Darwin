@@ -118,7 +118,7 @@ internal fun zoomCamera(
 
 internal fun spriteSize(px: Float, skin: String, visibleCount: Int = 1) =
     when {
-        skin == "tundra" -> northernSide(px, visibleCount)
+        skin == "tundra" || AtelierSeries.named(skin) != null -> northernSide(px, visibleCount)
         px <= 85 -> 80
         px <= 190 -> 160
         px <= 384 -> 320
@@ -127,9 +127,11 @@ internal fun spriteSize(px: Float, skin: String, visibleCount: Int = 1) =
 
 internal fun skinFor(game: Game, prefs: NativePrefs) =
     when {
-        game.mode != CLASSIC -> if (prefs.tundraMap) "trail-map" else "tundra"
+        game.mode != CLASSIC ->
+            prefs.series(game.mode, game.deck)?.key
+                ?: if (prefs.tundraMap) "trail-map" else "tundra"
         game.deck == OLD_DECK -> earlySkin(prefs.earlyArtwork)
-        else -> prefs.skin
+        else -> prefs.classicSeries?.key ?: prefs.skin
     }
 
 @Composable
@@ -249,14 +251,42 @@ internal fun BoardCanvas(
     fun visible(c: Cell) = bounds.contains(c.x.toFloat(), c.y.toFloat())
     val visibleTiles = game.board.filter { visible(it.cell) }
     val skin = skinFor(game, prefs)
+    val series = AtelierSeries.named(skin)
     val ids =
         (visibleTiles.map { it.id } + listOfNotNull(game.hand.takeIf { selected != null }))
             .distinct()
     val side = spriteSize(camera.unit, skin, ids.size)
+    val tokenSide = tokenPixels(max(camera.unit * .34f, 36f * density))
+    val illustratedCells =
+        remember(visibleTiles, series, painted) {
+            if (series == null) emptySet()
+            else visibleTiles.filter { it.id in painted }.mapTo(mutableSetOf()) { it.cell }
+        }
+    val objectKeys =
+        remember(visibleTiles, game.actions, game.current, series, painted, tokenSide, side) {
+            buildSet {
+                if (series != null) {
+                    for (t in visibleTiles) if (t.id in painted) {
+                        if (t.camp && series.cold) add(AtelierObject(CAMP_FRAME, side))
+                        t.piece?.let { p ->
+                            series.token(p.role, p.player)?.let {
+                                add(AtelierObject(it, tokenSide))
+                            }
+                        }
+                    }
+                    for (option in game.actions) if (option.cell in illustratedCells)
+                        series.token(option.role, game.current)?.let {
+                            add(AtelierObject(it, tokenSide))
+                        }
+                }
+            }
+        }
     var revision by remember { mutableIntStateOf(0) }
     val available =
-        remember(ids, game.deck, skin, side, revision) {
-            ids.isNotEmpty() && ids.all { art.cached(Sprite(game.deck, skin, it, side)) != null }
+        remember(ids, game.deck, skin, side, objectKeys, revision) {
+            ids.isNotEmpty() &&
+                ids.all { art.cached(Sprite(game.deck, skin, it, side)) != null } &&
+                objectKeys.all(art::objectReady)
         }
     val allMarkers = remember(game.actions, game.board, painted) { markers(game, painted) }
     val roleInk =
@@ -272,8 +302,8 @@ internal fun BoardCanvas(
                 }
         }
     val targets =
-        remember(allMarkers, camera.unit, tilt, density, roleInk) {
-            roleTargets(allMarkers, camera.unit, tilt, density, roleInk)
+        remember(allMarkers, camera.unit, tilt, density, roleInk, illustratedCells) {
+            roleTargets(allMarkers, camera.unit, tilt, density, roleInk, illustratedCells)
         }
     val markerLayout = targets.sites
     val choiceLeaders =
@@ -359,6 +389,12 @@ internal fun BoardCanvas(
             if (art.cached(key) == null) art.sprite(key, land)
             // The held preview may have populated the cache between composition
             // and this effect. Invalidate the observable map in either case.
+            revision++
+        }
+    }
+    LaunchedEffect(objectKeys) {
+        for (key in objectKeys) {
+            if (!art.objectReady(key)) art.loadObject(key)
             revision++
         }
     }
@@ -662,7 +698,13 @@ internal fun BoardCanvas(
                 }
                 for (t in visibleTiles) {
                     tile(t.id, t.cell, t.rotation)
-                    if (t.camp) {
+                    val camp =
+                        if (t.camp && series?.cold == true && t.id in painted)
+                            art.objectImage(AtelierObject(CAMP_FRAME, side))
+                        else null
+                    if (camp != null)
+                        drawAtelierBitmap(c, paint, camp, t.cell.x + .5f, t.cell.y + .5f, .984f)
+                    else if (t.camp) {
                         paint.style = Paint.Style.STROKE
                         paint.color = Ember.toArgb()
                         paint.strokeWidth = .045f
@@ -676,7 +718,27 @@ internal fun BoardCanvas(
                     }
                     val piece = t.piece
                     val badge = settled[t.cell]
-                    if (piece != null && badge != null) {
+                    val site =
+                        if (series != null && t.id in painted && piece?.connection != null)
+                            lands[t.id]?.atelierSites?.get(piece.connection)
+                        else null
+                    val token =
+                        if (piece != null && site != null)
+                            series?.token(piece.role, piece.player)?.let {
+                                art.objectImage(AtelierObject(it, tokenSide))
+                            }
+                        else null
+                    if (token != null && site != null) {
+                        val at = site.onTile().rotated(t.rotation)
+                        drawAtelierBitmap(
+                            c,
+                            paint,
+                            token,
+                            t.cell.x + at.x,
+                            t.cell.y + at.y,
+                            .984f * site.side,
+                        )
+                    } else if (piece != null && badge != null) {
                         val center = badge.center.rotated(t.rotation)
                         val start = badge.leadStart.rotated(t.rotation)
                         val radius = min(SETTLED_RADIUS, 16f * density / camera.unit)
@@ -734,13 +796,18 @@ internal fun BoardCanvas(
                 }
                 if (legal)
                     for (cell in targets.chooser) {
-                        val x = cell.x + .5f
-                        val y = cell.y + .5f
+                        val point = targets.chooserPoints[cell]
+                        val x = cell.x + (point?.x ?: .5f)
+                        val y = cell.y + (point?.y ?: .5f)
+                        val radius =
+                            if (point == null) .23f else min(.15f, 18f * density / camera.unit)
                         paint.style = Paint.Style.FILL
                         paint.color = Ink.toArgb()
-                        c.drawCircle(x, y, .23f, paint)
+                        c.drawCircle(x, y, radius, paint)
                         paint.color = Ember.toArgb()
-                        for (dx in listOf(-.11f, 0f, .11f)) c.drawCircle(x + dx, y, .038f, paint)
+                        val step = if (point == null) .11f else .48f * radius
+                        val dot = if (point == null) .038f else .165f * radius
+                        for (offset in -1..1) c.drawCircle(x + offset * step, y, dot, paint)
                     }
                 if (legal)
                     for (m in markerLayout) {
@@ -773,6 +840,12 @@ internal fun BoardCanvas(
                                 ),
                             m.option.role,
                             action == m.option || pressed == m.option.id,
+                            illustration =
+                                if (m.cell in illustratedCells)
+                                    series?.token(m.option.role, game.current)?.let {
+                                        art.objectImage(AtelierObject(it, tokenSide))
+                                    }
+                                else null,
                         )
                     }
                 c.restore()

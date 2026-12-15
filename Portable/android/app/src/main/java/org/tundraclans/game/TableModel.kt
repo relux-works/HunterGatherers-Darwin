@@ -40,6 +40,8 @@ internal data class NativePrefs(
     val atmosphere: Boolean,
     val roleZoom: Boolean = true,
     val earlyArtwork: String = FIRST_LIGHT,
+    val tundraSeries: AtelierSeries? = null,
+    val classicSeries: AtelierSeries? = null,
 )
 
 internal class TableModel(app: Application) : AndroidViewModel(app) {
@@ -67,6 +69,8 @@ internal class TableModel(app: Application) : AndroidViewModel(app) {
                 store.getBoolean("atmosphere", true),
                 store.getBoolean("roleZoom", true),
                 earlySkin(store.getString("earlyArtwork", null)),
+                AtelierSeries.named(store.getString("tundraSeries", null)),
+                AtelierSeries.named(store.getString("classicSeries", null)),
             )
         )
         private set
@@ -153,6 +157,8 @@ internal class TableModel(app: Application) : AndroidViewModel(app) {
             .putBoolean("atmosphere", next.atmosphere)
             .putBoolean("roleZoom", next.roleZoom)
             .putString("earlyArtwork", earlySkin(next.earlyArtwork))
+            .putString("tundraSeries", next.tundraSeries?.key)
+            .putString("classicSeries", next.classicSeries?.key)
             .apply()
     }
 

@@ -178,7 +178,19 @@ internal fun NativeApp(model: TableModel, openArchive: () -> Unit, askMic: (Bool
         }
     }
     when (panel) {
-        "guide" -> Guide { panel = null }
+        "guide" ->
+            Guide(
+                model.art,
+                if (game != null && model.page in setOf(Page.LOCAL_TABLE, Page.ONLINE_TABLE))
+                    model.prefs.series(game.mode, game.deck)
+                else
+                    model.prefs.series(
+                        model.prefs.mode,
+                        if (model.prefs.mode == TUNDRA) NEW_DECK else model.prefs.deck,
+                    ),
+            ) {
+                panel = null
+            }
         "settings" -> Settings(model, game, { panel = null }, openArchive)
         "chat" -> room?.let { ChatPanel(model, it) { panel = null } }
         "voice" -> room?.let { VoicePanel(model, it, audio, askMic) { panel = null } }

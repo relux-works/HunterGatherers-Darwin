@@ -18,7 +18,7 @@ import org.junit.Assert.*
 
 // Compare every field. The only other admissible seat is the existing completed, named lake
 // acceptance fixture; always restore that exact record through the normal importer.
-private fun sameFixture(a: Any?, b: Any?): Boolean =
+internal fun sameFixture(a: Any?, b: Any?): Boolean =
     when {
         a is JSONObject && b is JSONObject ->
             a.length() == b.length() &&

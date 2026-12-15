@@ -19,7 +19,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.PathParser
 
 @Composable
-internal fun RoleLegend(options: List<Action>, choice: Action?) {
+internal fun RoleLegend(
+    options: List<Action>,
+    choice: Action?,
+    art: TileArt? = null,
+    series: AtelierSeries? = null,
+    seat: Int = 0,
+) {
     val words = LocalWords.current
     val roles =
         remember(options) {
@@ -37,7 +43,7 @@ internal fun RoleLegend(options: List<Action>, choice: Action?) {
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoleIcon(role, choice?.role == role)
+                RoleIcon(role, choice?.role == role, art, series, seat)
                 Text(
                     words.role(role) + if (count > 1) " ×$count" else "",
                     color = Paper,
@@ -49,7 +55,14 @@ internal fun RoleLegend(options: List<Action>, choice: Action?) {
 }
 
 @Composable
-internal fun RoleIcon(role: String, selected: Boolean = false) {
+internal fun RoleIcon(
+    role: String,
+    selected: Boolean = false,
+    art: TileArt? = null,
+    series: AtelierSeries? = null,
+    seat: Int = 0,
+) {
+    val illustration = atelierObject(art, series?.token(role, seat), 96)
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     ComposeCanvas(Modifier.size(28.dp).clearAndSetSemantics {}) {
         drawIntoCanvas { target ->
@@ -61,6 +74,7 @@ internal fun RoleIcon(role: String, selected: Boolean = false) {
                 size.minDimension * .45f,
                 role,
                 selected,
+                illustration = illustration,
             )
         }
     }
@@ -138,6 +152,21 @@ internal fun drawRoleLeader(
     )
 }
 
+internal fun drawAtelierBitmap(
+    c: Canvas,
+    paint: Paint,
+    image: android.graphics.Bitmap,
+    x: Float,
+    y: Float,
+    side: Float,
+) {
+    val half = side / 2f
+    paint.style = Paint.Style.FILL
+    paint.color = android.graphics.Color.WHITE
+    paint.isFilterBitmap = true
+    c.drawBitmap(image, null, android.graphics.RectF(x - half, y - half, x + half, y + half), paint)
+}
+
 internal fun drawRoleMarker(
     c: Canvas,
     paint: Paint,
@@ -147,6 +176,7 @@ internal fun drawRoleMarker(
     role: String,
     selected: Boolean,
     clan: Int? = null,
+    illustration: android.graphics.Bitmap? = null,
 ) {
     val shape = glyphs[role] ?: return
     c.save()
@@ -163,6 +193,11 @@ internal fun drawRoleMarker(
         else if (selected) 0xff493821.toInt() else 0xffeadac0.toInt()
     paint.strokeWidth = if (selected) .14f else .09f
     c.drawCircle(0f, 0f, .94f, paint)
+    if (illustration != null) {
+        drawAtelierBitmap(c, paint, illustration, 0f, 0f, 1.63f)
+        c.restore()
+        return
+    }
     paint.color = ink
     c.translate(-.84f, -.84f)
     c.scale(.0168f, .0168f)

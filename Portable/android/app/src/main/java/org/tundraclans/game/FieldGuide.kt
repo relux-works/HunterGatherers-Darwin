@@ -13,9 +13,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun Guide(close: () -> Unit) {
+internal fun Guide(art: TileArt? = null, series: AtelierSeries? = null, close: () -> Unit) {
     val w = LocalWords.current
     Sheet(w("Field guide", "Полевой справочник"), close) {
+        if (art != null && series != null) AtelierFieldNotes(art, series)
         Detail(
             w(
                 "The valley grows with every tile. The clan with the highest final score wins; tied clans share victory.",
@@ -79,8 +80,14 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
     val context = LocalContext.current
     var diagnostics by remember { mutableStateOf(false) }
     var license by remember { mutableStateOf<String?>(null) }
+    var gallery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val activeTable = model.page == Page.LOCAL_TABLE || model.page == Page.ONLINE_TABLE
     val deck = if (activeTable) game?.deck ?: prefs.deck else prefs.deck
+    val mode = if (activeTable) game?.mode ?: prefs.mode else prefs.mode
+    if (gallery) {
+        AtelierGallery(model, mode, activeTable) { gallery = false }
+        return
+    }
     Sheet(w("Settings", "Настройки"), close) {
         Detail(
             w(
@@ -124,14 +131,15 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
                         else -> skinTitle(s)
                     }
                 FilterChip(
-                    selected = appearance == s,
+                    selected = appearance == s && (early || prefs.classicSeries == null),
                     leadingIcon =
                         if (early) {
                             { EarlyArtworkSample(model.art, s) }
                         } else null,
                     onClick = {
                         model.updatePrefs(
-                            if (early) prefs.copy(earlyArtwork = s) else prefs.copy(skin = s)
+                            if (early) prefs.copy(earlyArtwork = s)
+                            else prefs.copy(skin = s, classicSeries = null)
                         )
                     },
                     label = { Text(name) },
@@ -139,6 +147,7 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
                 )
             }
         }
+        if (!activeTable || deck == NEW_DECK) AtelierEntry(model, mode) { gallery = true }
         Toggle(w("Tabletop perspective", "Наклон игрового стола"), prefs.tilt) {
             model.updatePrefs(prefs.copy(tilt = it))
         }
@@ -160,8 +169,11 @@ internal fun Settings(model: TableModel, game: Game?, close: () -> Unit, archive
         Toggle(w("Atmospheric light in camp", "Свет над долиной в лагере"), prefs.atmosphere) {
             model.updatePrefs(prefs.copy(atmosphere = it))
         }
-        Toggle(w("Use Trail Map in Tundra Clans", "Схема троп в Tundra Clans"), prefs.tundraMap) {
-            model.updatePrefs(prefs.copy(tundraMap = it))
+        Toggle(
+            w("Use Trail Map in Tundra Clans", "Схема троп в Tundra Clans"),
+            prefs.tundraMap && prefs.tundraSeries == null,
+        ) {
+            model.updatePrefs(prefs.copy(tundraMap = it, tundraSeries = null))
         }
         Detail(
             w(

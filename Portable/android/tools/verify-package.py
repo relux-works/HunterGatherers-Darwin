@@ -77,6 +77,18 @@ def verify(path, expected_abis):
         clue_source = repo / "HunterGatherers-iOS/App/Assets/painted-clues.json"
         if clue_asset not in names or archive.read(clue_asset) != clue_source.read_bytes():
             raise ValueError("Packaged painted clues differ from the authored resource")
+        atelier = repo / "Portable/atelier"
+        art_files = [*atelier.rglob("*.svg"), atelier / "anchors.json"]
+        expected = {prefix + "assets/atelier/" + f.relative_to(atelier).as_posix(): f for f in art_files}
+        actual = {name for name in names if name.startswith(prefix + "assets/atelier/") and not name.endswith("/")}
+        if len(expected) != 547 or set(expected) != actual:
+            raise ValueError("Incomplete illustrated New Horizons collection")
+        for name, source in expected.items():
+            if archive.read(name) != source.read_bytes():
+                raise ValueError("Packaged illustration differs from the original: " + name)
+        regions = prefix + "assets/data/atelier-clues.json"
+        if regions not in names or archive.read(regions) != (repo / "Portable/atelier-clues.json").read_bytes():
+            raise ValueError("Packaged illustration scoring regions differ from source")
         runtime = [
             ("data/tiles.json", repo / "Specs/tile_db_new.json"),
             ("data/tile_db.json", repo / "Specs/tile_db.json"),

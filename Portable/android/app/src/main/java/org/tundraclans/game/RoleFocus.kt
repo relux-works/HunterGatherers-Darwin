@@ -6,7 +6,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import kotlin.math.*
 
-internal data class RoleTargets(val sites: List<Marker>, val chooser: Set<Cell>)
+internal data class RoleTargets(
+    val sites: List<Marker>,
+    val chooser: Set<Cell>,
+    val chooserPoints: Map<Cell, Anchor> = emptyMap(),
+)
 
 /**
  * The painted center, TalkBack box and physical tap use the same 48dp square. Never choose a
@@ -90,17 +94,24 @@ internal fun roleTargets(
     tilt: Float,
     density: Float,
     artwork: Map<Cell, List<MapMark>> = emptyMap(),
+    illustratedCells: Set<Cell> = emptySet(),
 ): RoleTargets {
     val sites = mutableListOf<Marker>()
     val chooser = mutableSetOf<Cell>()
+    val chooserPoints = mutableMapOf<Cell, Anchor>()
     val width = unit / density
     val height = width * tilt
     val columns = floor(width / 48f).toInt()
     val rows = floor(height / 48f).toInt()
     for ((cell, group) in markers.groupBy { it.cell }) {
         val ink = artwork[cell].orEmpty()
-        if (columns * rows < group.size || columns < 1 || rows < 1) {
+        fun useChooser() {
             chooser += cell
+            if (cell in illustratedCells)
+                chooserPoints[cell] = settledRole(Anchor(.5f, .5f), ink).center
+        }
+        if (columns * rows < group.size || columns < 1 || rows < 1) {
+            useChooser()
             continue
         }
         fun distance(a: Anchor, b: Anchor) = hypot((a.x - b.x) * width, (a.y - b.y) * height)
@@ -126,10 +137,19 @@ internal fun roleTargets(
         // A manually compressed view still offers every real target that can fit.
         // Use the least obstructed positions only for the choices that have nowhere else to go.
         if (open.size < group.size) {
-            open +=
-                coveredSlots
-                    .sortedByDescending { roleInkClearance(it, ink, width) }
-                    .take(group.size - open.size)
+            if (cell in illustratedCells) {
+                val alternate = spacedInkSlots(group.size, width, height, ink)
+                if (alternate == null) {
+                    useChooser()
+                    continue
+                }
+                open.clear()
+                open.addAll(alternate)
+            } else
+                open +=
+                    coveredSlots
+                        .sortedByDescending { roleInkClearance(it, ink, width) }
+                        .take(group.size - open.size)
         }
         val waiting = group.toMutableList()
         while (waiting.isNotEmpty()) {
@@ -149,7 +169,7 @@ internal fun roleTargets(
             open.remove(point)
         }
     }
-    return RoleTargets(sites.sortedBy { it.number }, chooser)
+    return RoleTargets(sites.sortedBy { it.number }, chooser, chooserPoints)
 }
 
 internal data class ConfirmedAnchor(
@@ -166,11 +186,79 @@ private fun roleSlots(columns: Int, rows: Int): List<Anchor> =
 
 // Include the temporary selection pulse and one dp of air outside the painted piece.
 private fun roleInkClearance(at: Anchor, ink: List<MapMark>, widthDp: Float): Float {
-    val radius = (18f / widthDp).coerceIn(.065f, .23f) * 1.065f + 1f / widthDp
+    val radius = roleInkRadius(widthDp)
     return ink.minOfOrNull { it.clearance(at) - radius } ?: Float.POSITIVE_INFINITY
 }
 
-internal fun roleWorkspace(land: Land, rotation: Int, tilt: Float, marks: List<MapMark>): Float {
+private fun roleInkRadius(width: Float) = (18f / width).coerceIn(.065f, .23f) * 1.065f + 1f / width
+
+// Each row independently uses the clear intervals between the actual painted boxes. Rows,
+// columns and alternative offsets are tried only if the ordinary stable lattice covers ink.
+private fun spacedInkSlots(
+    needed: Int,
+    width: Float,
+    height: Float,
+    ink: List<MapMark>,
+): List<Anchor>? {
+    val radius = roleInkRadius(width)
+    for (transpose in listOf(false, true)) {
+        val across = if (transpose) height else width
+        val down = if (transpose) width else height
+        val count = floor(down / 48f).toInt()
+        if (count == 0 || across < 48f) continue
+        val furthest = if (count > 1) (down - 48f) / (count - 1) else 48f
+        for (step in listOf(48f, (48f + furthest) / 2, furthest).distinct()) {
+            val room = (down - 48f - (count - 1) * step).coerceAtLeast(0f)
+            for (offset in listOf(room * .5f, 0f, room, room * .25f, room * .75f).distinct()) {
+                val choices = mutableListOf<Anchor>()
+                for (row in 0 until count) {
+                    val y = (24f + offset + row * step) / down
+                    val blocked =
+                        ink.mapNotNull { mark ->
+                                val cx = if (transpose) mark.center.y else mark.center.x
+                                val cy = if (transpose) mark.center.x else mark.center.y
+                                val hx = if (transpose) mark.halfHeight else mark.halfWidth
+                                val hy = if (transpose) mark.halfWidth else mark.halfHeight
+                                val dy = max(0f, abs(cy - y) - hy)
+                                val reach = radius + mark.radius
+                                if (dy >= reach) null
+                                else {
+                                    val extent =
+                                        hx +
+                                            sqrt((reach * reach - dy * dy).coerceAtLeast(0f)) +
+                                            .0001f
+                                    (cx - extent) to (cx + extent)
+                                }
+                            }
+                            .sortedBy { it.first }
+                    var x = 24f / across
+                    val end = 1f - x
+                    fun fill(limit: Float) {
+                        while (x <= min(end, limit)) {
+                            choices += if (transpose) Anchor(y, x) else Anchor(x, y)
+                            x += 48f / across
+                        }
+                    }
+                    for ((start, finish) in blocked) {
+                        fill(start)
+                        x = max(x, finish)
+                    }
+                    fill(end)
+                }
+                if (choices.size >= needed) return choices
+            }
+        }
+    }
+    return null
+}
+
+internal fun roleWorkspace(
+    land: Land,
+    rotation: Int,
+    tilt: Float,
+    marks: List<MapMark>,
+    illustrated: Boolean = false,
+): Float {
     val base = max(170f, 144f / tilt)
     val ink = marks.map { it.rotated(rotation) }
     if (ink.isEmpty()) return base
@@ -183,6 +271,7 @@ internal fun roleWorkspace(land: Land, rotation: Int, tilt: Float, marks: List<M
         val slots = roleSlots((width / 48).toInt(), (width * tilt / 48).toInt())
         if (slots.count { roleInkClearance(it, ink, width) >= 0f } >= capacity) return width
     }
+    if (illustrated && spacedInkSlots(capacity, 218f, 218f * tilt, ink) != null) return 218f
     return base
 }
 

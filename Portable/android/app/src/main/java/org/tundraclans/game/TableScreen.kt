@@ -44,13 +44,15 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
             }
     val skin = skinFor(game, model.prefs)
     val unavailable by model.art.unavailableFirstLight.collectAsState()
+    val missingAtelier by model.art.unavailableAtelier.collectAsState()
+    val series = AtelierSeries.named(skin)
     val painted: PaintedAnchors =
-        remember(land, skin, unavailable) {
+        remember(land, skin, unavailable, missingAtelier) {
             if (skin == FIRST_LIGHT)
                 land.values
                     .filter { it.firstLight.isNotEmpty() && it.id !in unavailable }
                     .associate { it.id to it.firstLight }
-            else emptyMap()
+            else if (series != null) atelierPositions(series, land, missingAtelier) else emptyMap()
         }
     val displayedSites = remember(game.actions, game.board, painted) { markers(game, painted) }
     var selected by
@@ -111,7 +113,15 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
     val tilt = drag.viewport?.tilt ?: 1f
     val roleWidth =
         remember(handLand, rotation, tilt, skin, painted) {
-            handLand?.let { roleWorkspace(it, rotation, tilt, it.visualMarks(skin, painted)) } ?: 0f
+            handLand?.let {
+                roleWorkspace(
+                    it,
+                    rotation,
+                    tilt,
+                    it.visualMarks(skin, painted),
+                    series != null && it.id in painted,
+                )
+            } ?: 0f
         }
     val toolsFrame =
         if (myTurn && !game.finished)
@@ -308,7 +318,7 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                     val sites =
                         remember(displayedSites) { displayedSites.associateBy { it.option.id } }
                     if (!trayVisible && roleAvailable) {
-                        RoleLegend(game.actions, action)
+                        RoleLegend(game.actions, action, model.art, series, game.current)
                     }
                     if (trayVisible)
                         for (opt in game.actions) {
@@ -347,7 +357,13 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    RoleIcon(opt.role, action?.id == opt.id)
+                                    RoleIcon(
+                                        opt.role,
+                                        action?.id == opt.id,
+                                        model.art,
+                                        series,
+                                        game.current,
+                                    )
                                     Text(
                                         w.choiceLabel(opt, sites[opt.id], displayedSites),
                                         color = Paper,
@@ -647,7 +663,13 @@ internal fun TableScreen(model: TableModel, game: Game, room: RoomView?, panel: 
                                 stateDescription = w.site(marker.option, marker)
                             },
                 ) {
-                    RoleIcon(marker.option.role, action?.id == marker.option.id)
+                    RoleIcon(
+                        marker.option.role,
+                        action?.id == marker.option.id,
+                        model.art,
+                        series,
+                        game.current,
+                    )
                     Spacer(Modifier.width(8.dp))
                     Text(w.choiceLabel(marker.option, marker, displayedSites), color = Paper)
                 }

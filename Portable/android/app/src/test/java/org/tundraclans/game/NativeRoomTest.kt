@@ -282,6 +282,60 @@ class NativeRoomTest {
             )
         }
 
+    // Two independent seats can use different local illustrations for the same authoritative
+    // first hand and accepted fisher. Neither local skin choice is serialized or sent as a move.
+    @Test
+    fun separateIllustrationsShareTheSameConfirmedTable() =
+        withServer(seed = "7") { url, room ->
+            val a =
+                NativePrefs(
+                    "en",
+                    TUNDRA,
+                    NEW_DECK,
+                    "woodcut",
+                    false,
+                    false,
+                    false,
+                    true,
+                    "",
+                    false,
+                    false,
+                    tundraSeries = AtelierSeries.Summer,
+                    classicSeries = AtelierSeries.Aurora,
+                )
+            val b = a.copy(tundraSeries = AtelierSeries.Ochre, classicSeries = AtelierSeries.Snow)
+            for (mode in listOf(TUNDRA, CLASSIC)) {
+                val host = room(Disk())
+                val guest = room(Disk())
+                host.open(url, "Cedar", mode, null)
+                guest.open(url, "Ember", mode, host.view.value!!.code)
+                host.view.first { it?.players?.size == 2 }
+                host.command("start")
+                val opening = host.view.value!!.game!!
+                val remote = guest.view.first { it?.game != null }!!.game!!
+                assertEquals(opening.record.toString(), remote.record.toString())
+                assertEquals(if (mode == TUNDRA) "summer" else "aurora", skinFor(opening, a))
+                assertEquals(if (mode == TUNDRA) "ochre" else "snow", skinFor(remote, b))
+                val draft = opening.placements.single { it.cell == Cell(0, -1) && it.rotation == 2 }
+                assertTrue(
+                    runCatching { guest.command("move", draft.move()) }.exceptionOrNull()
+                        is RoomFailure
+                )
+                host.command("move", draft.move())
+                host.command(
+                    "move",
+                    host.view.value!!.game!!.actions.single { it.id == "fisher:0" }.move(),
+                )
+                val accepted = guest.view.first { it?.game?.current == 1 }!!.game!!
+                assertEquals(2, accepted.record.getJSONArray("moves").length())
+                assertEquals(0, accepted.latest.piece!!.connection)
+                assertEquals(2, accepted.latest.rotation)
+                assertEquals(host.view.value!!.game!!.board, accepted.board)
+                host.stop()
+                guest.stop()
+            }
+        }
+
     // Hold a real GET response collected before a POST succeeds. Even when
     // going offline immediately afterwards, its old empty result cannot erase
     // the acknowledged event from durable storage.

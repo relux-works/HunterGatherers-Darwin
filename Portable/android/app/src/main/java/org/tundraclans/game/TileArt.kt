@@ -38,6 +38,7 @@ internal data class Land(
     val special: String,
     val firstLight: Map<Int, Anchor> = emptyMap(),
     val clues: Map<String, List<MapMark>> = emptyMap(),
+    val atelierSites: Map<Int, AtelierSite> = emptyMap(),
 )
 
 internal data class Sprite(val deck: String, val skin: String, val id: String, val side: Int)
@@ -130,6 +131,40 @@ internal fun trailAnchor(slots: List<String>): Anchor {
  * use their own diagram instead of guessing artwork IDs.
  */
 internal class TileArt(private val assets: AssetManager) {
+    private fun document(name: String): JSONObject? =
+        try {
+            assets.open(name).bufferedReader().use { JSONObject(it.readText()) }
+        } catch (_: IOException) {
+            null
+        } catch (_: org.json.JSONException) {
+            null
+        }
+
+    private val atelierAnchors by lazy { document("atelier/anchors.json")?.let(::AtelierAnchors) }
+    private val atelierClues by lazy { document("data/atelier-clues.json")?.let(::PaintedClues) }
+    private val missingAtelier = MutableStateFlow<Set<Pair<String, String>>>(emptySet())
+    val unavailableAtelier = missingAtelier.asStateFlow()
+    private val absentObjects = ConcurrentHashMap.newKeySet<String>()
+    private val objects =
+        object : LruCache<AtelierObject, Bitmap>(4 * 1024 * 1024) {
+            override fun sizeOf(key: AtelierObject, value: Bitmap) = value.allocationByteCount
+        }
+
+    fun objectImage(key: AtelierObject): Bitmap? = objects.get(key)
+
+    fun objectReady(key: AtelierObject) = objectImage(key) != null || key.path in absentObjects
+
+    suspend fun loadObject(key: AtelierObject): Bitmap? =
+        withContext(Dispatchers.Default) {
+            if (key.path in absentObjects) return@withContext null
+            objectImage(key)
+                ?: readAtelier(key.path, key.pixels)?.also { objects.put(key, it) }
+                ?: run {
+                    absentObjects.add(key.path)
+                    null
+                }
+        }
+
     private val clueAtlas: PaintedClues? by lazy {
         try {
             assets.open("data/painted-clues.json").bufferedReader().use {
@@ -241,7 +276,11 @@ internal class TileArt(private val assets: AssetManager) {
                                     }
                                     .orEmpty()
                             else emptyMap(),
-                            clueAtlas?.tile(deck, id).orEmpty(),
+                            clueAtlas?.tile(deck, id).orEmpty() +
+                                (if (deck == NEW_DECK) atelierClues?.tile(deck, id).orEmpty()
+                                else emptyMap()),
+                            if (deck == NEW_DECK) atelierAnchors?.tile(deck, id, features).orEmpty()
+                            else emptyMap(),
                         )
                 }
             }
@@ -257,7 +296,8 @@ internal class TileArt(private val assets: AssetManager) {
         cached(k)?.let {
             return it
         }
-        if (k.skin != "tundra" || k.side <= OVERVIEW) return null
+        if ((k.skin != "tundra" && AtelierSeries.named(k.skin) == null) || k.side <= OVERVIEW)
+            return null
         if (k.side > DETAIL / 2)
             cached(k.copy(side = DETAIL / 2))?.let {
                 return it
@@ -331,7 +371,22 @@ internal class TileArt(private val assets: AssetManager) {
                     "tundra" ->
                         if (key.deck == NEW_DECK) northernPainting(land.id, key.side, assets::open)
                         else trailMap(land, key.side.coerceAtMost(384))
-                    else -> throw IllegalArgumentException("Unknown tile artwork")
+                    else -> {
+                        val series =
+                            requireNotNull(AtelierSeries.named(key.skin)) { "Unknown tile artwork" }
+                        val tile = series.key to land.id
+                        val picture =
+                            if (
+                                key.deck == NEW_DECK &&
+                                    land.atelierSites.isNotEmpty() &&
+                                    series.key in land.clues &&
+                                    tile !in missingAtelier.value
+                            )
+                                readAtelier("${series.key}/${land.id}.svg", key.side)
+                            else null
+                        if (picture == null) missingAtelier.update { it + tile }
+                        picture ?: trailMap(land, key.side.coerceAtMost(384))
+                    }
                 }
             cache.put(key, result)
             result
@@ -340,11 +395,14 @@ internal class TileArt(private val assets: AssetManager) {
     private fun svg(skin: String, id: String, side: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         assets.open("classic/$skin/$id.svg").use { input ->
-            val svg = SVG.getFromInputStream(input)
-            svg.renderToCanvas(Canvas(bitmap), RectF(0f, 0f, side.toFloat(), side.toFloat()))
+            SVG.getFromInputStream(input)
+                .renderToCanvas(Canvas(bitmap), RectF(0f, 0f, side.toFloat(), side.toFloat()))
         }
         return bitmap
     }
+
+    private fun readAtelier(path: String, side: Int): Bitmap? =
+        renderAtelier(side) { assets.open("atelier/$path") }
 
     private fun trailMap(land: Land, n: Int): Bitmap {
         val result = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)

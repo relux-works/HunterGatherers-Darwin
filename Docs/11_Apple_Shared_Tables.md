@@ -56,6 +56,8 @@ The app links LiveKit Swift 2.21.0. Its WebRTC and FFI binary frameworks downloa
 
 In **Native Apple game**, select **full** and choose the game host. The default `macos-26` runs gameplay on Apple silicon. Choose `macos-26-intel` to exercise the same Mac windows and iPhone/iPad simulations on Intel. The QA ZIP name identifies the included slices. On either host, the optimized checks require a universal Mac app (arm64 and x86_64) and an arm64 iPhoneOS build. The separate voice qualification always uses Apple silicon and must also pass for a full result. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
+For a Sequoia compatibility run, choose `macos-15-intel`. The ordinary game job opens the real Mac app on macOS 15 using Xcode 26.3 and runs its iPhone and iPad simulations with that toolchain. This covers the older native presentation alongside the same turn, accessibility and save checks. Its optimized release and device builds continue to run on Tahoe Intel, and voice remains on Tahoe Apple silicon. This choice uses the existing three jobs. [Intel Sequoia Xcode and simulator inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md) · [Apple Xcode compatibility](https://developer.apple.com/xcode/system-requirements)
+
 ```sh
 .scripts/apple/check-mac.sh macos
 .scripts/apple/check-mac.sh ios-test

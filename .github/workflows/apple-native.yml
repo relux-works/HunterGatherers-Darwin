@@ -8,9 +8,9 @@ on:
         options: [full, voice, browser]
         default: full
       game_host:
-        description: macOS runner for gameplay and optimized builds
+        description: macOS gameplay host (optimized builds use Tahoe)
         type: choice
-        options: [macos-26, macos-26-intel]
+        options: [macos-26, macos-26-intel, macos-15-intel]
         default: macos-26
 
 permissions:
@@ -19,8 +19,8 @@ permissions:
 jobs:
   apple:
     if: ${{ inputs.qualification == 'full' }}
-    runs-on: ${{ inputs.game_host == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: ${{ inputs.game_host == 'macos-26-intel' && 210 || 90 }}
+    runs-on: ${{ inputs.game_host == 'macos-15-intel' && 'macos-15-intel' || inputs.game_host == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: ${{ (inputs.game_host == 'macos-26-intel' || inputs.game_host == 'macos-15-intel') && 210 || 90 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,6 +28,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
+      - name: Select Xcode 26.3 for the Intel compatibility run
+        if: ${{ inputs.game_host == 'macos-15-intel' }}
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: |
+          xcodebuild -version | grep -Fx 'Xcode 26.3'
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
       - name: Test Northern preview generation with macOS sips
         run: python3 .scripts/apple/test-northern-previews.py -v
       - name: Install pinned project generators
@@ -61,7 +68,7 @@ jobs:
         run: .scripts/apple/check-mac.sh ios-test
       - name: Rotate a staged local tile on a fresh iPad Simulator
         if: ${{ !cancelled() && steps.mac_build.outcome == 'success' }}
-        timeout-minutes: ${{ inputs.game_host == 'macos-26-intel' && 30 || 12 }}
+        timeout-minutes: ${{ (inputs.game_host == 'macos-26-intel' || inputs.game_host == 'macos-15-intel') && 30 || 12 }}
         run: .scripts/apple/check-mac.sh ipad-test
       - name: Build and verify standalone iPhone Simulator app ZIP
         id: sim_zip
@@ -142,7 +149,7 @@ jobs:
   optimized:
     name: Optimized Apple builds
     if: ${{ inputs.qualification != 'voice' && inputs.qualification != 'browser' }}
-    runs-on: ${{ inputs.game_host == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ (inputs.game_host == 'macos-26-intel' || inputs.game_host == 'macos-15-intel') && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

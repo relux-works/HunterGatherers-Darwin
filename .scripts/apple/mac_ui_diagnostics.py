@@ -13,6 +13,7 @@ PROCESSES = {
     "test-runner": {"app-macos-visual-tests-Runner", "xctest", "XCTRunner", "testmanagerd", "XCUIAutomationAgent"},
     "system-accessibility": {"AXUIServer", "AccessibilityUIServer", "AXVisualSupportAgent"},
     "window-server": {"WindowServer"},
+    "system-icon-agent": {"iconservicesagent"},
     "system-ui": {"tccd", "CoreServicesUIAgent", "SecurityAgent", "UserNotificationCenter"},
 }
 MODULES = {
@@ -21,6 +22,7 @@ MODULES = {
     "accessibility": {"AXCoreUtilities", "AXRuntime", "Accessibility", "HIServices"},
     "appkit": {"AppKit"}, "swiftui": {"SwiftUI", "SwiftUICore", "AttributeGraph"},
     "graphics": {"CoreGraphics", "QuartzCore", "CoreUI", "ImageIO", "Metal", "SkyLight"},
+    "icon-rendering": {"IconServices", "RenderBox"},
     "run-loop": {"CoreFoundation", "Foundation", "libdispatch.dylib", "libsystem_kernel.dylib"},
     "runtime": {"libswiftCore.dylib", "libsystem_pthread.dylib", "libsystem_c.dylib", "libobjc.A.dylib"},
 }
@@ -51,7 +53,10 @@ def frames(thread, images):
         image = images[index] if type(index) is int and 0 <= index < len(images) else None
         tag = category(image.get("name") if isinstance(image, dict) else None, MODULES)
         symbol = frame.get("symbol") if isinstance(frame, dict) else None
-        if isinstance(symbol, str):
+        if (isinstance(image, dict) and image.get("name") == "Metal" and
+                symbol == "+[MTLLoader sliceIDForDevice:legacyDriverVersion:airntDriverVersion:]"):
+            tag = "metal-slice-lookup"
+        elif isinstance(symbol, str):
             tag = next((hint for hint, needles in FRAME_HINTS.get(tag, {}).items()
                         if any(needle in symbol[:1024] for needle in needles)), tag)
         if not result or tag != result[-1]:

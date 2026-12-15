@@ -49,6 +49,29 @@ class MacCrashEvidenceTests(unittest.TestCase):
                     "exception": "EXC_CRASH", "signal": "SIGABRT", "termination": "SIGNAL",
                     "main": ["appkit-menu"], "fault": ["game-artwork", "other"]}])
 
+    # Only the named system process and the exact Metal method from runner-images #14751
+    # identify its icon-rendering signature. Unrelated graphics failures keep generic labels.
+    def test_icon_service_signature(self):
+        method = "+[MTLLoader sliceIDForDevice:legacyDriverVersion:airntDriverVersion:]"
+        crash = json.loads(fixture("iconservicesagent").split("\n", 1)[1])
+        crash["usedImages"] = [{"name": "Metal"}, {"name": "RenderBox"}, {"name": "IconServices"}]
+        crash["threads"][1]["frames"] = [{"imageIndex": 0, "symbol": method},
+                                          {"imageIndex": 1, "symbol": PRIVATE}, {"imageIndex": 2}]
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            for name, symbol, image, process, expected in [
+                ("iconservicesagent", method, "Metal", "system-icon-agent", "metal-slice-lookup"),
+                ("iconservicesagent-extra", method + PRIVATE, "Metal", "other", "graphics"),
+                ("TundraClans", method, "TundraClans", "game", "game"),
+            ]:
+                crash["procName"] = name
+                crash["usedImages"][0]["name"] = image
+                crash["threads"][1]["frames"][0]["symbol"] = symbol
+                (folder / NAME).write_text(json.dumps(crash))
+                result = collect(folder)[0]
+                self.assertEqual(result["process"], process)
+                self.assertEqual(result["fault"], [expected, "icon-rendering"])
+
     # Truncated, oversized, malformed and non-report input has a fixed result and cannot perturb a test verdict.
     def test_bad_input_and_limits(self):
         with tempfile.TemporaryDirectory() as root:

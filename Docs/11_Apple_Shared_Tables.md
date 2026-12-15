@@ -54,6 +54,8 @@ The app links LiveKit Swift 2.21.0. Its WebRTC and FFI binary frameworks downloa
 
 ## Verify the app
 
+In **Native Apple game**, select **full** and choose the game host. The default `macos-26` runs gameplay on Apple silicon. Choose `macos-26-intel` to exercise the same Mac windows and iPhone/iPad simulations on Intel. The QA ZIP name identifies the included slices. On either host, the optimized checks require a universal Mac app (arm64 and x86_64) and an arm64 iPhoneOS build. The separate voice qualification always uses Apple silicon and must also pass for a full result. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
 ```sh
 .scripts/apple/check-mac.sh macos
 .scripts/apple/check-mac.sh ios-test

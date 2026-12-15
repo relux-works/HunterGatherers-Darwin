@@ -7,6 +7,11 @@ on:
         type: choice
         options: [full, voice, browser]
         default: full
+      game_host:
+        description: macOS runner for gameplay and optimized builds
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
 
 permissions:
   contents: read
@@ -14,7 +19,7 @@ permissions:
 jobs:
   apple:
     if: ${{ inputs.qualification == 'full' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.game_host == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,7 +142,7 @@ jobs:
   optimized:
     name: Optimized Apple builds
     if: ${{ inputs.qualification != 'voice' && inputs.qualification != 'browser' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.game_host == 'macos-26-intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -137,7 +137,27 @@ final class NativeTilePlacementUITests: XCTestCase {
         drag(midpoint(hand), cellPoint(bad))
         wait(status, location(bad, initialAngle))
         drag(cellPoint(bad), cellPoint(good))
+        #if os(iOS)
+        let target = location(good, initialAngle)
+        let condition = NSPredicate(format: "label CONTAINS[c] %@ OR value CONTAINS[c] %@", target, target)
+        let reached = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: condition, object: status)], timeout: 15)
+        guard reached == .completed else {
+            if reached == .timedOut {
+                // All observations happen after the original hard deadline. No repeat gesture or UI-tree dump.
+                let report = try? status.snapshot()
+                let board = try? canvas.snapshot().frame
+                let box = try? element("board.preview").snapshot().frame
+                let state = LocalDraftWitness.status(value: report?.value as? String, label: report?.label,
+                    from: options[bad], to: options[good], angle: initialAngle)
+                let picture = LocalDraftWitness.picture(board: board, box: box, side: side, from: options[bad], to: options[good])
+                XCTContext.runActivity(named: "Local redrag after timeout: status " + state + ", preview " + picture) { _ in }
+            }
+            XCTFail("The physical redrag did not reach the requested square and angle within 15 seconds.")
+            return
+        }
+        #else
         wait(status, location(good, initialAngle))
+        #endif
         for _ in 0..<3 where !confirm.isEnabled { press(button("board.preview.right")) }
         XCTAssertTrue(confirm.isEnabled)
         let drop = cellPoint(good).screenPoint
@@ -277,6 +297,33 @@ final class NativeTilePlacementUITests: XCTestCase {
         XCTAssertTrue(visible("board.tile.0.0").waitForExistence(timeout: 15))
     }
 
+    #if os(iOS)
+    // A picture can move while the logical draft stays on the starting cell; a post-deadline
+    // target reading is also distinct from success. Output contains fixed categories only.
+    func testRedragFailureEvidence() {
+        let start = (0, -1), end = (0, 1)
+        func state(_ value: String?, _ label: String? = nil) -> String {
+            LocalDraftWitness.status(value: value, label: label, from: start, to: end, angle: 0)
+        }
+        XCTAssertEqual(state("(0, -1), 0°"), "source-same-angle")
+        XCTAssertEqual(state("(0, 1), 0°"), "target-same-angle")
+        XCTAssertEqual(state(nil, "(0, 1), 270°"), "target-different-angle")
+        XCTAssertEqual(state("(1, 0), 0°"), "another-cell-same-angle")
+        XCTAssertEqual(state("", "Drag to a neighboring space, or tap one."), "unstaged")
+        XCTAssertEqual(state("(0, 1), 0° extra"), "unreported")
+        XCTAssertEqual(state(nil), "unavailable")
+        let board = CGRect(x: 10, y: 30, width: 400, height: 500)
+        func picture(_ box: CGRect?) -> String {
+            LocalDraftWitness.picture(board: board, box: box, side: 100, from: start, to: end)
+        }
+        XCTAssertEqual(picture(CGRect(x: 160, y: 330, width: 100, height: 100)), "source-projection")
+        XCTAssertEqual(picture(CGRect(x: 160, y: 130, width: 100, height: 100)), "target-projection")
+        XCTAssertEqual(picture(CGRect(x: 160, y: 230, width: 100, height: 100)), "elsewhere")
+        XCTAssertEqual(picture(board), "unmeasured")
+        XCTAssertEqual(picture(nil), "unmeasured")
+    }
+    #endif
+
     @MainActor private func awaitNewHand(in app: XCUIApplication, hand: XCUIElement, press: (XCUIElement) -> Void) {
         // macOS may duplicate both dialog choices in the Touch Bar. Only the visible pair
         // inside a real application window is eligible for this disposable-profile approval.
@@ -350,3 +397,34 @@ final class NativeTilePlacementUITests: XCTestCase {
     }
 
 }
+
+
+#if os(iOS)
+// Only the four legal opening-space coordinates and quarter turns can produce named outcomes.
+private enum LocalDraftWitness {
+    static func status(value: String?, label: String?, from: (Int, Int), to: (Int, Int), angle: Int) -> String {
+        if value == nil && label == nil { return "unavailable" }
+        for cell in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
+            for turn in [0, 90, 180, 270] {
+                let position = "(\(cell.0), \(cell.1)), \(turn)°"
+                guard value == position || label == position else { continue }
+                let location = cell == from ? "source" : (cell == to ? "target" : "another-cell")
+                return location + (turn == angle ? "-same-angle" : "-different-angle")
+            }
+        }
+        if (value ?? "").isEmpty && label?.hasPrefix("Drag to a neighboring space") == true { return "unstaged" }
+        return "unreported"
+    }
+
+    static func picture(board: CGRect?, box: CGRect?, side: CGFloat, from: (Int, Int), to: (Int, Int)) -> String {
+        guard let board, let box, !board.isEmpty, !box.isEmpty, side.isFinite, side > 0,
+              (0.5...1.5).contains(box.width / side), (0.5...1.5).contains(box.height / side) else { return "unmeasured" }
+        func covers(_ cell: (Int, Int)) -> Bool {
+            box.contains(CGPoint(x: board.midX + CGFloat(cell.0)*side, y: board.midY - CGFloat(cell.1)*side))
+        }
+        if covers(from) { return "source-projection" }
+        if covers(to) { return "target-projection" }
+        return "elsewhere"
+    }
+}
+#endif

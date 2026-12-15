@@ -318,6 +318,31 @@ struct GameBoardStateTests {
         #expect(cold.matchArtworkCatalog == nil && cold.appearance(for: nil) == .trailMap)
     }
 
+    // A cold launch, a historic 95-tile table and a visual map on a different ruleset
+    // must not replace the player's chosen New Horizons illustration.
+    @MainActor @Test
+    func illustratedEditionsRememberTheirOwnRulesetAndMap() {
+        let preferences = InMemoryPreferencesStore()
+        let local = UI.GameBoard.GameBoardState(preferences: preferences)
+        local.prepareArtwork(for: .tundra, catalog: .new)
+        #expect(local.tileSkin == .northern)
+        local.tileSkin = .snow
+        local.prepareArtwork(for: .classic, catalog: .new)
+        #expect(local.tileSkin == .raster)
+        local.tileSkin = .ochre
+        local.renderMode = .skeleton
+        local.prepareArtwork(for: .classic, catalog: .legacy)
+        #expect(local.appearance(for: .legacy) == .firstLight)
+        let resumed = UI.GameBoard.GameBoardState(preferences: preferences)
+        resumed.prepareArtwork(for: .tundra, catalog: .new)
+        #expect(resumed.appearance(for: .new) == .modern(.snow))
+        resumed.prepareArtwork(for: .classic, catalog: .new)
+        #expect(resumed.tileSkin == .ochre && resumed.appearance(for: .new) == .trailMap)
+        #expect(TileSkin.sharedSkin("aurora", tundra: false) == .aurora)
+        #expect(TileSkin.sharedSkin("automatic", tundra: true) == .northern)
+        #expect(TileSkin.sharedSkin("automatic", tundra: false) == .raster)
+    }
+
     @Test
     @MainActor
     func defaultsToRasterWithoutOverridingSavedArtwork() {

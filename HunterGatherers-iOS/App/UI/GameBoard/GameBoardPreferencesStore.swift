@@ -65,6 +65,7 @@ enum GameBoardPreferenceKey: String {
     case tileSkin
     case ancientTileStyle
     case lastArtworkRuleset, classicTileSkin, tundraTileSkin
+    case classicRenderMode, tundraRenderMode
     case sharedRuleset = "tundra.apple.ruleset"
     case lastMoveHighlightMode
     case hideMyLastMoveHighlights

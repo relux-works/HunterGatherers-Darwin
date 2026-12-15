@@ -36,6 +36,7 @@ The check builds a fresh website and a small executable using the production Swi
 | Node.js and Python | Run `npm run build` then `python3 scripts/package.py` from `Portable/` for the PWA and standalone host archives. [Web build and verification](Portable/README.md) |
 | Android Gradle wrapper | From `Portable/android/`, `./gradlew :app:assembleQa :app:bundleRelease` produces the installable QA APK and release App Bundle under `app/build/outputs/`. [Native Android](Portable/android/README.md) |
 | Swift, xcgen and Xcode | `.scripts/apple/check-mac.sh preflight` generates the Apple project and runs package tests. The macOS and iOS checks retain build and test outputs in `.temp/apple/`. [Apple build guide](Docs/11_Apple_Shared_Tables.md) |
+| Apple seasonal vector artwork | `python3 .scripts/apple/atelier-assets.py` prepares `.temp/apple/Atelier.xcassets` from the supplied originals in `Portable/atelier`. Project generation runs it automatically. |
 | Apple artwork geometry | `node .scripts/apple/painted-clues.mjs --check` verifies the bundled clue footprints used by the local and shared boards. [Regeneration and native checks](Docs/Apple_Painted_Clues.md) |
 | Apple voice qualification | On Apple silicon, select **browser** in the manual native workflow to test the synthetic source and silence with the pinned Playwright shell. **voice** also verifies the native iPhone listener. After browser setup, run `.scripts/apple/check-mac.sh ios-voice` for the local simulator. [Setup, requirements and reported evidence](Docs/Apple_Voice_Qualification.md) |
 
@@ -93,6 +94,7 @@ covering every tile definition ID in `Specs/tile_db_new.json` (97 today).
 | `Woodcut` | `TILES_RASTER` | The same illustrated art, pre-rendered to PNG at 384/768/1152 pixels |
 | `Northern paintings` | `TILES_TUNDRA` | The project’s original northern terrain, exported from the shared portable renderer |
 | `Scout Marks` | `TILES_DEBUG_SVG1` | Flat diagram with edge-slot labels; useful for topology debugging |
+| Amber Valley · Red Ochre · First Snow · Polar Night | `Atelier/summer` · `Atelier/ochre` · `Atelier/snow` · `Atelier/aurora` | Four original landscapes with matching clan figures and regional wildlife |
 
 Choose **Table settings → Tile artwork** to switch skins or select the diagrammatic map. **HG Classic** can play either **Ancient Trails** (95 definitions) or **New Horizons** (97). Each save carries its original setup. Ancient Trails opens with **First Light**, an illustrated set for its own 95 tiles. Choose **Trail Map** to use the original diagrams. Its artwork preference is independent of New Horizons and Tundra Clans. `TileSkin` maps stored selections to the asset catalog.
 

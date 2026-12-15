@@ -663,14 +663,9 @@ extension UI.GameBoard {
 	                            in: &layer,
 	                            tileSize: tileSize * zoom,
 	                            renderRotationAngle: renderRotationAngle,
-	                            topology: state.topology
+	                            topology: state.topology, winterCamp: camps.contains(coordinate)
 	                        )
 	                        
-	                        if camps.contains(coordinate) {
-	                            let side = tileSize * zoom
-	                            let outline = CGRect(x:center.x - side/2 + 2, y:center.y - side/2 + 2, width:max(1,side-4), height:max(1,side-4))
-	                            layer.stroke(Path(roundedRect:outline,cornerRadius:3), with:.color(.orange), lineWidth:2)
-	                        }
 	                        var shouldDrawDebug: Bool
 	                        switch state.featureOverlayMode {
 	                        case .hidden: shouldDrawDebug = false
@@ -899,6 +894,8 @@ extension UI.GameBoard {
 	                    highlights: state.meepleHighlights,
                         highlightedRole: highlightedRole,
                         displayAnchors: appearance.anchors(for: tile.definition),
+                        skin: appearance.atelierSites(for: tile.definition) != nil ? appearance.atelier : nil,
+                        color: state.players.indices.contains(player) ? state.players[player].id : nil,
                         obstacles: roleObstacles(at: state.meepleHighlights.tileCoordinate),
                         paintedRegions: visiblePaintedRegions(in: CGRect(origin: .zero, size: boardSize)),
                         revision: revision,
@@ -2073,7 +2070,7 @@ extension UI.GameBoard {
 	            in context: inout GraphicsContext,
 	            tileSize: CGFloat,
 	            renderRotationAngle: Angle? = nil,
-	            topology: TopologySnapshot? = nil
+	            topology: TopologySnapshot? = nil, winterCamp: Bool = false
 	        ) {
             let scale = max(0.5, tileSize / self.tileSize)
             let rect = CGRect(x: center.x - tileSize / 2, y: center.y - tileSize / 2, width: tileSize, height: tileSize)
@@ -2097,6 +2094,15 @@ extension UI.GameBoard {
                 )
             }
             
+            if winterCamp {
+                if let overlay = appearance.campOverlay(for: tile.definition) {
+                    context.draw(overlay, in: rect)
+                } else {
+                    context.stroke(Path(roundedRect: rect.insetBy(dx: 2, dy: 2), cornerRadius: 3),
+                                   with: .color(.orange), lineWidth: 2)
+                }
+            }
+
             // Common Overlays (Meeples, Anchors)
             // In Asset mode, we might not need connection lines, but anchors/meeples are needed.
             // Let's draw visual anchors and occupants on top of assets too.
@@ -2167,7 +2173,8 @@ extension UI.GameBoard {
             guard let family = appearance.clueFamily, let art = CampPaintedClues.bundled else { return [] }
             return state.tiles.flatMap { item -> [CGRect] in
                 let rect = tileRect(item.coordinate)
-                guard viewport.intersects(rect) else { return [] }
+                guard viewport.intersects(rect),
+                      appearance.atelier == nil || appearance.atelierSites(for: item.tile.definition) != nil else { return [] }
                 return art.regions(family, tile: item.tile.definition.id, rotation: item.tile.instance.rotation.rawValue, in: rect)
             }
         }
@@ -2192,11 +2199,25 @@ extension UI.GameBoard {
                 return CampFeatureMarker.settled(for: point, in: rect, diameter: max(14, 17 * scale) + spread,
                                                  containsArtwork: protected, painted: painted)
             }
+            let illustratedSites = appearance.atelierSites(for: tile.definition)
+            func drawFigure(_ occupant: PieceOccupant, connection: Int?) -> Bool {
+                guard let connection, let site = illustratedSites?[connection] else { return false }
+                let role: String
+                switch occupant.piece {
+                case .hut: role = "hut"
+                case .tribeMember(.lying): role = "hunter"
+                case .tribeMember(.standing): role = site.type.isRiver ? "fisher" : "gatherer"
+                }
+                guard let figure = appearance.figure(role: role, color: occupant.player) else { return false }
+                context.draw(figure, in: site.frame(in: rect, rotation: tile.instance.rotation.rawValue))
+                return true
+            }
             for selection in selections {
                 let fallbackConnectionID = selection.fallbackConnectionID
                 let terrain = topology.features[selection.featureID]?.type
 
                 for occupant in selection.occupantsPlacedOnTile {
+                    if drawFigure(occupant, connection: occupant.placement?.connectionID ?? fallbackConnectionID) { continue }
                     let anchor = anchorForOccupant(
                         occupant,
                         fallbackConnectionID: fallbackConnectionID,
@@ -2215,6 +2236,10 @@ extension UI.GameBoard {
                     draw(occupants: [occupant], terrain: terrain, at: token, scale: scale, in: &context)
                 }
 
+                if let only = selection.occupantsWithoutPlacement.first,
+                   selection.occupantsWithoutPlacement.count == 1, drawFigure(only, connection: fallbackConnectionID) {
+                    continue
+                }
                 if !selection.occupantsWithoutPlacement.isEmpty {
                     let anchor = anchorForOccupant(
                         selection.occupantsWithoutPlacement[0],

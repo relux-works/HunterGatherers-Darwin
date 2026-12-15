@@ -54,6 +54,11 @@ final class VisualLocalWindowTests: XCTestCase {
         try attachWindow(app, after: "local.entry", named: platform + "-home")
         choose("local.entry")
         try attachWindow(app, after: "local.start", named: platform + "-local-setup")
+        #if os(iOS)
+        let tundraRules = app.buttons["rules.tundra"].firstMatch
+        for _ in 0..<4 where !tundraRules.isHittable { app.swipeUp() }
+        #endif
+        choose("rules.tundra")
         // Read the first actual profile from the form. A clan’s display name is independent
         // of its piece color, and both must survive starting the match.
         func clanName(at index: Int) throws -> String {
@@ -103,6 +108,39 @@ final class VisualLocalWindowTests: XCTestCase {
         #endif
         choose("board.settings")
         try attachWindow(app, after: "board.settings.title", named: platform + "-settings")
+        // The native menu must repaint a real, already-played board and preserve its previous preference.
+        #if os(macOS)
+        let art = app.windows.descendants(matching: .any).matching(identifier: "board.settings.art").firstMatch
+        #else
+        let art = app.descendants(matching: .any).matching(identifier: "board.settings.art").firstMatch
+        #endif
+        XCTAssertTrue(art.waitForExistence(timeout: 12))
+        let original = try XCTUnwrap(art.value as? String)
+        func selectArtwork(_ title: String) {
+            let ready = NSPredicate(format: "isEnabled == true AND isHittable == true")
+            expectation(for: ready, evaluatedWith: art)
+            waitForExpectations(timeout: 12)
+            #if os(macOS)
+            art.click()
+            let choice = app.menus.menuItems[title].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 12))
+            choice.click()
+            #else
+            art.tap()
+            let choice = app.buttons[title].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 12))
+            choice.tap()
+            #endif
+            expectation(for: NSPredicate(format: "value == %@", title), evaluatedWith: art)
+            waitForExpectations(timeout: 12)
+        }
+        selectArtwork("Polar Night")
+        choose("board.settings.close")
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: art)
+        waitForExpectations(timeout: 12)
+        try attachWindow(app, after: "board.hand", named: platform + "-atelier-aurora")
+        choose("board.settings")
+        selectArtwork(original)
         choose("board.settings.close")
         choose("board.history")
         let entry = visibleText("board.history.event", containing: ["Placed a land tile", firstClan])

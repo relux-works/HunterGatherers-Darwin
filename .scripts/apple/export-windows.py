@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-LOCAL = {"home", "local-setup", "first-turn", "settings", "chronicle"}
+LOCAL = {"home", "local-setup", "first-turn", "settings", "chronicle", "atelier-aurora"}
 GESTURE = {"local-draft", "local-follower", "ancient-first-light", "ancient-trail-map"}
 SHARED = {"shared-setup", "shared-board", "shared-mismatch", "shared-draft", "shared-committed", "shared-follower", "shared-chat"}
 IPAD = {"portrait-draft", "landscape-draft", "landscape-follower"}

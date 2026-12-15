@@ -7,6 +7,8 @@ extension UI.GameBoard.BoardView {
         let highlights: MeepleHighlights
         let highlightedRole: String?
         let displayAnchors: [Int:VisualAnchor]
+        var skin: TileSkin? = nil
+        var color: PlayerColor? = nil
         let obstacles: [CGRect]
         let paintedRegions: [CGRect]
         let revision: Int
@@ -68,7 +70,7 @@ extension UI.GameBoard.BoardView {
                                 anchor: anchor, marker: marker, rect: baseRect, connections: connections,
                                 active: hoveredSite == site.id || focusedSite == site.id || highlightedRole != nil)
                             FeatureMenu(
-                                actions: site.choices, diameter: diameter, inventory: inventory,
+                                actions: site.choices, diameter: diameter, skin: skin, color: color, inventory: inventory,
                                 coordinate: highlights.tileCoordinate,
                                 index: index, total: sites.count, siteID: site.id, revision: revision, current: current, picker: $sitePicker,
                                 onPlaceMeeple: onPlaceMeeple, onPlaceHut: onPlaceHut
@@ -129,6 +131,8 @@ extension UI.GameBoard.BoardView {
         private struct FeatureMenu: View {
             let actions: [MeepleHighlights.AnchorHighlight]
             let diameter: CGFloat
+            let skin: TileSkin?
+            let color: PlayerColor?
             let inventory: PlayerInventory?
             let coordinate: Coordinate
             let index: Int
@@ -165,16 +169,16 @@ extension UI.GameBoard.BoardView {
                                    value: CampStyle.text(locale, "Site \(index+1) of \(total)", "Участок \(index+1) из \(total)"),
                                    choices: rows, picker: $picker, current: { current(nil) }, choose: { id in
                     if let choice = options.first(where: { $0.id == id }) { apply(choice) }
-                }) { CampFollowerMarker.badge(for: options, diameter: diameter) }
+                }) { CampFollowerMarker.badge(for: options, diameter: diameter, skin: skin, color: color) }
             }
         }
     }
 }
 
 extension CampFollowerMarker {
-    @MainActor static func badge(for choices: [Choice], diameter: CGFloat) -> some View {
+    @MainActor static func badge(for choices: [Choice], diameter: CGFloat, skin: TileSkin? = nil, color: PlayerColor? = nil) -> some View {
         CampRoleBadgeGlyphs(roles: choices.map(code), diameter: diameter, singleSide: diameter * 0.62) {
-            CampRoleGlyph(role: $0)
+            CampArtworkRoleGlyph(skin: skin, role: $0, color: color)
         }
         .foregroundStyle(CampStyle.gold).background(CampStyle.night, in: Circle())
         .overlay(Circle().strokeBorder(CampStyle.gold, lineWidth: 1.6))

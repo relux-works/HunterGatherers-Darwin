@@ -22,14 +22,24 @@ struct SharedTableScreen: View {
     @State private var invitationText = ""
     @State private var pinned: TablePoint?
     @State private var focusedPoint: TablePoint?
-    @AppStorage("tundra.shared.skin") private var skin = "automatic"
+    @AppStorage("tundra.shared.skin") private var earlierSkin = "automatic"
+    @AppStorage("tundra.shared.skin.hg-classic") private var classicSkin: String?
+    @AppStorage("tundra.shared.skin.tundra-clans") private var tundraSkin: String?
+
+    private var skin: Binding<String> {
+        let tundra = (model.table?.mode ?? model.mode) == .tundra
+        return Binding(get: { (tundra ? tundraSkin : classicSkin) ?? earlierSkin },
+                       set: { if tundra { tundraSkin = $0 } else { classicSkin = $0 } })
+    }
     @AppStorage("tundra.shared.language") private var language = "system"
     @Environment(\.locale) private var systemLocale
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var displayLocale: Locale { language == "system" ? systemLocale : Locale(identifier: language) }
+
     private func words(_ en: String, _ ru: String) -> String {
-        CampStyle.text(language == "system" ? systemLocale : Locale(identifier: language), en, ru)
+        CampStyle.text(displayLocale, en, ru)
     }
 
     var body: some View {
@@ -61,7 +71,7 @@ struct SharedTableScreen: View {
                                 })
                         } else if let game = room.projection {
                             SharedNativeBoard(
-                                model: model, room: room, game: game, skin: skin, definitions: tileDefinitions, focus: $focusedPoint
+                                model: model, room: room, game: game, skin: skin.wrappedValue, definitions: tileDefinitions, focus: $focusedPoint
                             ) { point in
                                 pinned = point
                                 segment = 1
@@ -379,11 +389,21 @@ struct SharedTableScreen: View {
                     Text("Winter camps apply only to Tundra Clans. HG Classic preserves the original rules.")
                 }
                 Section("Appearance") {
-                    Picker("Tile artwork", selection: $skin) {
+                    Picker("Tile artwork", selection: skin) {
                         Text("Match theme").tag("automatic")
                         Text("Northern paintings").tag("tundra")
                         ForEach(TileSkin.allCases.filter { $0 != .northern }) { x in
-                            Text(LocalizedStringKey(x.displayName)).tag(x.rawValue)
+                            Text(verbatim: x.title(displayLocale)).tag(x.rawValue)
+                        }
+                    }
+                    .accessibilityIdentifier("shared.settings.art")
+                    if let chosen = TileSkin(rawValue: skin.wrappedValue), chosen.isAtelier {
+                        HStack(spacing: 14) {
+                            if let artwork = CampTileAppearance.modern(chosen).image(for: "START_01") {
+                                artwork.resizable().scaledToFit().frame(width: 64, height: 64)
+                                    .clipShape(RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
+                            }
+                            AtelierWildlifeKey(skin: chosen)
                         }
                     }
                     Picker("Language", selection: $language) {
@@ -427,6 +447,8 @@ private struct TableCampfire: View {
     @State private var keyboardVisible = false
     #endif
     private var cannotSend: Bool { !model.conversationReady || model.sendingMessage || model.pendingMessage != nil }
+    private var displayLocale: Locale { language == "system" ? systemLocale : Locale(identifier: language) }
+
     private func words(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
     private var visibleMessages: [TableChatEvent] { model.messages.filter { !hiddenMembers.contains($0.memberId) } }
 

@@ -14,6 +14,8 @@ public enum TileSkin: String, CaseIterable, Identifiable, Sendable {
     case illustrated = "Illustrated"
     case schematic = "Schematic"
 
+    case summer, ochre, snow, aurora
+
     public static let fallback: TileSkin = .raster
 
     public var id: String { rawValue }
@@ -25,6 +27,10 @@ public enum TileSkin: String, CaseIterable, Identifiable, Sendable {
         case .northern: return "Northern paintings"
         case .illustrated: return "Living Ink"
         case .schematic: return "Scout Marks"
+        case .summer: return "Amber Valley"
+        case .ochre: return "Red Ochre"
+        case .snow: return "First Snow"
+        case .aurora: return "Polar Night"
         }
     }
 
@@ -35,6 +41,7 @@ public enum TileSkin: String, CaseIterable, Identifiable, Sendable {
         case .illustrated: return "TILES_ILLUSTRATED"
         case .raster: return "TILES_RASTER"
         case .schematic: return "TILES_DEBUG_SVG1"
+        case .summer, .ochre, .snow, .aurora: return "Atelier/" + rawValue
         }
     }
 

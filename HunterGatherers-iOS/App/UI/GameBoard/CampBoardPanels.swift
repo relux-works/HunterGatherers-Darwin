@@ -41,11 +41,12 @@ extension UI.GameBoard {
                                     .font(.body.weight(.semibold)).accessibilityHidden(true)
                                 if catalog == .new {
                                     Picker(t("Tile artwork", "Оформление тайлов"), selection: artwork) {
-                                        ForEach(TileSkin.allCases) { skin in Text(skinName(skin)).tag(skin.rawValue) }
+                                        ForEach(TileSkin.allCases) { skin in Text(verbatim: skin.title(locale)).tag(skin.rawValue) }
                                         Text(t("Trail Map", "Карта троп")).tag("map")
                                     }
                                     .labelsHidden().pickerStyle(.menu)
                                     .accessibilityLabel(t("Tile artwork", "Оформление тайлов"))
+                                    .accessibilityValue(Text(verbatim: state.renderMode == .skeleton ? t("Trail Map", "Карта троп") : state.tileSkin.title(locale)))
                                     .accessibilityIdentifier("board.settings.art")
                                 } else if catalog == .legacy {
                                     CampAncientStylePicker(style: $state.ancientTileStyle, identifier: "board.settings.art")
@@ -55,6 +56,7 @@ extension UI.GameBoard {
                             }
                             Spacer(minLength: 0)
                         }
+                        if let skin = state.appearance(for: catalog).atelier { AtelierWildlifeKey(skin: skin) }
                         Divider().overlay(CampStyle.line)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(t("Highlight recent moves", "Подсветка последних ходов"))
@@ -173,14 +175,7 @@ extension UI.GameBoard {
             }
         }
 
-        private func skinName(_ skin: TileSkin) -> String {
-            switch skin {
-            case .raster: return t("Woodcut", "Гравюра")
-            case .illustrated: return t("Living Ink", "Живые чернила")
-            case .schematic: return t("Scout Marks", "Знаки разведчика")
-            case .northern: return t("Northern paintings", "Северная живопись")
-            }
-        }
+
     }
 
     /// Use the same starting landscape for every style so players can compare the illustration itself.

@@ -17,7 +17,8 @@ class QualificationTests(unittest.TestCase):
     def test_painted_clues_are_sealed_on_both_platforms(self):
         source = verify["ROOT"]
         originals = ["Specs/tile_db.json", "Specs/tile_db_new.json", "Specs/first_light_anchors.json",
-                     "Portable/visuals/valley.webp", "HunterGatherers-iOS/App/Assets/painted-clues.json"]
+                     "Portable/visuals/valley.webp", "HunterGatherers-iOS/App/Assets/painted-clues.json",
+                     "Portable/atelier/anchors.json", "Portable/atelier-clues.json"]
         for target in ("macos", "iphoneos"):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as temp:
                 app = Path(temp, "table.app")
@@ -26,13 +27,26 @@ class QualificationTests(unittest.TestCase):
                 for original in originals:
                     shutil.copyfile(source / original, directory / Path(original).name)
                 self.assertEqual(verify["sealed_resources"](app, target, source), directory)
-                clues = directory / "painted-clues.json"
-                clues.write_bytes(clues.read_bytes() + b"\n")
-                with self.assertRaisesRegex(ValueError, "resource differs: .*painted-clues"):
-                    verify["sealed_resources"](app, target, source)
-                clues.unlink()
-                with self.assertRaisesRegex(ValueError, "Missing packaged game resource: .*painted-clues"):
-                    verify["sealed_resources"](app, target, source)
+                for name in ("painted-clues.json", "atelier-clues.json", "anchors.json"):
+                    clues = directory / name
+                    original = clues.read_bytes()
+                    clues.write_bytes(original + b"\n")
+                    with self.assertRaisesRegex(ValueError, "resource differs: .*" + name):
+                        verify["sealed_resources"](app, target, source)
+                    clues.unlink()
+                    with self.assertRaisesRegex(ValueError, "Missing packaged game resource: .*" + name):
+                        verify["sealed_resources"](app, target, source)
+                    clues.write_bytes(original)
+
+    # A missing seasonal tile, clan figure, camp frame or preview animal fails release qualification.
+    def test_atelier_names(self):
+        names = verify["ATELIER"]["expected"]({"START_01"})
+        rows = [{"Name": f"Atelier/{group}/{name}"} for group, name in names]
+        self.assertEqual(verify["validate_atelier"](rows, {"START_01"}), 97)
+        for missing in ("Atelier/snow/START_01", "Atelier/tokens/aurora-hut-violet",
+                        "Atelier/wildlife/ochre-fish", "Atelier/overlays/winter-camp"):
+            with self.assertRaisesRegex(ValueError, missing):
+                verify["validate_atelier"]([r for r in rows if r["Name"] != missing], {"START_01"})
 
     # Reject Debug, wrong native destinations and any request for a developer team/signature.
     def test_build_settings(self):

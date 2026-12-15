@@ -248,12 +248,14 @@ struct SharedNativeBoard: View {
                                             ) {
                                                 image(tile.id, side: zoom - 1).rotationEffect(.degrees(Double(tile.rotation) * 90))
                                             }
-                                            if let occupant = tile.occupant { occupantMarker(occupant, on: tile) }
                                             if tile.winterCamp == true {
-                                                Image(systemName: "tent.2.fill").font(.caption2).foregroundStyle(
-                                                    .yellow
-                                                ).padding(2)
+                                                if let def = definitions[tile.id], let overlay = tableArt.campOverlay(for: def) {
+                                                    overlay.resizable().scaledToFit().accessibilityHidden(true)
+                                                } else {
+                                                    Image(systemName: "tent.2.fill").font(.caption2).foregroundStyle(.yellow).padding(2)
+                                                }
                                             }
+                                            if let occupant = tile.occupant { occupantMarker(occupant, on: tile) }
                                         }.frame(width: zoom - 1, height: zoom - 1)
                                     }.buttonStyle(.plain)
                                         .accessibilityLabel(Text(verbatim: tileLabel(tile)))
@@ -1019,7 +1021,13 @@ struct SharedNativeBoard: View {
             guard let x = choice.x, let y = choice.y, let anchor = choice.anchor else { continue }
             let p = TablePoint(x: x, y: y)
             guard let tile = tiles[p] else { continue }
-            let target = rotate(anchor, tile.rotation)
+            let target: CGPoint
+            if let site = atelierSite(tile, connection: choice.connection) {
+                let box = site.frame(in: CGRect(x: 0, y: 0, width: 1, height: 1), rotation: tile.rotation)
+                target = CGPoint(x: box.midX, y: box.midY)
+            } else {
+                target = rotate(anchor, tile.rotation)
+            }
             if let i = result.firstIndex(where: {
                 $0.point == p && $0.connection == choice.connection && $0.actual == target
             }) {
@@ -1039,7 +1047,25 @@ struct SharedNativeBoard: View {
             || region.assets.mushrooms > 0
     }
 
-    private func occupantMarker(_ occupant: TableOccupant, on tile: TableTile) -> some View {
+    private func atelierSite(_ tile: TableTile, connection: Int?) -> AtelierAnchors.Site? {
+        guard let definition = definitions[tile.id], let connection else { return nil }
+        return tableArt.atelierSites(for: definition)?[connection]
+    }
+
+    @ViewBuilder private func occupantMarker(_ occupant: TableOccupant, on tile: TableTile) -> some View {
+        if let site = atelierSite(tile, connection: occupant.connection),
+           PlayerColor.allCases.indices.contains(occupant.player),
+           let figure = tableArt.figure(role: occupant.role, color: PlayerColor.allCases[occupant.player]) {
+            let square = CGRect(x: 0, y: 0, width: zoom-1, height: zoom-1)
+            let box = site.frame(in: square, rotation: tile.rotation)
+            figure.resizable().frame(width: box.width, height: box.height).position(x: box.midX, y: box.midY)
+                .frame(width: square.width, height: square.height, alignment: .topLeading).accessibilityHidden(true)
+        } else {
+            standardMarker(occupant, on: tile)
+        }
+    }
+
+    private func standardMarker(_ occupant: TableOccupant, on tile: TableTile) -> some View {
         let local = rotate(occupant.anchor, tile.rotation)
         let actual = CGPoint(x: local.x * zoom, y: local.y * zoom)
         let side = min(39, max(19, zoom * 0.21))
@@ -1166,7 +1192,11 @@ struct SharedNativeBoard: View {
 
     private func roleBadge(_ spot: RoleSpot, active: Bool) -> some View {
         CampRoleBadgeGlyphs(roles: spot.choices.map(\.role), diameter: roleSize, singleSide: roleSize - 14) {
-            roleGlyph($0)
+            if artSkin.isAtelier, $0 != "recall", PlayerColor.allCases.indices.contains(game.current) {
+                CampArtworkRoleGlyph(skin: artSkin, role: $0, color: PlayerColor.allCases[game.current])
+            } else {
+                roleGlyph($0)
+            }
         }
         .foregroundStyle(active ? CampStyle.night : CampStyle.paper)
         .background(active ? CampStyle.gold : CampStyle.surface, in: Circle())
@@ -1245,18 +1275,27 @@ struct SharedNativeBoard: View {
     }
 
     private var artSkin: TileSkin {
-        if skin == "tundra" || (skin == "automatic" && room.mode == .tundra) { return .northern }
-        return TileSkin(rawValue: skin) ?? .raster
+        TileSkin.sharedSkin(skin, tundra: room.mode == .tundra)
     }
 
+    private var tableArt: CampTileAppearance { .modern(artSkin) }
+
     private func paintedRegions(_ tile: TableTile, _ rect: CGRect) -> [CGRect] {
-        CampPaintedClues.bundled?.regions(CampTileAppearance.modern(artSkin).clueFamily,
-                                          tile: tile.id, rotation: tile.rotation, in: rect) ?? []
+        if artSkin.isAtelier, definitions[tile.id].flatMap({ tableArt.atelierSites(for: $0) }) == nil { return [] }
+        return CampPaintedClues.bundled?.regions(tableArt.clueFamily, tile: tile.id, rotation: tile.rotation, in: rect) ?? []
+    }
+
+    private func painting(_ id: String, side: CGFloat) -> Image? {
+        let pixels = Double(side * displayScale)
+        if artSkin.isAtelier {
+            return definitions[id].flatMap { tableArt.image(for: $0, pixelSize: pixels) }
+        }
+        return tableArt.image(for: id, pixelSize: pixels)
     }
 
     @ViewBuilder private func image(_ id: String, side: CGFloat) -> some View {
-        if artSkin == .northern {
-            if let paint = CampTileAppearance.modern(.northern).image(for: id, pixelSize: Double(side * displayScale)) {
+        if artSkin == .northern || artSkin.isAtelier {
+            if let paint = painting(id, side: side) {
                 paint.resizable().aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
             } else if let definition = definitions[id] {
                 Canvas { context, size in

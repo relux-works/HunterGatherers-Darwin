@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
+ATELIER = runpy.run_path(str(ROOT / ".scripts/apple/atelier-assets.py"))
 PACK = runpy.run_path(str(ROOT / ".scripts/apple/package-app.py"))
 LOCAL = Path("HunterGatherers-iOS/App/Configs/HunterGatherers-macOS-Local.entitlements")
 TARGETS = {"macos": ("app-macos", "macosx", "macOS", {"arm64", "x86_64"}),
@@ -92,10 +93,20 @@ def validate_assets(rows, early, current):
     return len(required)
 
 
+def validate_atelier(rows, current):
+    names = {row.get("Name") for row in rows if isinstance(row, dict)}
+    expected = {"Atelier/" + group + "/" + name for group, name in ATELIER["expected"](current)}
+    missing = expected - names
+    if missing:
+        raise ValueError(f"Missing compiled Atelier illustration: {min(missing)}")
+    return len(expected)
+
+
 def sealed_resources(app, target, root):
     directory = app / "Contents/Resources" if target == "macos" else app
     for original in ("Specs/tile_db.json", "Specs/tile_db_new.json", "Specs/first_light_anchors.json",
-                     "Portable/visuals/valley.webp", "HunterGatherers-iOS/App/Assets/painted-clues.json"):
+                     "Portable/visuals/valley.webp", "HunterGatherers-iOS/App/Assets/painted-clues.json",
+                     "Portable/atelier/anchors.json", "Portable/atelier-clues.json"):
         packaged = directory / Path(original).name
         if not packaged.is_file():
             raise ValueError(f"Missing packaged game resource: {original}")
@@ -121,8 +132,14 @@ def resources(app, target, root):
         if header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR" or struct.unpack(">II", header[16:24]) != (144, 144):
             raise ValueError("Invalid Northern overview PNG")
     rows = json.loads(subprocess.check_output(["xcrun", "assetutil", "--info", str(directory / "Assets.car")]))
+    anchors = json.loads((directory / "anchors.json").read_bytes())
+    if set(anchors) != current or sum(len(entry["features"]) for entry in anchors.values()) != 386:
+        raise ValueError("Incomplete Atelier figure anchors")
     return {"earlyTiles": len(early), "currentTiles": len(current), "smallPaintings": len(current),
             "compiledPaintings": validate_assets(rows, early, current),
+            "atelierArtworks": validate_atelier(rows, current), "atelierSites": 386,
+            "atelierAnchorsSHA256": hashlib.sha256((directory / "anchors.json").read_bytes()).hexdigest(),
+            "atelierCluesSHA256": hashlib.sha256((directory / "atelier-clues.json").read_bytes()).hexdigest(),
             "paintedClueBytes": len(clues), "paintedClueSHA256": hashlib.sha256(clues).hexdigest()}
 
 

@@ -348,7 +348,14 @@ extension UI.GameBoard {
             if let catalog { databaseMode = catalog }
             guard catalog == .new else { return }
             let previous = preferences.string(for: .lastArtworkRuleset).flatMap(GameRuleset.init(rawValue:)) ?? .classic
+            // Preserve a historic global Trail Map preference when introducing independent mode choices.
+            for key: GameBoardPreferenceKey in [.classicRenderMode, .tundraRenderMode] where preferences.string(for: key) == nil {
+                preferences.set(renderMode.rawValue, for: key)
+            }
             guard previous != ruleset else { return }
+            preferences.set(renderMode.rawValue, for: previous == .classic ? .classicRenderMode : .tundraRenderMode)
+            let presentation = preferences.string(for: ruleset == .classic ? .classicRenderMode : .tundraRenderMode)
+            renderMode = presentation.flatMap(RenderMode.init(rawValue:)) ?? .assets
             preferences.set(tileSkin.rawValue, for: previous == .classic ? .classicTileSkin : .tundraTileSkin)
             let preferred = preferences.string(for: ruleset == .classic ? .classicTileSkin : .tundraTileSkin)
             tileSkin = preferred.flatMap(TileSkin.init(rawValue:)) ?? (ruleset == .tundra ? .northern : .fallback)

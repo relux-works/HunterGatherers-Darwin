@@ -3,7 +3,7 @@ import Foundation
 /// Visual envelopes are stored once in the unrotated painting's coordinate system.
 /// A diagram, an older bundle or an unknown tile can keep the ordinary terrain-anchor fallback.
 struct CampPaintedClues: Sendable {
-  enum Family: String, CaseIterable { case north, ink, scout, dawn }
+  enum Family: String, CaseIterable { case north, ink, scout, dawn, summer, ochre, snow, aurora }
   private let families: [String: [String: [CGRect]]]
 
   private struct Resource: Decodable {
@@ -36,11 +36,17 @@ struct CampPaintedClues: Sendable {
   }
 
   static let bundled: Self? = {
-    guard let url = Bundle.main.url(forResource: "painted-clues", withExtension: "json"),
-      let data = try? Data(contentsOf: url)
-    else { return nil }
-    return Self(data: data)
+    func load(_ name: String) -> Self? {
+      guard let url = Bundle.main.url(forResource: name, withExtension: "json"),
+            let data = try? Data(contentsOf: url) else { return nil }
+      return Self(data: data)
+    }
+    let original = load("painted-clues")
+    guard let atelier = load("atelier-clues") else { return original }
+    return Self(families: (original?.families ?? [:]).merging(atelier.families) { existing, _ in existing })
   }()
+
+  private init(families: [String: [String: [CGRect]]]) { self.families = families }
 
   func regions(_ family: Family?, tile id: String, rotation: Int, in tile: CGRect) -> [CGRect] {
     guard let family, let boxes = families[family.rawValue]?[id] else { return [] }
@@ -65,6 +71,7 @@ extension CampTileAppearance {
     case .modern(.northern): return .north
     case .modern(.illustrated), .modern(.raster): return .ink
     case .modern(.schematic): return .scout
+    case .modern(let skin): return CampPaintedClues.Family(rawValue: skin.rawValue)
     case .firstLight: return .dawn
     case .trailMap: return nil
     }

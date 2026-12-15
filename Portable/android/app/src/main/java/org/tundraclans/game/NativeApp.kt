@@ -38,6 +38,10 @@ internal fun NativeApp(model: TableModel, openArchive: () -> Unit, askMic: (Bool
             Page.ONLINE_TABLE -> room?.game
             else -> model.local
         }
+    // Preparing the selected family while in camp lets a cold restored table open already
+    // illustrated. There is no dependency on game input, a seat, or unknown tiles in the deck.
+    val artwork = model.prefs.series(game?.mode ?: model.prefs.mode, game?.deck ?: model.prefs.deck)
+    LaunchedEffect(model.art, artwork) { artwork?.let { model.art.overview(it) } }
     LaunchedEffect(room?.phase, model.page) {
         if (model.page == Page.LOBBY && room?.game != null) model.go(Page.ONLINE_TABLE)
     }

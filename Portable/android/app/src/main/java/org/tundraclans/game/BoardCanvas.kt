@@ -383,6 +383,7 @@ internal fun BoardCanvas(
         }
     }
     LaunchedEffect(ids, skin, side, lands, game.deck) {
+        if (series != null && game.deck == NEW_DECK && art.overview(series) != null) revision++
         for (id in ids) {
             val land = lands[id] ?: continue
             val key = Sprite(game.deck, skin, id, side)
@@ -686,13 +687,16 @@ internal fun BoardCanvas(
                     c.save()
                     c.translate(x + .5f, y + .5f)
                     c.rotate(rotation * 90f)
-                    val image =
-                        art.display(Sprite(game.deck, skin, id, side))
-                            ?: art.immediateDiagram(game.deck, id, lands[id])
-                    if (image != null) {
-                        paint.color = android.graphics.Color.WHITE
-                        c.drawBitmap(image, null, RectF(-.492f, -.492f, .492f, .492f), paint)
-                    } else {
+                    paint.color = android.graphics.Color.WHITE
+                    if (
+                        !art.drawCurrent(
+                            c,
+                            Sprite(game.deck, skin, id, side),
+                            lands[id],
+                            RectF(-.492f, -.492f, .492f, .492f),
+                            paint,
+                        )
+                    ) {
                         paint.color = 0xff9fa47a.toInt()
                         c.drawRect(-.49f, -.49f, .49f, .49f, paint)
                     }
@@ -951,11 +955,15 @@ internal fun HandTile(
     val pixels = spriteSize(width.toFloat(), skin)
     val sprite = Sprite(game.deck, skin, id, pixels)
     val measured = width > 0
+    var overviewReady by remember(art, game.deck, skin) { mutableStateOf(false) }
     val definition = art.currentDefinition(game.deck, id, land)
     val bitmap by
         key(game.deck, skin, id) {
             produceState<Bitmap?>(null, sprite, definition, measured) {
                 if (measured && definition != null) {
+                    val series = AtelierSeries.named(skin)
+                    if (series != null && game.deck == NEW_DECK)
+                        overviewReady = art.overview(series) != null
                     art.display(sprite)?.let { value = it }
                     value = art.sprite(sprite, definition)
                 }
@@ -973,20 +981,20 @@ internal fun HandTile(
         // DrawScope already knows the real bounds on the very first frame; onSizeChanged and the
         // background decoder can catch up later. Rotation applies to either representation.
         val key = Sprite(game.deck, skin, id, spriteSize(size.width, skin))
-        val shown = art.display(key) ?: bitmap ?: art.immediateDiagram(game.deck, id, definition)
-        shown?.let { b ->
-            drawIntoCanvas { target ->
-                val c = target.nativeCanvas
-                c.save()
-                c.rotate(90f * rotation, size.width / 2, size.height / 2)
-                c.drawBitmap(
-                    b,
-                    null,
-                    RectF(0f, 0f, size.width, size.height),
-                    Paint(Paint.FILTER_BITMAP_FLAG),
-                )
-                c.restore()
-            }
+        overviewReady // Invalidate this frame as soon as the sheet can cover the current hand.
+        drawIntoCanvas { target ->
+            val c = target.nativeCanvas
+            c.save()
+            c.rotate(90f * rotation, size.width / 2, size.height / 2)
+            art.drawCurrent(
+                c,
+                key,
+                definition,
+                RectF(0f, 0f, size.width, size.height),
+                Paint(Paint.FILTER_BITMAP_FLAG),
+                bitmap,
+            )
+            c.restore()
         }
     }
 }

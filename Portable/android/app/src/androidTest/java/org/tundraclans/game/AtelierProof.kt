@@ -20,7 +20,8 @@ import org.json.JSONObject
 import org.junit.Assert.*
 
 // Compare the actual display capture with the expected current hand. The first draw may use
-// the playable diagram or the chosen painting. The final draw must show the actual painting.
+// the playable diagram, the matching seasonal region, or the chosen painting. The final draw
+// must show the complete illustration after the device reports that its requested tier is ready.
 private fun assertAtelierHandImage(
     ui: AndroidComposeTestRule<*, GameActivity>,
     model: TableModel,
@@ -66,7 +67,24 @@ private fun assertAtelierHandImage(
     }
     try {
         val actual = error(painting)
-        val best = if (paintedOnly) actual else minOf(actual, error(diagram))
+        val best =
+            if (paintedOnly) actual
+            else {
+                val sheet =
+                    ui.activity.assets.open("atelier-previews/aurora.webp").use {
+                        BitmapFactory.decodeStream(it)
+                    }!!
+                val index = model.art.cachedDefinitions(game.deck)!!.keys.sorted().indexOf(id)
+                check(index >= 0)
+                val preview =
+                    Bitmap.createBitmap(sheet, 48 * (index % 10), 48 * (index / 10), 48, 48)
+                try {
+                    minOf(actual, error(diagram), error(preview))
+                } finally {
+                    preview.recycle()
+                    sheet.recycle()
+                }
+            }
         assertTrue("Actual hand must depict the accepted tile (mean RGB error $best)", best < 12)
     } finally {
         picture.recycle()

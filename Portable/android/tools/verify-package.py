@@ -86,6 +86,11 @@ def verify(path, expected_abis):
         for name, source in expected.items():
             if archive.read(name) != source.read_bytes():
                 raise ValueError("Packaged illustration differs from the original: " + name)
+        for season in ("summer", "ochre", "snow", "aurora"):
+            preview = "atelier-previews/" + season + ".webp"
+            member = prefix + "assets/" + preview
+            if member not in names or archive.read(member) != (repo / "Portable" / preview).read_bytes():
+                raise ValueError("Seasonal overview differs from source: " + preview)
         regions = prefix + "assets/data/atelier-clues.json"
         if regions not in names or archive.read(regions) != (repo / "Portable/atelier-clues.json").read_bytes():
             raise ValueError("Packaged illustration scoring regions differ from source")

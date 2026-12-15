@@ -38,14 +38,22 @@ class ColdHandTest {
     // Keep only the real artwork worker busy. Rules, input, layout and drawing run normally.
     // The test must play the first tile and reveal a different, truthful hand before any of
     // the selected illustrations can decode, then show the actual requested painting.
+    @Test fun firstPlayableHandDragDraftAndNextHandMatchTheirRealTile() = exerciseHeldArtwork(false)
+
+    // Repeat the same real gestures while the active season's sheet is ready but its full SVGs
+    // are held. Changing to an archival skin must immediately stop using the seasonal pixels.
     @Test
-    fun firstPlayableHandDragDraftAndNextHandMatchTheirRealTile() {
+    fun readySeasonCoversHandDragDraftAndNextHandWhileIllustrationsLoad() =
+        exerciseHeldArtwork(true)
+
+    private fun exerciseHeldArtwork(withOverview: Boolean) {
         val app = ui.activity.application
         val executor = Executors.newSingleThreadExecutor()
         val release = CountDownLatch(1)
-        executor.submit { check(release.await(90, TimeUnit.SECONDS)) }
         val worker = executor.asCoroutineDispatcher()
         val art = TileArt(app.assets, worker)
+        if (withOverview) runBlocking { assertNotNull(art.overview(AtelierSeries.Aurora)) }
+        executor.submit { check(release.await(90, TimeUnit.SECONDS)) }
         val references = TileArt(app.assets)
         val owner =
             object : ViewModelStoreOwner {
@@ -64,6 +72,20 @@ class ColdHandTest {
         val board = node("native-board")
         val hand = node("hand-tile")
         fun map() = board.fetchSemanticsNode().config[MapViewportGeometry]
+        fun expectedPreview(id: String, skin: String): Bitmap {
+            val defs = art.cachedDefinitions(NEW_DECK)!!
+            if (withOverview && skin == "aurora") {
+                val sheet =
+                    app.assets.open("atelier-previews/aurora.webp").use {
+                        android.graphics.BitmapFactory.decodeStream(it)
+                    }
+                val i = defs.keys.sorted().indexOf(id)
+                return Bitmap.createBitmap(sheet, i % 10 * 48, i / 10 * 48, 48, 48)
+            }
+            return runBlocking {
+                references.sprite(Sprite(NEW_DECK, TRAIL_MAP, id, 80), defs.getValue(id))
+            }
+        }
         fun shown(id: String, rotation: Int, final: Boolean): Bitmap {
             val actual = hand.captureToImage().asAndroidBitmap()
             val g = model.local!!
@@ -71,12 +93,9 @@ class ColdHandTest {
             val def = art.cachedDefinitions(g.deck)!!.getValue(id)
             val skin = skinFor(g, model.prefs)
             val px = spriteSize(actual.width.toFloat(), skin)
-            val expected = runBlocking {
-                references.sprite(
-                    Sprite(g.deck, if (final) skin else TRAIL_MAP, id, if (final) px else 80),
-                    def,
-                )
-            }
+            val expected =
+                if (final) runBlocking { references.sprite(Sprite(g.deck, skin, id, px), def) }
+                else expectedPreview(id, skin)
             val image = Bitmap.createBitmap(actual.width, actual.height, Bitmap.Config.ARGB_8888)
             Canvas(image).apply {
                 rotate(90f * rotation, width / 2f, height / 2f)
@@ -111,7 +130,11 @@ class ColdHandTest {
             return actual
         }
         fun evidence(name: String) {
-            val file = File("build/reports/cold-hand", "$name.png")
+            val file =
+                File(
+                    "build/reports/cold-hand",
+                    (if (withOverview) "overview-" else "") + "$name.png",
+                )
             file.parentFile!!.mkdirs()
             file.outputStream().use {
                 assertTrue(
@@ -153,6 +176,11 @@ class ColdHandTest {
                 }
                 shown(first, 0, false)
             }
+            // The old Aurora sheet must not leak into another season while its worker is held.
+            ui.runOnUiThread {
+                model.updatePrefs(initialPrefs.copy(classicSeries = AtelierSeries.Snow))
+            }
+            shown(first, 0, false)
             ui.runOnUiThread { model.updatePrefs(initialPrefs) }
             node("rotate").performClick()
             shown(first, 1, false)
@@ -161,12 +189,7 @@ class ColdHandTest {
             val at = original.rect(cell).center
             val from = hand.fetchSemanticsNode().boundsInWindow.center
             val beforeDrag = ui.onRoot().captureToImage().asAndroidBitmap()
-            val diagram = runBlocking {
-                references.sprite(
-                    Sprite(NEW_DECK, TRAIL_MAP, first, 80),
-                    art.cachedDefinitions(NEW_DECK)!!.getValue(first),
-                )
-            }
+            val diagram = expectedPreview(first, "aurora")
             ui.onRoot().performTouchInput {
                 down(from)
                 for (i in 1..7) moveTo(from + (at - from) * (i / 7f), delayMillis = 16)

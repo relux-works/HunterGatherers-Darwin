@@ -1,7 +1,9 @@
 package org.tundraclans.game
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Rect
 import com.caverock.androidsvg.SVG
 import com.caverock.androidsvg.SVGParseException
 import java.io.IOException
@@ -45,6 +47,21 @@ internal data class AtelierObject(val path: String, val pixels: Int)
 
 internal const val CAMP_FRAME = "overlays/winter-camp.svg"
 
+internal const val OVERVIEW_CELL = 48
+internal const val SHEET_WIDTH = 10 * OVERVIEW_CELL
+
+// Bound a damaged optional resource before allocating its pixel storage.
+internal fun readAtelierOverview(source: () -> InputStream): Bitmap? =
+    try {
+        val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        source().use { BitmapFactory.decodeStream(it, null, dimensions) }
+        if (dimensions.outWidth == SHEET_WIDTH && dimensions.outHeight == SHEET_WIDTH)
+            source().use { BitmapFactory.decodeStream(it) }
+        else null
+    } catch (_: IOException) {
+        null
+    }
+
 internal fun tokenPixels(side: Float) =
     when {
         side <= 48f -> 48
@@ -53,6 +70,23 @@ internal fun tokenPixels(side: Float) =
     }
 
 internal class AtelierAnchors(private val document: JSONObject) {
+    // The four shared 480px overview paintings use the same sorted 97 original tile IDs.
+    // Index the artist's catalog, independently of the selected game or its next draws.
+    val overviewCells: Map<String, Rect> =
+        document
+            .keys()
+            .asSequence()
+            .sorted()
+            .toList()
+            .takeIf { it.size == 97 }
+            ?.mapIndexed { i, id ->
+                val x = i % 10 * OVERVIEW_CELL
+                val y = i / 10 * OVERVIEW_CELL
+                id to Rect(x, y, x + OVERVIEW_CELL, y + OVERVIEW_CELL)
+            }
+            ?.toMap()
+            .orEmpty()
+
     fun tile(deck: String, id: String, features: List<Feature>): Map<Int, AtelierSite> {
         if (deck != NEW_DECK) return emptyMap()
         val rows = document.optJSONObject(id)?.optJSONArray("features") ?: return emptyMap()

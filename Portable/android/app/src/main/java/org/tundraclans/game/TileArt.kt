@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -201,6 +203,68 @@ internal class TileArt(
             override fun sizeOf(key: Sprite, value: Bitmap) = value.allocationByteCount
         }
     private val catalog = ConcurrentHashMap<String, Map<String, Land>>()
+    private val overviewLock = Mutex()
+    private val absentOverviews = ConcurrentHashMap.newKeySet<AtelierSeries>()
+
+    // Whole sheets and complete tiles share the same 24 MiB LRU. A displayed cell merely
+    // references a source rectangle; no per-tile bitmap is allocated for an overview.
+    private fun overviewKey(series: AtelierSeries) =
+        Sprite(NEW_DECK, series.key, "@overview", SHEET_WIDTH)
+
+    fun cachedOverview(series: AtelierSeries) = cache.get(overviewKey(series))
+
+    suspend fun overview(series: AtelierSeries): Bitmap? {
+        cachedOverview(series)?.let {
+            return it
+        }
+        if (series in absentOverviews) return null
+        return withContext(rasterWorker) {
+            overviewLock.withLock {
+                cachedOverview(series)?.let {
+                    return@withLock it
+                }
+                if (series in absentOverviews) return@withLock null
+                val path = "atelier-previews/${series.key}.webp"
+                val picture = readAtelierOverview { assets.open(path) }
+                if (picture == null) absentOverviews.add(series)
+                else cache.put(overviewKey(series), picture)
+                picture
+            }
+        }
+    }
+
+    fun drawCurrent(
+        canvas: Canvas,
+        key: Sprite,
+        supplied: Land?,
+        destination: RectF,
+        paint: Paint,
+        previousSize: Bitmap? = null,
+    ): Boolean {
+        (display(key) ?: previousSize)?.let {
+            canvas.drawBitmap(it, null, destination, paint)
+            return true
+        }
+        val land = currentDefinition(key.deck, key.id, supplied) ?: return false
+        val series = AtelierSeries.named(key.skin)
+        if (
+            key.deck == NEW_DECK &&
+                series != null &&
+                land.atelierSites.isNotEmpty() &&
+                series.key in land.clues &&
+                (series.key to key.id) !in missingAtelier.value
+        ) {
+            val sheet = cachedOverview(series)
+            val cell = atelierAnchors?.overviewCells?.get(key.id)
+            if (sheet != null && cell != null) {
+                canvas.drawBitmap(sheet, cell, destination, paint)
+                return true
+            }
+        }
+        val diagram = immediateDiagram(key.deck, key.id, land) ?: return false
+        canvas.drawBitmap(diagram, null, destination, paint)
+        return true
+    }
 
     suspend fun cover() =
         withContext(Dispatchers.IO) {

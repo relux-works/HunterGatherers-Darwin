@@ -178,7 +178,7 @@ test(
     async function settings() {
       await page.locator('[data-do=game-menu]').click();
       await page.locator('dialog [data-do=settings]').click();
-      return page.locator('#pref-skin');
+      return page.locator('#panel');
     }
     const done = () => page.locator('dialog [data-do=close]').last().click();
     const record = () => page.evaluate(() => localStorage.getItem('tundra.local.v1'));
@@ -196,7 +196,7 @@ test(
     );
     const original = await record(),
       painted = await hand();
-    const early = await settings();
+    const early = (await settings()).locator('#pref-skin');
     assert.equal(await early.inputValue(), 'first-light');
     assert.deepEqual(await early.locator('option').allTextContents(), ['Первый свет', 'Карта троп']);
     await early.selectOption('trail-map');
@@ -206,12 +206,12 @@ test(
     assert.equal(await record(), original);
     await restore('new-horizons');
     const modern = await settings();
-    assert.equal(await modern.inputValue(), 'living-ink');
-    assert.equal(await modern.locator('option[value=first-light]').count(), 0);
-    await modern.selectOption('scout-marks');
+    assert.equal(await modern.locator('[name=pref-look]:checked').inputValue(), 'living-ink');
+    assert.equal(await modern.locator('[name=pref-look][value=first-light]').count(), 0);
+    await modern.locator('[name=pref-look][value=scout-marks]').check();
     await done();
     await restore('ancient-trails');
-    const restored = await settings();
+    const restored = (await settings()).locator('#pref-skin');
     assert.equal(await restored.inputValue(), 'trail-map');
     await restored.selectOption('first-light');
     await done();
@@ -219,10 +219,10 @@ test(
     assert.equal(await hand(), painted);
     assert.equal(await record(), original);
     await restore('new-horizons');
-    assert.equal(await (await settings()).inputValue(), 'scout-marks');
+    assert.equal(await (await settings()).locator('[name=pref-look]:checked').inputValue(), 'scout-marks');
     // A pre-0.2.2 explicitly selected ancient diagram remains selected without a new preference key.
     await restore('ancient-trails', { skin: 'trail-map', earlySkin: undefined });
-    assert.equal(await (await settings()).inputValue(), 'trail-map');
+    assert.equal(await (await settings()).locator('#pref-skin').inputValue(), 'trail-map');
     // A failed optional paint mapping must not trap a real historical record at startup.
     await page.route('**/data/first-light-anchors.json', (route) => route.abort('failed'));
     await restore('ancient-trails', { earlySkin: 'first-light' });

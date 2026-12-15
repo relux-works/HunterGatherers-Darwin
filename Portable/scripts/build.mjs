@@ -59,6 +59,10 @@ content.set('data/first-light-anchors.json', Buffer.from(JSON.stringify(JSON.par
 content.set('data/painted-clues.json', await fs.readFile(
   path.join(portable, '../HunterGatherers-iOS/App/Assets/painted-clues.json')
 ));
+content.set('data/atelier-clues.json', await fs.readFile(path.join(portable, 'atelier-clues.json')));
+for (const file of await walk(path.join(portable, 'atelier'))) {
+  content.set('atelier/' + file, await fs.readFile(path.join(portable, 'atelier', file)));
+}
 for (const [name,data] of await classicAssets(path.dirname(portable))) content.set(name,data);
 const northern = await northernAssets(path.dirname(portable));
 for (const [name,data] of northern) content.set(name,data);

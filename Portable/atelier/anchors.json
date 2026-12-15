@@ -1,0 +1,3092 @@
+{
+  "MEN_FOREST_NE_MENHIR_MAMMOTH_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.805,
+        "y": 0.34,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.195,
+        "size": 0.34
+      }
+    ]
+  },
+  "MEN_FOREST_NE_PITTRAP_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.66,
+        "y": 0.34,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.2625,
+        "size": 0.34
+      }
+    ]
+  },
+  "MEN_FOREST_S_HUNTINGTRAP_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.81,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.715,
+        "size": 0.34
+      }
+    ]
+  },
+  "MEN_FOREST_S_MAMMOTH_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.81,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.6025,
+        "size": 0.34
+      }
+    ]
+  },
+  "MEN_GRASSLAND_WILDFIRE_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.82,
+        "size": 0.335
+      }
+    ]
+  },
+  "MEN_LAKE_DOUBLE_NE_SW_DEER2_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.485,
+        "y": 0.1625,
+        "size": 0.2
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.8775,
+        "y": 0.5175,
+        "size": 0.21
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5125,
+        "y": 0.8375,
+        "size": 0.2
+      },
+      {
+        "connection_id": 3,
+        "type": "RIVER_SEGMENT",
+        "x": 0.1275,
+        "y": 0.4925,
+        "size": 0.2
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.8875,
+        "y": 0.1175,
+        "size": 0.2
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.11,
+        "y": 0.88,
+        "size": 0.2
+      },
+      {
+        "connection_id": 6,
+        "type": "GRASSLAND",
+        "x": 0.4225,
+        "y": 0.4125,
+        "size": 0.305
+      }
+    ]
+  },
+  "MEN_LAKE_NWS_AUROCHS_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5,
+        "y": 0.3125,
+        "size": 0.205
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.49,
+        "y": 0.7725,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.79,
+        "y": 0.41,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.4175,
+        "y": 0.1225,
+        "size": 0.225
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "MEN_LAKE_NWS_LOGBOAT_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.78,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.31,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "MEN_LAKE_NWS_RAFT_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.78,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.31,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "MEN_LAKE_NW_FOREST_ES_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.175,
+        "size": 0.31
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.22,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.77,
+        "y": 0.66,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.8,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.8125,
+        "size": 0.34
+      }
+    ]
+  },
+  "MEN_LAKE_NW_MAMMOTH_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4625,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.81,
+        "y": 0.82,
+        "size": 0.335
+      }
+    ]
+  },
+  "MEN_LAKE_N_FOREST_WS_MUSHROOMS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.4275,
+        "y": 0.8025,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.235,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.7975,
+        "y": 0.55,
+        "size": 0.34
+      }
+    ]
+  },
+  "MEN_LAKE_N_FOREST_W_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.2,
+        "y": 0.55,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.26,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.415,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "MEN_RIVER_CURVE_NW_FOREST_E_MAMMOTH_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4625,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.1575,
+        "y": 0.4,
+        "size": 0.28
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.475,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.46,
+        "y": 0.725,
+        "size": 0.34
+      }
+    ]
+  },
+  "MEN_RIVER_CURVE_NW_FOREST_E_SHAMAN_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4225,
+        "y": 0.2575,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.475,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.8225,
+        "size": 0.335
+      }
+    ]
+  },
+  "MEN_RIVER_SPRING_S_FOREST_WE_MUSHROOMS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5075,
+        "y": 0.82,
+        "size": 0.325
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.335,
+        "y": 0.4675,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.485,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.825,
+        "y": 0.8275,
+        "size": 0.325
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_CORNER_DISCONNECTED_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.82,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.3125,
+        "y": 0.185,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_DIAGONAL_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.34,
+        "y": 0.7925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.4875,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.545,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_NE_W_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.8225,
+        "y": 0.275,
+        "size": 0.335
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.5375,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_N_DIAGONAL_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.525,
+        "y": 0.185,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.495,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.5025,
+        "y": 0.82,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.225,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_FOREST_S_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.81,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.8225,
+        "y": 0.635,
+        "size": 0.335
+      }
+    ]
+  },
+  "REG_FOREST_S_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.81,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.21,
+        "y": 0.4,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_S_MAMMOTH_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.81,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.8225,
+        "y": 0.4,
+        "size": 0.335
+      }
+    ]
+  },
+  "REG_FOREST_S_W_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.82,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.825,
+        "y": 0.635,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_FOREST_WE_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5725,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.54,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.5,
+        "y": 0.8125,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WE_MENHIR_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.4125,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.4525,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.5,
+        "y": 0.8125,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WE_MENHIR_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.6,
+        "y": 0.5125,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.54,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.235,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WE_MENHIR_DEER_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5725,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.54,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.73,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WNE_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5825,
+        "y": 0.38,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.5,
+        "y": 0.8125,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WNE_MENHIR_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5825,
+        "y": 0.38,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.8225,
+        "y": 0.8225,
+        "size": 0.335
+      }
+    ]
+  },
+  "REG_FOREST_WN_E_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.4725,
+        "y": 0.1825,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.4775,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.485,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WN_E_MENHIR_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.2175,
+        "y": 0.34,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.825,
+        "y": 0.4625,
+        "size": 0.33
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.305,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WS_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5275,
+        "y": 0.7575,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.66,
+        "y": 0.34,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WS_MENHIR_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.2825,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.66,
+        "y": 0.34,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WS_MENHIR_03": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.2,
+        "y": 0.6225,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.66,
+        "y": 0.34,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WS_MENHIR_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.5275,
+        "y": 0.7575,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.3475,
+        "y": 0.18,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WS_MENHIR_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.205,
+        "y": 0.405,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.795,
+        "y": 0.6425,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WS_MENHIR_DEER_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.67,
+        "y": 0.82,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.34,
+        "y": 0.18,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WS_MENHIR_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.205,
+        "y": 0.405,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.7825,
+        "y": 0.6275,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_WS_MENHIR_TIGER_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.2825,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.775,
+        "y": 0.6125,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_FOREST_W_E_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "FOREST",
+        "x": 0.1675,
+        "y": 0.5025,
+        "size": 0.315
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.7075,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.46,
+        "y": 0.825,
+        "size": 0.33
+      }
+    ]
+  },
+  "REG_GRASSLAND_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "GRASSLAND",
+        "x": 0.5,
+        "y": 0.8025,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_GRASSLAND_MAMMOTH_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "GRASSLAND",
+        "x": 0.5,
+        "y": 0.7925,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_NESW_DEER2_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.7225,
+        "y": 0.49,
+        "size": 0.205
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.8025,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "RIVER_SEGMENT",
+        "x": 0.2075,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.8875,
+        "y": 0.365,
+        "size": 0.2
+      },
+      {
+        "connection_id": 6,
+        "type": "GRASSLAND",
+        "x": 0.8875,
+        "y": 0.62,
+        "size": 0.2
+      },
+      {
+        "connection_id": 7,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_LAKE_NWE_FOREST_S_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.79,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "FOREST",
+        "x": 0.46,
+        "y": 0.8,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.825,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 6,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.7375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 7,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.7375,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_NWS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.78,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.575,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_LAKE_NWS_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.78,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.575,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_LAKE_NWS_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.49,
+        "y": 0.685,
+        "size": 0.2
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.7925,
+        "y": 0.575,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.4025,
+        "y": 0.875,
+        "size": 0.23
+      }
+    ]
+  },
+  "REG_LAKE_NWS_DEER_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4575,
+        "y": 0.7725,
+        "size": 0.31
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.4,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_LAKE_NWS_DEER_03": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4575,
+        "y": 0.7725,
+        "size": 0.31
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.4,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_LAKE_NWS_FISH2_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.2075,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.8025,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.55,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_LAKE_NWS_MAMMOTH_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5,
+        "y": 0.1975,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.49,
+        "y": 0.685,
+        "size": 0.2
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.795,
+        "y": 0.5625,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.3375,
+        "y": 0.325,
+        "size": 0.2
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.4125,
+        "y": 0.875,
+        "size": 0.23
+      }
+    ]
+  },
+  "REG_LAKE_NWS_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "RIVER_SEGMENT",
+        "x": 0.49,
+        "y": 0.7725,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.41,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.825,
+        "size": 0.325
+      }
+    ]
+  },
+  "REG_LAKE_NW_FOREST_S_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.205,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 3,
+        "type": "FOREST",
+        "x": 0.525,
+        "y": 0.8,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.21,
+        "size": 0.34
+      },
+      {
+        "connection_id": 6,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.7375,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_N_FOREST_ES_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.5375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.205,
+        "y": 0.575,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.7625,
+        "y": 0.18,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_N_FOREST_S_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.5375,
+        "y": 0.8225,
+        "size": 0.335
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.575,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.2375,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_N_FOREST_WS_E_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.1975,
+        "y": 0.465,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.5375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.18,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_N_FOREST_W_S_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.1975,
+        "y": 0.5375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.8025,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.42,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_N_SPRING_S_FOREST_WE_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4975,
+        "y": 0.1175,
+        "size": 0.2
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4875,
+        "y": 0.78,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.2075,
+        "y": 0.46,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.2075,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.7775,
+        "y": 0.1775,
+        "size": 0.335
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.8425,
+        "size": 0.295
+      },
+      {
+        "connection_id": 6,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_S_FOREST_NEW_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4925,
+        "y": 0.78,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.1975,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.1975,
+        "y": 0.82,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_WE_FOREST_N_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.1225,
+        "y": 0.525,
+        "size": 0.21
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.79,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.435,
+        "y": 0.185,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.275,
+        "y": 0.385,
+        "size": 0.2
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.26,
+        "size": 0.34
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.435,
+        "y": 0.795,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_LAKE_WE_FOREST_S_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.22,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.78,
+        "y": 0.4925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.8275,
+        "size": 0.32
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.435,
+        "y": 0.17,
+        "size": 0.32
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.7375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.7375,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_FOREST_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.47,
+        "y": 0.2425,
+        "size": 0.225
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.475,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.16,
+        "y": 0.575,
+        "size": 0.3
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.48,
+        "y": 0.5075,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_FOREST_SW_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4075,
+        "y": 0.7375,
+        "size": 0.325
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.475,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.1125,
+        "y": 0.3575,
+        "size": 0.205
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.4275,
+        "y": 0.47,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_GRASS_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5525,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.8175,
+        "y": 0.2375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.1975,
+        "y": 0.26,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NE_FOREST_W_S_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.655,
+        "y": 0.345,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.82,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.7875,
+        "y": 0.185,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.285,
+        "y": 0.18,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4625,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.15,
+        "y": 0.4025,
+        "size": 0.27
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.6,
+        "y": 0.6,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4025,
+        "y": 0.28,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.2375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.7625,
+        "y": 0.2875,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_DEER_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.46,
+        "y": 0.1975,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.1425,
+        "y": 0.405,
+        "size": 0.265
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.6,
+        "y": 0.6,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_DEER_FISH_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4625,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.1975,
+        "y": 0.705,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_FOREST_ES_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.345,
+        "y": 0.345,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.21,
+        "y": 0.185,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.4625,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.3,
+        "y": 0.7,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_FOREST_ES_MENHIR_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.345,
+        "y": 0.345,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.21,
+        "y": 0.185,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.4675,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.3,
+        "y": 0.7,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_FOREST_ES_MENHIR_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4675,
+        "y": 0.18,
+        "size": 0.325
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.2375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.4975,
+        "y": 0.83,
+        "size": 0.32
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.18,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_FOREST_ES_MENHIR_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.435,
+        "y": 0.275,
+        "size": 0.315
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.1425,
+        "y": 0.405,
+        "size": 0.265
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.6475,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.6175,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.18,
+        "y": 0.65,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_FOREST_E_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.3675,
+        "y": 0.365,
+        "size": 0.29
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.2375,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.785,
+        "y": 0.485,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.7075,
+        "y": 0.1575,
+        "size": 0.295
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.7975,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_FOREST_E_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.46,
+        "y": 0.1975,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.1425,
+        "y": 0.405,
+        "size": 0.265
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.475,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.46,
+        "y": 0.67,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_FOREST_E_S_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.345,
+        "y": 0.345,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.21,
+        "y": 0.185,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.4775,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.82,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.7,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_CURVE_NW_FOREST_S_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.2425,
+        "y": 0.43,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.2375,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.2975,
+        "y": 0.82,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.83,
+        "y": 0.1925,
+        "size": 0.32
+      }
+    ]
+  },
+  "REG_RIVER_DOUBLE_CURVE_NW_SE_TIGER_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4625,
+        "y": 0.195,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.8125,
+        "y": 0.54,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.1575,
+        "y": 0.4,
+        "size": 0.285
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.59,
+        "y": 0.8475,
+        "size": 0.285
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.26,
+        "y": 0.7375,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_SPRING_N_FOREST_S_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5075,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.46,
+        "y": 0.7975,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.42,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.575,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_SPRING_N_FOREST_WS_DIAGONAL_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5125,
+        "y": 0.3625,
+        "size": 0.335
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.2025,
+        "y": 0.725,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.6075,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.82,
+        "y": 0.5725,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_SPRING_N_FOREST_W_ES_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.51,
+        "y": 0.22,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.5375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.76,
+        "y": 0.6425,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.18,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_SPRING_N_FOREST_W_S_E_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4725,
+        "y": 0.475,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.5375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.5,
+        "y": 0.825,
+        "size": 0.33
+      },
+      {
+        "connection_id": 3,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.6375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.3225,
+        "y": 0.18,
+        "size": 0.34
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.6375,
+        "y": 0.345,
+        "size": 0.215
+      }
+    ]
+  },
+  "REG_RIVER_SPRING_WS_FOREST_NE_MENHIR_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.35,
+        "y": 0.4725,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4725,
+        "y": 0.6475,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.7,
+        "y": 0.17,
+        "size": 0.32
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.16,
+        "y": 0.385,
+        "size": 0.3
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.8125,
+        "size": 0.34
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.5725,
+        "y": 0.845,
+        "size": 0.29
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_AUROCHS_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.48,
+        "y": 0.315,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.3075,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.77,
+        "y": 0.675,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5225,
+        "y": 0.655,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.66,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_DEER_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5225,
+        "y": 0.655,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.66,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_DEER_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4725,
+        "y": 0.3725,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.375,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.77,
+        "y": 0.7375,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_FOREST_E_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5075,
+        "y": 0.5575,
+        "size": 0.275
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.5925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.735,
+        "y": 0.8375,
+        "size": 0.305
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_FOREST_W_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.29,
+        "y": 0.825,
+        "size": 0.33
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.5,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_FOREST_W_E_DEER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.48,
+        "y": 0.3725,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.1775,
+        "y": 0.3775,
+        "size": 0.335
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.4775,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.1725,
+        "y": 0.1725,
+        "size": 0.325
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.725,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_FOREST_W_E_DEER_02": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.495,
+        "y": 0.1225,
+        "size": 0.21
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.185,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.78,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.27,
+        "y": 0.155,
+        "size": 0.29
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.71,
+        "y": 0.175,
+        "size": 0.33
+      },
+      {
+        "connection_id": 5,
+        "type": "GRASSLAND",
+        "x": 0.4575,
+        "y": 0.68,
+        "size": 0.275
+      },
+      {
+        "connection_id": 6,
+        "type": "GRASSLAND",
+        "x": 0.6875,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_FOREST_W_E_FISH_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.5,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.4775,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.2875,
+        "y": 0.825,
+        "size": 0.33
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.7475,
+        "y": 0.825,
+        "size": 0.33
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_FOREST_W_E_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4825,
+        "y": 0.4,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.18,
+        "y": 0.4,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "FOREST",
+        "x": 0.82,
+        "y": 0.4775,
+        "size": 0.34
+      },
+      {
+        "connection_id": 3,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.185,
+        "size": 0.34
+      },
+      {
+        "connection_id": 4,
+        "type": "GRASSLAND",
+        "x": 0.725,
+        "y": 0.82,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_MAMMOTH_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.52,
+        "y": 0.645,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.65,
+        "size": 0.34
+      }
+    ]
+  },
+  "REG_RIVER_STRAIGHT_NS_TIGER_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.52,
+        "y": 0.63,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "GRASSLAND",
+        "x": 0.185,
+        "y": 0.5,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.635,
+        "size": 0.34
+      }
+    ]
+  },
+  "START_01": {
+    "features": [
+      {
+        "connection_id": 0,
+        "type": "RIVER_SEGMENT",
+        "x": 0.4675,
+        "y": 0.3925,
+        "size": 0.34
+      },
+      {
+        "connection_id": 1,
+        "type": "FOREST",
+        "x": 0.2675,
+        "y": 0.755,
+        "size": 0.34
+      },
+      {
+        "connection_id": 2,
+        "type": "GRASSLAND",
+        "x": 0.8125,
+        "y": 0.6775,
+        "size": 0.34
+      }
+    ]
+  }
+}

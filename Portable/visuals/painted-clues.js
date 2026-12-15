@@ -1,7 +1,7 @@
 // Display metadata belongs to the actual painted surface. A missing optional image
 // can render a Trail Map or an early northern drawing with different marks.
 const surfaces = new WeakMap();
-let families;
+const families = new Map();
 
 export function paintedSurface(surface, family) {
   surfaces.set(surface, family);
@@ -25,7 +25,7 @@ function rotateBox([left, top, right, bottom], turn) {
   };
 }
 
-export function decodePaintedClues(resource) {
+export function decodePaintedClues(resource, names = ['north', 'ink', 'scout', 'dawn']) {
   if (
     resource?.version !== 1 ||
     !resource.families ||
@@ -34,7 +34,7 @@ export function decodePaintedClues(resource) {
   )
     return undefined;
   const result = new Map();
-  for (const family of ['north', 'ink', 'scout', 'dawn']) {
+  for (const family of names) {
     const source = resource.families[family];
     if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
     const tiles = new Map();
@@ -61,16 +61,23 @@ export function decodePaintedClues(resource) {
   return result;
 }
 
-export async function loadPaintedClues(redraw) {
+export async function loadClueFamilyFile(filename, names, redraw) {
   try {
-    const response = await fetch(new URL('../data/painted-clues.json', import.meta.url));
+    const response = await fetch(new URL('../data/' + filename, import.meta.url));
     if (!response.ok) return;
-    families = decodePaintedClues(await response.json());
+    const decoded = decodePaintedClues(await response.json(), names);
+    if (!decoded?.size) return;
+    for (const [family, plates] of decoded) families.set(family, plates);
   } catch {
-    // Bootstrap and save restoration can proceed using the terrain-anchor fallback.
     return;
   }
-  if (families) redraw();
+  redraw();
+}
+export function loadPaintedClues(redraw) {
+  return loadClueFamilyFile('painted-clues.json', undefined, redraw);
+}
+export function paintedFamily(surface) {
+  return surfaces.get(surface);
 }
 
 export function visibleClues(surface, tileID, rotation) {

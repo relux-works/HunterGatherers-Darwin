@@ -1,5 +1,6 @@
-import { visibleClues } from './visuals/painted-clues.js';
-import { colors, drawRotated } from './visuals/art.js';
+import { paintedFamily, visibleClues } from './visuals/painted-clues.js';
+import { atelierFigure, boardSamplingLimit, displayedAtelierAnchors, winterOverlay } from './visuals/atelier.js';
+import { colors, drawRotated, rotatedAnchor } from './visuals/art.js';
 import { PlacementUI, occupantSpot, paintOccupant } from './placement-ui.js';
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -369,13 +370,14 @@ export class BoardView {
     }
     // The projected shadows sit below the entire board, including tiles placed later above a river.
     c.fillStyle = m.tilt ? '#16241c' : '#26362a';
-    for (const t of m.game.board) {
-      if (visible(t)) c.fillRect(t.x + 0.019, t.y + 0.035, 0.98, m.tilt ? 1.06 : 0.98);
+    const drawnTiles = m.game.board.filter(visible);
+    const limit = m.season ? boardSamplingLimit(drawnTiles.length + 1) : undefined;
+    for (const t of drawnTiles) {
+      c.fillRect(t.x + 0.019, t.y + 0.035, 0.98, m.tilt ? 1.06 : 0.98);
     }
     this.clues.clear();
     const choosingRole = this.controls.groups?.length > 0;
-    for (const t of m.game.board) {
-      if (!visible(t)) continue;
+    for (const t of drawnTiles) {
       const def = this.definitions.get(t.id);
       if (!def) continue;
       c.save();
@@ -386,15 +388,20 @@ export class BoardView {
           this.invalidate();
         } else this.settle = null;
       }
-      const painting = m.artwork(def, this.size * dpr);
+      const painting = m.artwork(def, this.size * dpr, limit);
       const clues = choosingRole || t.occupant ? visibleClues(painting, t.id, t.rotation) : undefined;
-      if (choosingRole && clues) this.clues.set(t, clues);
+      const season = m.season && paintedFamily(painting) === m.season ? m.season : null;
+      if (choosingRole && (clues || season)) this.clues.set(t, clues || []);
       drawRotated(c, painting, t.x + 0.008, t.y + 0.008, 0.984, t.rotation);
       c.restore();
       if (t.winterCamp) {
-        c.strokeStyle = '#ffd98b';
-        c.lineWidth = 0.035;
-        c.strokeRect(t.x + 0.03, t.y + 0.03, 0.94, 0.94);
+        const overlay = season && winterOverlay(season, this.size * dpr, m.artReady, limit);
+        if (overlay) c.drawImage(overlay, t.x + 0.008, t.y + 0.008, 0.984, 0.984);
+        else {
+          c.strokeStyle = '#ffd98b';
+          c.lineWidth = 0.035;
+          c.strokeRect(t.x + 0.03, t.y + 0.03, 0.94, 0.94);
+        }
       }
       if (this.pin?.x === t.x && this.pin?.y === t.y) {
         c.strokeStyle = '#203731';
@@ -405,6 +412,18 @@ export class BoardView {
         c.strokeRect(t.x + 0.05, t.y + 0.05, 0.9, 0.9);
       }
       if (t.occupant) {
+        const position = season && displayedAtelierAnchors(season, t.id)?.[t.occupant.connection];
+        if (position) {
+          const center = rotatedAnchor(position, t.rotation), side = position.size;
+          const token = atelierFigure(season, t.occupant.role, t.occupant.player, this.size * side * dpr, m.artReady);
+          c.save();
+          c.translate(t.x + center.x, t.y + center.y);
+          c.scale(1, 1 / this.tilt);
+          if (token) c.drawImage(token, -side / 2, -side / 2, side, side);
+          else paintOccupant(c, 0, 0, t.occupant.role, colors[t.occupant.player] || colors[0], side / 0.33);
+          c.restore();
+          continue;
+        }
         const { actual, marker, scale } = occupantSpot(def, t.occupant, t.rotation, m.displayAnchors?.[t.id], clues);
         if (marker !== actual) {
           c.beginPath();
@@ -433,7 +452,7 @@ export class BoardView {
       if (def) {
         c.save();
         c.globalAlpha = 0.83;
-        drawRotated(c, m.artwork(def, this.size * dpr), p.x + 0.035, p.y + 0.035, 0.93, p.rotation);
+        drawRotated(c, m.artwork(def, this.size * dpr, limit), p.x + 0.035, p.y + 0.035, 0.93, p.rotation);
         c.restore();
         c.lineWidth = 0.05;
         c.strokeStyle = m.valid ? '#f4c278' : '#ef9987';

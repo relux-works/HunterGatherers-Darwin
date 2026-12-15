@@ -18,6 +18,12 @@ Drag the hand tile to an empty square next to the board, or click or tap the squ
 
 On the action step, select the hunter, gatherer, fisher or hut at the feature you want. A shared water site offers **Fisher** and **Hut**. Point to or focus an available site to highlight its location, then confirm by the tile or choose **Pass**. **Show active tile** brings the camera back to your current draft or the latest placement. On a focused board, arrows cycle choices, R turns clockwise, Shift+R turns counterclockwise, Enter confirms and Escape returns the draft. Home fits the board. End centers the active tile.
 
+## Seasonal tile artwork
+
+In **Settings → Tile artwork**, choose Amber Valley, Red Ochre, First Snow or Polar Night for a New Horizons table. The swatches show the actual tile paintings. Tundra Clans and HG Classic each remember your choice. Friends can use different artwork at the same shared table. Ancient Trails keeps its two historical looks. The field guide shows the fish, animals, figures and signs for the selected series.
+
+The seasonal SVGs and their original placement data are included in the offline installation. From `Portable/`, run `node scripts/atelier-clues.mjs --check` to validate the interactive marker geometry against the original scoring layers. [Cross-platform artwork contract](../Docs/Atelier_Artwork.md)
+
 ## Northern tile detail
 
 Tundra Clans uses the same 97 original northern designs on web, Android and Apple. Large tiles use 432px indexed paintings. The PWA’s overview uses a single 108px-per-tile sheet built from those paintings so rivers and wildlife remain in place through zoom. A missing detailed resource can fall back to the original 144px northern drawing. Game records, feature locations and scoring are independent of this artwork.

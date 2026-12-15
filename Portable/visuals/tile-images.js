@@ -11,6 +11,21 @@ function release() {
   }
 }
 
+// A smaller decoded surface from the same vector keeps a zoom transition continuous.
+export function cachedImage(url, pixels, sizes) {
+  let nearest,
+    distance = Infinity;
+  for (const size of sizes) {
+    const surface = images.get(size + '/' + url)?.surface;
+    const delta = Math.abs(size - pixels);
+    if (surface && delta < distance) {
+      nearest = surface;
+      distance = delta;
+    }
+  }
+  return nearest;
+}
+
 // Scale on first decode. A zoomed-out board can contain the entire deck on screen;
 // retaining every tile at maximum zoom resolution would waste mobile graphics memory.
 export function readImage(url, size, onReady, limited = false) {

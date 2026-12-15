@@ -1,3 +1,4 @@
+import { displayedAtelierAnchors } from './visuals/atelier.js';
 import { t } from './locale.js';
 import { trailMapAnchor } from './visuals/classic-skins.js';
 import { drawRotated, rotatedAnchor } from './visuals/art.js';
@@ -371,12 +372,26 @@ export class PlacementUI {
       this.hoverRole = null;
       this.filter = null;
     }
+    const seasonalSites = new Map();
+    if (m.season && m.canAct && m.game.phase === 'action') {
+      const visited = new Set();
+      for (const choice of m.actions) {
+        const key = cellKey(choice.x, choice.y);
+        if (!choice.anchor || visited.has(key)) continue;
+        visited.add(key);
+        const tile = m.game.board.find(t => t.x === choice.x && t.y === choice.y);
+        const positions = tile && displayedAtelierAnchors(m.season, tile.id);
+        if (positions) seasonalSites.set(tile.id, positions);
+      }
+    }
     const key = JSON.stringify([
       m.stamp,
       m.canAct,
       m.action,
       m.locale,
       Boolean(m.displayAnchors),
+      m.season,
+      [...seasonalSites.keys()],
       m.preview?.x,
       m.preview?.y,
       m.preview?.rotation,
@@ -401,7 +416,7 @@ export class PlacementUI {
             id,
             x: choice.x,
             y: choice.y,
-            anchor: rotatedAnchor(m.displayAnchors?.[tile.id]?.[choice.connection] || choice.anchor, tile.rotation),
+            anchor: rotatedAnchor(seasonalSites.get(tile.id)?.[choice.connection] || m.displayAnchors?.[tile.id]?.[choice.connection] || choice.anchor, tile.rotation),
             choices: [],
             tile
           };
@@ -432,7 +447,7 @@ export class PlacementUI {
           b.setAttribute('aria-expanded', 'false');
           b.setAttribute('aria-controls', this.picker.id);
         }
-        b.innerHTML = roles.map(roleIcon).join('');
+        b.innerHTML = roles.map(role => m.roleMarkup ? m.roleMarkup(role, site.tile.id) : roleIcon(role)).join('');
         if (selected) {
           const icon = b.children[roles.indexOf(selected.role)];
           if (roles.length > 1) {
@@ -601,7 +616,7 @@ export class PlacementUI {
       b.type = 'button';
       if (id === 'all') b.dataset.mapRole = choice.role;
       else b.dataset.roleChoice = choice.id;
-      b.innerHTML = roleIcon(choice.role);
+      b.innerHTML = (m.roleMarkup || roleIcon)(choice.role);
       const name = roleName(choice.role);
       b.append(document.createTextNode(name));
       if (site?.spokenSite) b.setAttribute('aria-label', name + ', ' + site.spokenSite);

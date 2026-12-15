@@ -1,3 +1,4 @@
+import { seasons, seasonName, prepareAtelier, atelierTile, displayedAtelierAnchors, seasonWildlife, tokenPath } from './visuals/atelier.js';
 import { loadPaintedClues } from './visuals/painted-clues.js';
 import './pwa-status.js';
 import { configureDiagnostics } from './diagnostics.js';
@@ -427,20 +428,60 @@ function restoreLocal(serialized) {
 function activeDeck() {
   return active === 'online' ? 'new-horizons' : active === 'local' ? localDeck : prefs.classicDeck;
 }
-function selectedSkin(deck) {
-  const options = classicSkins(deck);
-  const choice = deck === 'ancient-trails' ? prefs.earlySkin : prefs.skin;
-  return options.some(s => s.id === choice) ? choice : options[0].id;
+function artMode() {
+  return game?.mode || (active === 'online' && room?.mode) || prefs.mode;
 }
+function artDeck() {
+  return active || artMode() === 'hg-classic' ? activeDeck() : 'new-horizons';
+}
+function skinChoices(deck) {
+  if (deck === 'ancient-trails') return classicSkins(deck);
+  const originals =
+    artMode() === 'tundra-clans'
+      ? [{ id: 'northern', name: msg('skin.northern') }]
+      : classicSkins(deck);
+  return originals.concat(seasons.map((id) => ({ id, name: seasonName(id) })));
+}
+function archiveSkin() {
+  return classicSkins('new-horizons').some((s) => s.id === prefs.skin) ? prefs.skin : 'woodcut';
+}
+function selectedSkin(deck) {
+  if (deck === 'ancient-trails')
+    return prefs.earlySkin === 'trail-map' ? 'trail-map' : 'first-light';
+  if (artMode() === 'tundra-clans')
+    return seasons.includes(prefs.tundraSkin) ? prefs.tundraSkin : 'northern';
+  return seasons.includes(prefs.classicSeason) ? prefs.classicSeason : archiveSkin();
+}
+function selectedSeason() {
+  const skin = selectedSkin(artDeck());
+  return seasons.includes(skin) ? skin : null;
+}
+function roleMarkup(role, tileID = game?.board[game.board.length - 1]?.id) {
+  const season = selectedSeason();
+  const activeArt = season && tileID && displayedAtelierAnchors(season, tileID);
+  const src = activeArt && tokenPath(season, role, game?.current);
+  return src
+    ? '<img class="play-glyph" data-figure="' + role + '" alt="" src="' + src + '">'
+    : roleIcon(role);
+}
+
 function displayAnchors() {
   return game?.mode === 'hg-classic' && activeDeck() === 'ancient-trails' && selectedSkin('ancient-trails') === 'first-light'
     ? firstLightAnchors : undefined;
 }
 function showSettings() {
-  const deck = activeDeck();
+  const deck = artDeck();
   modal = 'settings';
-  settings(prefs, classicSkins(deck), selectedSkin(deck), deck);
+  settings(prefs, skinChoices(deck), selectedSkin(deck), deck, artMode());
+  drawTrailPreview(deck);
 }
+function drawTrailPreview(deck) {
+  const preview = $('#panel canvas[data-trail-preview]');
+  const def = catalogs.get(deck)?.definitions.get('REG_RIVER_CURVE_NW_FOREST_ES_MENHIR_DEER_01');
+  if (preview && def)
+    preview.getContext('2d').drawImage(classicTile(def, { skin: 'trail-map' }), 0, 0, 96, 96);
+}
+
 function drawHand() {
   const hand = $('#hand');
   if (!hand || !game || !definitions?.has(game.hand)) return;
@@ -456,19 +497,33 @@ function drawHand() {
   );
 }
 function artReady() {
-  board?.invalidate();
-  drawHand();
+  if (board?.model && game?.phase === 'action' && selectedSeason()) updateHUD();
+  else {
+    board?.invalidate();
+    drawHand();
+  }
 }
-function artwork(def, pixelSize) {
+function artwork(def, pixelSize, limit) {
+  const season = selectedSeason();
+  if (season) {
+    const layer = atelierTile(season, def, pixelSize, artReady, limit);
+    if (layer) return layer;
+  }
   return game?.mode === 'hg-classic'
     ? classicTile(def, {
         deck: activeDeck(),
-        skin: activeDeck() === 'ancient-trails' && !firstLightAnchors ? 'trail-map' : selectedSkin(activeDeck()),
+        skin:
+          activeDeck() === 'ancient-trails' && !firstLightAnchors
+            ? 'trail-map'
+            : season
+              ? archiveSkin()
+              : selectedSkin(activeDeck()),
         pixelSize,
         onReady: artReady
       })
     : northernTile(def, pixelSize, artReady, northernPreview, tileArtwork);
 }
+
 function startLocal(expected = saved) {
   try {
     const players = form.names.slice(0, form.count).map((x) => x.trim());
@@ -620,7 +675,8 @@ function pick(x, y, world) {
   const choose = actions
     .filter((a) => a.anchor && a.x === x && a.y === y)
     .map((a) => {
-      const p = rotatedAnchor(displayAnchors()?.[t.id]?.[a.connection] || a.anchor, t.rotation);
+      const positions = selectedSeason() ? displayedAtelierAnchors(selectedSeason(),t.id) : displayAnchors()?.[t.id];
+      const p = rotatedAnchor(positions?.[a.connection] || a.anchor, t.rotation);
       return { a, d: Math.hypot(world.x - x - p.x, world.y - y - p.y) };
     })
     .sort((a, b) => a.d - b.d);
@@ -655,9 +711,10 @@ function inspectTile(t) {
   if (!def) return;
   const list = def.connections
     .map((c) => {
-      const assets = c.assets || {},
-        names = (assets.animals || []).map((a) => (animals[a] ? msg(animals[a]) : a));
-      if (assets.fish) names.push(`${msg('asset.fish')} ` + assets.fish);
+      const look = selectedSeason();
+      const assets = c.assets || {}, season = look && displayedAtelierAnchors(look,def.id) && look,
+        names = (assets.animals || []).map((a) => season && animals[a] ? seasonWildlife(season,a.toLowerCase()) : animals[a] ? msg(animals[a]) : a);
+      if (assets.fish) names.push((season ? seasonWildlife(season,def.has_lake ? 'fish' : 'riverfish')+' ×' : msg('asset.fish')) + ' ' + assets.fish);
       if (assets.mushrooms) names.push(`${msg('asset.mushrooms')} ` + assets.mushrooms);
       if (assets.menhir) names.push(msg('asset.menhir'));
       return (
@@ -969,7 +1026,7 @@ function updateHUD() {
             '" ' +
             (controlsDisabled ? 'disabled' : '') +
             '>' +
-            roleIcon(role) +
+            roleMarkup(role) +
             esc(roleName(role)) +
             '</button>'
           );
@@ -1035,6 +1092,9 @@ function updateHUD() {
     canAct: isMine && !pending && game.phase !== 'finished',
     locale: document.documentElement.lang,
     displayAnchors: displayAnchors(),
+    season: selectedSeason(),
+    roleMarkup,
+    artReady,
     actions,
     action,
     preview,
@@ -1150,7 +1210,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'guide':
       modal = 'guide';
-      guide(game?.mode || prefs.mode);
+      guide(game?.mode || prefs.mode, selectedSeason());
       break;
     case 'settings':
       showSettings();
@@ -1346,9 +1406,17 @@ document.addEventListener('change', (e) => {
     $('#pref-language')?.focus();
     return;
   }
-  if (e.target.id === 'pref-skin') {
-    if (activeDeck() === 'ancient-trails') prefs.earlySkin = e.target.value;
-    else prefs.skin = e.target.value;
+  if (e.target.id === 'pref-skin' || e.target.name === 'pref-look') {
+    const deck = artDeck();
+    if (!skinChoices(deck).some(s=>s.id===e.target.value)) return;
+    if (deck === 'ancient-trails') prefs.earlySkin = e.target.value;
+    else if (artMode() === 'tundra-clans') prefs.tundraSkin = e.target.value;
+    else if (seasons.includes(e.target.value)) prefs.classicSeason = e.target.value;
+    else {
+      delete prefs.classicSeason;
+      prefs.skin = e.target.value;
+    }
+    if (selectedSeason()) prepareAtelier(artReady);
     persistPrefs();
     if (board) updateHUD();
     return;
@@ -1461,6 +1529,7 @@ async function bootstrap() {
     tiles = catalogs.get('new-horizons').doc;
     loadNorthernPreview(tiles.tiles, artReady);
     definitions = catalogs.get('new-horizons').definitions;
+    if (modal === 'settings') drawTrailPreview(artDeck());
     const current = durableSave();
     adoptLocal(current === undefined ? saved : current);
     refreshSaved();

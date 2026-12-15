@@ -1,3 +1,4 @@
+import { coldSeason, seasons, seasonWildlife, tokenPath } from './visuals/atelier.js';
 import { currentLanguage, t as msg } from './locale.js';
 import { icon, colors } from './visuals/art.js';
 export const esc = (value) =>
@@ -25,25 +26,165 @@ export function closePanel() {
   const d = document.querySelector('#panel');
   if (d.open) d.close();
 }
-export function guide(mode) {
+function seasonalGuide(scheme) {
+  const keys = ['deer', 'aurochs', 'mammoth', 'tiger', 'fish', 'riverfish'];
+  const labels = { tiger: 'guide.predator', fish: 'guide.lakeFish', riverfish: 'guide.riverFish' };
+  const wildlife = keys
+    .map(
+      (key) =>
+        '<li><img alt="" loading="lazy" src="atelier/wildlife/' +
+        scheme +
+        '-' +
+        key +
+        '.svg"><span>' +
+        esc(seasonWildlife(scheme, key)) +
+        (labels[key] ? '<small>' + msg(labels[key]) + '</small>' : '') +
+        '</span></li>'
+    )
+    .join('');
+  return (
+    '<details><summary>' +
+    msg('guide.wildlife') +
+    ' · ' +
+    msg('skin.' + scheme) +
+    '</summary>' +
+    '<ul class="field-specimens">' +
+    wildlife +
+    '</ul></details>'
+  );
+}
+function marksGuide(scheme) {
+  const palette = coldSeason(scheme) ? 'cold' : 'warm';
+  const actions = [
+    ['pit-trap', 'special.pit'],
+    ['hunting-trap', 'special.trap'],
+    ['wildfire', 'special.fire'],
+    ['logboat', 'special.logboat'],
+    ['raft', 'special.raft'],
+    ['shaman', 'special.shaman']
+  ];
+  const items = actions.map(([key, label]) => [scheme + '-' + key, msg(label)]);
+  items.push(
+    [palette + '-menhir', msg('asset.menhir')],
+    [palette + '-mushrooms', msg('guide.mushroomMark')]
+  );
+  return (
+    '<ul class="field-specimens">' +
+    items
+      .map(
+        ([id, label]) =>
+          '<li><img alt="" loading="lazy" src="atelier/marks/' +
+          id +
+          '.svg"><span>' +
+          esc(label) +
+          '</span></li>'
+      )
+      .join('') +
+    '</ul><p class="meadow-key"><img alt="" loading="lazy" src="atelier/marks/' +
+    palette +
+    '-meadow-diamond.svg"><img alt="" loading="lazy" src="atelier/marks/' +
+    palette +
+    '-meadow-peaks.svg"><span>' +
+    msg('guide.meadowMarks') +
+    '</span></p>'
+  );
+}
+export function guide(mode, scheme = null) {
+  const figures = ['gatherer', 'fisher', 'hunter', 'hut']
+    .map((role) => {
+      const description = '<strong>' + msg('role.' + role) + '</strong> ' + msg('guide.' + role);
+      return scheme
+        ? '<p class="field-figure"><img alt="" src="' +
+            tokenPath(scheme, role, 0) +
+            '"><span>' +
+            description +
+            '</span></p>'
+        : '<p>' + description + '</p>';
+    })
+    .join('');
   panel(
     msg('guide.title'),
     `<p class="panel-lead">${msg('guide.intro')}</p>
     <ol class="guide-list"><li><strong>${msg('guide.join')}</strong> ${msg('guide.joinBody')}</li>
     <li><strong>${msg('guide.claim')}</strong> ${msg('guide.claimBody')}</li>
     <li><strong>${msg('guide.grow')}</strong> ${msg('guide.growBody')}</li></ol>
-    <details open><summary>${msg('guide.roles')}</summary><p><strong>${msg('role.gatherer')}</strong> ${msg('guide.gatherer')}</p><p><strong>${msg('role.fisher')}</strong> ${msg('guide.fisher')}</p><p><strong>${msg('role.hunter')}</strong> ${msg('guide.hunter')}</p><p><strong>${msg('role.hut')}</strong> ${msg('guide.hut')}</p></details>
-    <details><summary>${msg('guide.special')}</summary><p>${msg('guide.specialBody')}</p></details>
+    <details open><summary>${msg('guide.roles')}</summary>${scheme ? '<p>' + msg('guide.' + scheme + 'Roles') + '</p>' : ''}${figures}</details>
+    ${scheme ? seasonalGuide(scheme) : ''}
+    <details><summary>${msg('guide.special')}</summary><p>${msg('guide.specialBody')}</p>${scheme ? marksGuide(scheme) : ''}</details>
     <details${mode === 'tundra-clans' ? ' open' : ''}><summary>${msg('guide.camp')}</summary><p>${msg('guide.campBody')}</p></details>
     <details><summary>${msg('guide.controls')}</summary><p>${msg('guide.controlsBody')}</p></details>`
   );
 }
-export function settings(prefs, skins, selectedSkin, deck) {
+
+const previewID = 'REG_RIVER_CURVE_NW_FOREST_ES_MENHIR_DEER_01';
+function artChooser(skins, selected, deck, mode) {
+  if (deck === 'ancient-trails') {
+    return (
+      '<label class="field"><strong>' +
+      msg('settings.art') +
+      '</strong><select id="pref-skin">' +
+      skins
+        .map(
+          (s) =>
+            '<option value="' +
+            s.id +
+            '" ' +
+            (s.id === selected ? 'selected' : '') +
+            '>' +
+            msg(s.id === 'first-light' ? 'skin.dawn' : 'skin.trails') +
+            '</option>'
+        )
+        .join('') +
+      '</select><span class="field-help">' +
+      msg('settings.early') +
+      '</span></label>'
+    );
+  }
+  const cards = skins
+    .map(({ id }) => {
+      const source = seasons.includes(id)
+        ? 'atelier/' + id + '/' + previewID + '.svg'
+        : id === 'northern'
+          ? 'northern/' + previewID + '.png'
+          : 'classic/' + id + '/' + previewID + (id === 'woodcut' ? '.png' : '.svg');
+      const sample =
+        id === 'trail-map'
+          ? '<canvas width="96" height="96" data-trail-preview aria-hidden="true"></canvas>'
+          : '<img alt="" loading="lazy" decoding="async" src="' + source + '">';
+      const name = msg(id === 'trail-map' ? 'skin.trails' : 'skin.' + id);
+      return (
+        '<label class="art-choice"><input type="radio" name="pref-look" value="' +
+        id +
+        '" ' +
+        (id === selected ? 'checked' : '') +
+        '><span class="art-choice-body">' +
+        sample +
+        '<strong>' +
+        esc(name) +
+        '</strong></span></label>'
+      );
+    })
+    .join('');
+  return (
+    '<fieldset class="art-picker"><legend>' +
+    msg('settings.art') +
+    ' · ' +
+    esc(modeName(mode)) +
+    '</legend>' +
+    '<div class="art-samples">' +
+    cards +
+    '</div><p class="field-help">' +
+    msg('settings.lookScope') +
+    '</p></fieldset>'
+  );
+}
+
+export function settings(prefs, skins, selectedSkin, deck, mode) {
   panel(
     msg('action.settings'),
     `<label class="setting"><div><strong>${msg('settings.tilt')}</strong><small>${msg('settings.tiltBody')}</small></div><input id="pref-tilt" type="checkbox" ${prefs.tilt ? 'checked' : ''}></label>
     <label class="setting"><div><strong>${msg('settings.hints')}</strong><small>${msg('settings.hintsBody')}</small></div><input id="pref-hints" type="checkbox" ${prefs.hints ? 'checked' : ''}></label>
-    <label class="field"><strong>${msg('settings.art')}</strong><select id="pref-skin">${skins.map((s) => '<option value="' + esc(s.id) + '" ' + (s.id === selectedSkin ? 'selected' : '') + '>' + esc(s.id === 'first-light' ? msg('skin.dawn') : s.id === 'trail-map' ? msg('skin.trails') : s.name) + '</option>').join('')}</select><span class="field-help">${deck === 'ancient-trails' ? msg('settings.early') : msg('settings.current')}</span></label>
+    ${artChooser(skins,selectedSkin,deck,mode)}
     <label class="field"><strong>${msg('settings.language')}</strong><select id="pref-language">
       <option lang="en" value="en" ${currentLanguage() === 'en' ? 'selected' : ''}>English</option>
       <option lang="ru" value="ru" ${currentLanguage() === 'ru' ? 'selected' : ''}>Русский</option>

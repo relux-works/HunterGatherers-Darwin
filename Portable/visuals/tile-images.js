@@ -3,11 +3,19 @@ const images = new Map();
 const pixelBudget = 8 * 1024 * 1024;
 let cachedPixels = 0;
 const waiting = [];
-let active = 0;
+const urgent = [];
+let active = 0,
+  background = 0;
 function release() {
-  while (active < 3 && waiting.length) {
+  while (active < 3) {
+    // At most two seasonal board plates may occupy all their time waiting for
+    // storage. The existing third slot stays available for the hand and figures.
+    const index = waiting.findIndex((job) => !job.background || background < 2);
+    const job = urgent.shift() || (index >= 0 ? waiting.splice(index, 1)[0] : null);
+    if (!job) return;
     active++;
-    waiting.shift()();
+    if (job.background) background++;
+    job.load();
   }
 }
 
@@ -26,9 +34,13 @@ export function cachedImage(url, pixels, sizes) {
   return nearest;
 }
 
+export function imageFailed(url, size) {
+  return Boolean(images.get(size + '/' + url)?.failedAt);
+}
+
 // Scale on first decode. A zoomed-out board can contain the entire deck on screen;
 // retaining every tile at maximum zoom resolution would waste mobile graphics memory.
-export function readImage(url, size, onReady, limited = false) {
+export function readImage(url, size, onReady, limited = false, options) {
   const key = size + '/' + url;
   let entry = images.get(key);
   if (entry?.surface) {
@@ -42,13 +54,27 @@ export function readImage(url, size, onReady, limited = false) {
     const load = () => {
       const img = new Image(size, size);
       const complete = () => {
+        for (const render of entry.callbacks) render();
+        entry.callbacks.clear();
         if (limited) {
           active--;
+          if (options?.background) background--;
           release();
         }
       };
       img.decoding = 'async';
+      img.onerror = () => {
+        entry.failedAt = Date.now();
+        complete();
+      };
       img.onload = () => {
+        if (
+          options?.sourceSide &&
+          (img.naturalWidth !== options.sourceSide || img.naturalHeight !== options.sourceSide)
+        ) {
+          img.onerror();
+          return;
+        }
         const surface = document.createElement('canvas');
         surface.width = surface.height = size;
         const ctx = surface.getContext('2d');
@@ -62,20 +88,15 @@ export function readImage(url, size, onReady, limited = false) {
             cachedPixels -= item.surface.width * item.surface.height;
           }
         }
-        for (const render of entry.callbacks) render();
-        entry.callbacks.clear();
-        complete();
-      };
-      img.onerror = () => {
-        entry.failedAt = Date.now();
-        for (const render of entry.callbacks) render();
-        entry.callbacks.clear();
         complete();
       };
       img.src = url;
     };
     if (limited) {
-      waiting.push(load);
+      (options?.priority ? urgent : waiting).push({
+        load,
+        background: Boolean(options?.background)
+      });
       release();
     } else load();
   }

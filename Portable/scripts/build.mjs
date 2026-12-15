@@ -60,6 +60,10 @@ content.set('data/painted-clues.json', await fs.readFile(
   path.join(portable, '../HunterGatherers-iOS/App/Assets/painted-clues.json')
 ));
 content.set('data/atelier-clues.json', await fs.readFile(path.join(portable, 'atelier-clues.json')));
+for (const scheme of ['summer', 'ochre', 'snow', 'aurora']) {
+  const overview = 'atelier-previews/' + scheme + '.webp';
+  content.set(overview, await fs.readFile(path.join(portable, overview)));
+}
 for (const file of await walk(path.join(portable, 'atelier'))) {
   content.set('atelier/' + file, await fs.readFile(path.join(portable, 'atelier', file)));
 }

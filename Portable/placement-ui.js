@@ -1,4 +1,4 @@
-import { displayedAtelierAnchors } from './visuals/atelier.js';
+import { seasonalAnchors } from './visuals/atelier.js';
 import { t } from './locale.js';
 import { trailMapAnchor } from './visuals/classic-skins.js';
 import { drawRotated, rotatedAnchor } from './visuals/art.js';
@@ -337,7 +337,7 @@ export class PlacementUI {
       }
       const spot = e.target.closest('[data-spot]');
       if (spot) {
-        this.activateSpot(spot.dataset.spot);
+        this.activateSpot(spot.dataset.spot, e.detail === 0);
         return;
       }
       const role = e.target.closest('[data-map-role]');
@@ -346,13 +346,7 @@ export class PlacementUI {
         return;
       }
       const option = e.target.closest('[data-role-choice]');
-      if (option) {
-        const id = option.dataset.roleChoice;
-        this.closeMenu();
-        this.callbacks.selectRole(id, false);
-        if (e.detail === 0)
-          this.strip.querySelector('[data-do=confirm]:enabled')?.focus({ preventScroll: true });
-      }
+      if (option) this.selectSite(option.dataset.roleChoice, e.detail === 0);
     });
   }
 
@@ -373,31 +367,38 @@ export class PlacementUI {
       this.filter = null;
     }
     const seasonalSites = new Map();
-    if (m.season && m.canAct && m.game.phase === 'action') {
+    if (this.board.presentedSeason && m.canAct && m.game.phase === 'action') {
       const visited = new Set();
       for (const choice of m.actions) {
         const key = cellKey(choice.x, choice.y);
         if (!choice.anchor || visited.has(key)) continue;
         visited.add(key);
         const tile = m.game.board.find(t => t.x === choice.x && t.y === choice.y);
-        const positions = tile && displayedAtelierAnchors(m.season, tile.id);
+        const positions = tile && this.board.seasonalTiles.has(tile.id) && seasonalAnchors(tile.id);
         if (positions) seasonalSites.set(tile.id, positions);
       }
     }
+    const artworkKey = JSON.stringify([
+      Boolean(m.displayAnchors),
+      this.board.presentedSeason,
+      [...seasonalSites.keys()]
+    ]);
+    const artChanged = this.artworkKey !== artworkKey;
+    this.artworkKey = artworkKey;
     const key = JSON.stringify([
       m.stamp,
       m.canAct,
       m.action,
       m.locale,
-      Boolean(m.displayAnchors),
-      m.season,
-      [...seasonalSites.keys()],
       m.preview?.x,
       m.preview?.y,
       m.preview?.rotation,
       m.valid
     ]);
-    if (this.key === key) return;
+    if (this.key === key) {
+      if (artChanged) this.updateSiteArt(m, seasonalSites);
+      return;
+    }
     this.key = key;
     this.strip.textContent = '';
     this.spots.textContent = '';
@@ -416,7 +417,6 @@ export class PlacementUI {
             id,
             x: choice.x,
             y: choice.y,
-            anchor: rotatedAnchor(seasonalSites.get(tile.id)?.[choice.connection] || m.displayAnchors?.[tile.id]?.[choice.connection] || choice.anchor, tile.rotation),
             choices: [],
             tile
           };
@@ -447,15 +447,7 @@ export class PlacementUI {
           b.setAttribute('aria-expanded', 'false');
           b.setAttribute('aria-controls', this.picker.id);
         }
-        b.innerHTML = roles.map(role => m.roleMarkup ? m.roleMarkup(role, site.tile.id) : roleIcon(role)).join('');
-        if (selected) {
-          const icon = b.children[roles.indexOf(selected.role)];
-          if (roles.length > 1) {
-            icon.classList.add('chosen-figure');
-            b.setAttribute('aria-description', roleName(selected.role));
-          }
-          if (selected.id === newChoice) icon.classList.add('figure-picked');
-        }
+        if (selected && roles.length > 1) b.setAttribute('aria-description', roleName(selected.role));
         for (const [event, value] of [
           ['pointerenter', site.id],
           ['pointerleave', null],
@@ -470,6 +462,7 @@ export class PlacementUI {
         site.button = b;
       }
     }
+    this.updateSiteArt(m, seasonalSites, newChoice);
     const p =
       m.game.phase === 'place' ? m.preview : m.game.phase === 'action' ? m.game.board[m.game.board.length - 1] : null;
     this.anchor = m.canAct ? p : null;
@@ -533,16 +526,42 @@ export class PlacementUI {
     }
     this.position();
   }
-  activateSpot(id) {
+  // Paint and anchors can arrive after keyboard navigation has started. Keep each interactive target attached.
+  updateSiteArt(m, seasonalSites, newChoice) {
+    for (const site of this.groups) {
+      const { tile, choices, button } = site;
+      const first = choices[0];
+      const positions = seasonalSites.get(tile.id) || m.displayAnchors?.[tile.id];
+      site.anchor = rotatedAnchor(positions?.[first.connection] || first.anchor, tile.rotation);
+      const roles = [...new Set(choices.map((choice) => choice.role))];
+      button.innerHTML = roles.map((role) => (m.roleMarkup || roleIcon)(role, tile.id)).join('');
+      const selected = choices.find((choice) => choice.id === m.action);
+      if (selected) {
+        const glyph = button.children[roles.indexOf(selected.role)];
+        if (roles.length > 1) glyph.classList.add('chosen-figure');
+        if (selected.id === newChoice) glyph.classList.add('figure-picked');
+      }
+    }
+    for (const button of this.picker.querySelectorAll('[data-map-role],[data-role-choice]')) {
+      const role =
+        button.dataset.mapRole || m.actions.find((choice) => choice.id === button.dataset.roleChoice)?.role;
+      if (role) button.firstElementChild.outerHTML = (m.roleMarkup || roleIcon)(role);
+    }
+  }
+  selectSite(id, focus) {
+    this.closeMenu();
+    this.callbacks.selectRole(id, false);
+    if (focus)
+      this.strip.querySelector('[data-do=confirm]:enabled')?.focus({ preventScroll: true });
+  }
+  activateSpot(id, focus) {
     const site = this.groups?.find((s) => s.id === id);
     if (!site || !this.board.model?.canAct) return;
     const matches = this.filter ? site.choices.filter((a) => a.role === this.filter) : site.choices;
     if (matches.length === 1) {
-      this.closeMenu();
-      this.callbacks.selectRole(matches[0].id, false);
+      this.selectSite(matches[0].id, focus);
     } else if (site.choices.length === 1) {
-      this.closeMenu();
-      this.callbacks.selectRole(site.choices[0].id, false);
+      this.selectSite(site.choices[0].id, focus);
     } else this.showMenu(this.openSite === id ? null : id, true);
   }
   filterRole(role, focus = false) {
@@ -550,13 +569,12 @@ export class PlacementUI {
     if (!m?.canAct || m.game.phase !== 'action') return;
     const matches = m.actions.filter((a) => a.role === role);
     if (!matches.length) return;
-    this.closeMenu();
     if (matches.length === 1) {
       this.filter = null;
-      this.callbacks.selectRole(matches[0].id, false);
+      this.selectSite(matches[0].id, focus);
     } else {
+      this.closeMenu();
       this.filter = role;
-      this.key = null;
       this.callbacks.clearRole();
       if (focus) {
         const site = this.groups.find((s) => !s.button.hidden && s.choices.some((a) => a.role === role));

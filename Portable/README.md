@@ -24,6 +24,8 @@ In **Settings → Tile artwork**, choose Amber Valley, Red Ochre, First Snow or 
 
 The seasonal SVGs and their original placement data are included in the offline installation. From `Portable/`, run `node scripts/atelier-clues.mjs --check` to validate the interactive marker geometry against the original scoring layers. [Cross-platform artwork contract](../Docs/Atelier_Artwork.md)
 
+A full seasonal board can use a 48px overview of every tile from the same series while its detailed vectors decode. The hand, figures and camp frame keep access to the bounded decoding queue. The four overviews, one per series, add approximately 286 KB across the whole site. Check their source pixels with `node scripts/atelier-previews.mjs --check`.
+
 ## Northern tile detail
 
 Tundra Clans uses the same 97 original northern designs on web, Android and Apple. Large tiles use 432px indexed paintings. The PWA’s overview uses a single 108px-per-tile sheet built from those paintings so rivers and wildlife remain in place through zoom. A missing detailed resource can fall back to the original 144px northern drawing. Game records, feature locations and scoring are independent of this artwork.

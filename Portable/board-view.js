@@ -1,5 +1,5 @@
 import { paintedFamily, visibleClues } from './visuals/painted-clues.js';
-import { atelierFigure, boardSamplingLimit, displayedAtelierAnchors, winterOverlay } from './visuals/atelier.js';
+import { atelierFigure, boardSamplingLimit, presentedSeason, seasonalAnchors, winterOverlay } from './visuals/atelier.js';
 import { colors, drawRotated, rotatedAnchor } from './visuals/art.js';
 import { PlacementUI, occupantSpot, paintOccupant } from './placement-ui.js';
 
@@ -20,6 +20,8 @@ export class BoardView {
     this.resize.observe(canvas);
     this.removeListeners = [];
     this.clues = new Map();
+    this.seasonalTiles = new Set();
+    this.presentedSeason = null;
     this.controls = new PlacementUI(this, callbacks);
     // Browser text resizing can reflow these controls without resizing the board canvas.
     this.resize.observe(this.controls.strip);
@@ -108,7 +110,10 @@ export class BoardView {
     }
     this.model = model;
     if (model.game.phase === 'action' && model.canAct && !this.roleCamera) this.expandForRoles();
-    this.controls.update(model);
+    // An intentional choice needs its confirmation before the next keyboard event.
+    // Initial role layout uses the actual paintings resolved in draw().
+    const choiceChanged = previous?.stamp === model.stamp && previous.action !== model.action;
+    if (model.game.phase !== 'action' || !model.canAct || choiceChanged) this.controls.update(model);
     this.invalidate();
   }
 
@@ -372,11 +377,16 @@ export class BoardView {
     c.fillStyle = m.tilt ? '#16241c' : '#26362a';
     const drawnTiles = m.game.board.filter(visible);
     const limit = m.season ? boardSamplingLimit(drawnTiles.length + 1) : undefined;
+    const required = m.canPlace && m.game.hand ? [{ id: m.game.hand }, ...drawnTiles] : drawnTiles;
+    this.presentedSeason = presentedSeason(
+      m.season, this.presentedSeason, required, this.definitions, this.size * dpr, limit, m.artReady
+    );
+    this.seasonalTiles.clear();
     for (const t of drawnTiles) {
       c.fillRect(t.x + 0.019, t.y + 0.035, 0.98, m.tilt ? 1.06 : 0.98);
     }
     this.clues.clear();
-    const choosingRole = this.controls.groups?.length > 0;
+    const choosingRole = m.game.phase === 'action' && m.canAct;
     for (const t of drawnTiles) {
       const def = this.definitions.get(t.id);
       if (!def) continue;
@@ -390,7 +400,8 @@ export class BoardView {
       }
       const painting = m.artwork(def, this.size * dpr, limit);
       const clues = choosingRole || t.occupant ? visibleClues(painting, t.id, t.rotation) : undefined;
-      const season = m.season && paintedFamily(painting) === m.season ? m.season : null;
+      const season = this.presentedSeason && paintedFamily(painting) === this.presentedSeason ? this.presentedSeason : null;
+      if (season) this.seasonalTiles.add(t.id);
       if (choosingRole && (clues || season)) this.clues.set(t, clues || []);
       drawRotated(c, painting, t.x + 0.008, t.y + 0.008, 0.984, t.rotation);
       c.restore();
@@ -412,7 +423,7 @@ export class BoardView {
         c.strokeRect(t.x + 0.05, t.y + 0.05, 0.9, 0.9);
       }
       if (t.occupant) {
-        const position = season && displayedAtelierAnchors(season, t.id)?.[t.occupant.connection];
+        const position = season && seasonalAnchors(t.id)?.[t.occupant.connection];
         if (position) {
           const center = rotatedAnchor(position, t.rotation), side = position.size;
           const token = atelierFigure(season, t.occupant.role, t.occupant.player, this.size * side * dpr, m.artReady);
@@ -467,6 +478,7 @@ export class BoardView {
       c.strokeRect(p.x + 0.04, p.y + 0.04, 0.92, 0.92);
       c.setLineDash([]);
     }
+    if (m.game.phase === 'action' && m.canAct) this.controls.update(m);
     this.controls.position();
     for (const site of this.controls.groups || []) {
       if (!site.draw) continue;
@@ -511,5 +523,6 @@ export class BoardView {
       }
     }
     c.restore();
+    m.artFrame?.();
   }
 }

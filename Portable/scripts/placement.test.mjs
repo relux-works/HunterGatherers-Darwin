@@ -14,7 +14,7 @@ async function saveWindow(page, name) {
   await fs.mkdir(screenshotDir, { recursive: true });
   await page.locator('#game-screen').screenshot({ path: path.join(screenshotDir, name + '.png') });
 }
-async function configure(page, base, mode, deck, seed, tilt = false, moves = []) {
+async function configure(page, base, mode, deck, seed, tilt = false, moves = [], beforeRestore) {
   await page.goto(base);
   await page.locator('#home-screen [data-do=setup]').waitFor();
   await page.evaluate(
@@ -30,6 +30,7 @@ async function configure(page, base, mode, deck, seed, tilt = false, moves = [])
     },
     { mode, deck, seed, tilt, moves }
   );
+  if (beforeRestore) await beforeRestore();
   await page.reload();
   await page.locator('[data-do=resume]').click();
   await page.locator('#board').waitFor();
@@ -932,13 +933,29 @@ test('repeated roles name each site and keep the keyboard on the chosen role', a
     ['hg-classic', 'ancient-trails', 20]
   ]) {
     for (const lang of ['en', 'ru']) {
-      const ctx = await browser.newContext({ locale: lang, viewport: { width: 384, height: 768 } });
+      const ctx = await browser.newContext({
+        locale: lang, viewport: { width: 384, height: 768 }, serviceWorkers: 'block'
+      });
       try {
         const p = await ctx.newPage();
         p.setDefaultTimeout(5000);
+        let releaseAnchors;
+        const held = new Promise((resolve) => { releaseAnchors = resolve; });
+        const holdAnchors = () => p.route('**/data/first-light-anchors.json', async (route) => {
+          await held;
+          await route.continue();
+        });
+        // The first actual First Light painting is requested only after the restored board adopts its anchors.
+        const finishAnchors = async () => {
+          if (deck !== 'ancient-trails') return;
+          const painted = p.waitForRequest(/\/classic\/first-light\/[^/]+\.png$/);
+          releaseAnchors();
+          await painted;
+          await p.evaluate(() => new Promise(requestAnimationFrame));
+        };
         await configure(p, base, mode, deck, seed, false, [
           { type: 'place', x: 0, y: -1, rotation: 0 }
-        ]);
+        ], deck === 'ancient-trails' ? holdAnchors : undefined);
         const label = (i) => (lang === 'en' ? 'site ' + i + ' of 5' : 'участок ' + i + ' из 5');
         const hunter = lang === 'en' ? 'Hunter' : 'Охотник',
           hut = lang === 'en' ? 'Hut' : 'Хижина',
@@ -951,30 +968,41 @@ test('repeated roles name each site and keep the keyboard on the chosen role', a
           assert.equal(await marker.getAttribute('title'), name);
         }
         const second = spots.getByRole('button', { name: mixed + ', ' + label(2), exact: true });
+        const trigger = await second.elementHandle();
         await second.press('Enter');
         const choice = p
           .locator('.site-picker')
           .getByRole('button', { name: hut + ', ' + label(2), exact: true });
         assert.equal(await choice.innerText(), hut);
         assert.equal(await p.locator('.site-picker :focus').count(), 1);
+        if (lang === 'en') {
+          const option = await p.locator('.site-picker :focus').elementHandle();
+          await finishAnchors();
+          assert.equal(await option.evaluate((el) => el === document.activeElement), true);
+        }
         await p.keyboard.press('Escape');
-        assert.equal(await second.evaluate((el) => el === document.activeElement), true);
+        assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
         let selected;
         if (lang === 'en') {
-          await second.press('Enter');
+          await p.keyboard.press('Enter');
           await choice.press('Enter');
           selected = 'hut:1';
         } else {
+          const firstHunter = spots.getByRole('button', {
+            name: hunter + ', ' + label(4),
+            exact: true
+          });
+          const original = await firstHunter.elementHandle();
           await p.locator('[data-do=nearby-sites]').press('Enter');
           await p
             .locator('.site-picker')
             .getByRole('button', { name: hunter, exact: true })
             .press('Enter');
-          const firstHunter = spots.getByRole('button', {
-            name: hunter + ', ' + label(4),
-            exact: true
-          });
-          assert.equal(await firstHunter.evaluate((el) => el === document.activeElement), true);
+          // Filtering only highlights existing sites. Its actual focused button must survive paint.
+          await finishAnchors();
+          await p.evaluate(() => new Promise(requestAnimationFrame));
+          assert.equal(await original.evaluate((el) => el === document.activeElement), true);
+          assert.equal(await p.locator('#turn-panel [data-role-group=hunter]').getAttribute('aria-pressed'), 'true');
           await p.keyboard.press('Tab');
           const last = spots.getByRole('button', { name: hunter + ', ' + label(5), exact: true });
           assert.equal(await last.evaluate((el) => el === document.activeElement), true);
@@ -986,7 +1014,9 @@ test('repeated roles name each site and keep the keyboard on the chosen role', a
           1,
           'Naming or choosing a site must not commit an action'
         );
-        await tool(p, 'confirm').press('Enter');
+        // Both a mixed-site choice and an individual site lead directly to explicit confirmation.
+        assert.equal(await tool(p, 'confirm').evaluate((el) => el === document.activeElement), true);
+        await p.keyboard.press('Enter');
         assert.equal((await record(p)).moves[1].id, selected);
       } finally {
         await ctx.close();

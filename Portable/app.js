@@ -1,5 +1,5 @@
-import { seasons, seasonName, prepareAtelier, atelierTile, displayedAtelierAnchors, seasonWildlife, tokenPath } from './visuals/atelier.js';
-import { loadPaintedClues } from './visuals/painted-clues.js';
+import { seasons, seasonName, primeSeason, indexSeasonalTiles, atelierTile, seasonalAnchors, seasonWildlife, tokenPath } from './visuals/atelier.js';
+import { loadPaintedClues, paintedFamily } from './visuals/painted-clues.js';
 import './pwa-status.js';
 import { configureDiagnostics } from './diagnostics.js';
 import { countLabel, localizePage, setLanguage, t as msg } from './locale.js';
@@ -457,8 +457,8 @@ function selectedSeason() {
   return seasons.includes(skin) ? skin : null;
 }
 function roleMarkup(role, tileID = game?.board[game.board.length - 1]?.id) {
-  const season = selectedSeason();
-  const activeArt = season && tileID && displayedAtelierAnchors(season, tileID);
+  const season = board?.presentedSeason;
+  const activeArt = season && tileID && board.seasonalTiles.has(tileID);
   const src = activeArt && tokenPath(season, role, game?.current);
   return src
     ? '<img class="play-glyph" data-figure="' + role + '" alt="" src="' + src + '">'
@@ -482,29 +482,33 @@ function drawTrailPreview(deck) {
     preview.getContext('2d').drawImage(classicTile(def, { skin: 'trail-map' }), 0, 0, 96, 96);
 }
 
+let handPaint, rolePaint;
+function currentRolePaint() {
+  const id = game?.board[game.board.length - 1]?.id;
+  return board?.seasonalTiles.has(id) ? board.presentedSeason : null;
+}
 function drawHand() {
   const hand = $('#hand');
-  if (!hand || !game || !definitions?.has(game.hand)) return;
+  if (!hand || !game || !definitions?.has(game.hand)) {
+    handPaint = null;
+    return;
+  }
+  const image = artwork(definitions.get(game.hand), hand.clientWidth * (devicePixelRatio || 1));
+  if (handPaint?.canvas === hand && handPaint.image === image && handPaint.rotation === rotation) return;
+  handPaint = { canvas: hand, image, rotation, id: game.hand };
   const c = hand.getContext('2d');
   c.clearRect(0, 0, hand.width, hand.height);
-  drawRotated(
-    c,
-    artwork(definitions.get(game.hand), hand.clientWidth * (devicePixelRatio || 1)),
-    0,
-    0,
-    hand.width,
-    rotation
-  );
+  drawRotated(c, image, 0, 0, hand.width, rotation);
 }
 function artReady() {
-  if (board?.model && game?.phase === 'action' && selectedSeason()) updateHUD();
-  else {
-    board?.invalidate();
-    drawHand();
-  }
+  board?.invalidate();
+}
+function artFrame() {
+  if (game?.phase === 'action' && rolePaint !== currentRolePaint()) updateHUD();
+  else drawHand();
 }
 function artwork(def, pixelSize, limit) {
-  const season = selectedSeason();
+  const season = board?.presentedSeason;
   if (season) {
     const layer = atelierTile(season, def, pixelSize, artReady, limit);
     if (layer) return layer;
@@ -515,7 +519,7 @@ function artwork(def, pixelSize, limit) {
         skin:
           activeDeck() === 'ancient-trails' && !firstLightAnchors
             ? 'trail-map'
-            : season
+            : selectedSeason()
               ? archiveSkin()
               : selectedSkin(activeDeck()),
         pixelSize,
@@ -675,7 +679,7 @@ function pick(x, y, world) {
   const choose = actions
     .filter((a) => a.anchor && a.x === x && a.y === y)
     .map((a) => {
-      const positions = selectedSeason() ? displayedAtelierAnchors(selectedSeason(),t.id) : displayAnchors()?.[t.id];
+      const positions = board?.seasonalTiles.has(t.id) ? seasonalAnchors(t.id) : displayAnchors()?.[t.id];
       const p = rotatedAnchor(positions?.[a.connection] || a.anchor, t.rotation);
       return { a, d: Math.hypot(world.x - x - p.x, world.y - y - p.y) };
     })
@@ -711,8 +715,8 @@ function inspectTile(t) {
   if (!def) return;
   const list = def.connections
     .map((c) => {
-      const look = selectedSeason();
-      const assets = c.assets || {}, season = look && displayedAtelierAnchors(look,def.id) && look,
+      const assets = c.assets || {}, season = (board?.seasonalTiles.has(def.id) ||
+        (handPaint?.id === def.id && paintedFamily(handPaint.image) === board?.presentedSeason)) && board?.presentedSeason,
         names = (assets.animals || []).map((a) => season && animals[a] ? seasonWildlife(season,a.toLowerCase()) : animals[a] ? msg(animals[a]) : a);
       if (assets.fish) names.push((season ? seasonWildlife(season,def.has_lake ? 'fish' : 'riverfish')+' ×' : msg('asset.fish')) + ' ' + assets.fish);
       if (assets.mushrooms) names.push(`${msg('asset.mushrooms')} ` + assets.mushrooms);
@@ -911,6 +915,7 @@ function finalAwards(events) {
 }
 
 function updateHUD() {
+  rolePaint = currentRolePaint();
   if (!board || !game) return;
   const current = game.players[game.current];
   const isMine = ownTurn();
@@ -1073,7 +1078,6 @@ function updateHUD() {
           ) || $('#board');
     next.focus({ preventScroll: true });
   }
-  drawHand();
   const hint = $('#board-caption');
   hint.textContent =
     game.phase === 'finished'
@@ -1095,6 +1099,7 @@ function updateHUD() {
     season: selectedSeason(),
     roleMarkup,
     artReady,
+    artFrame,
     actions,
     action,
     preview,
@@ -1416,7 +1421,7 @@ document.addEventListener('change', (e) => {
       delete prefs.classicSeason;
       prefs.skin = e.target.value;
     }
-    if (selectedSeason()) prepareAtelier(artReady);
+    primeSeason(selectedSeason(), artReady);
     persistPrefs();
     if (board) updateHUD();
     return;
@@ -1497,6 +1502,7 @@ window.addEventListener('storage', (e) => {
 fillIcons();
 document.querySelectorAll('[data-scene]').forEach((c) => paintPack(c, c.dataset.scene));
 setMode(prefs.mode);
+primeSeason(selectedSeason(), artReady);
 home();
 connection();
 async function loadFirstLightAnchors() {
@@ -1510,7 +1516,7 @@ async function loadFirstLightAnchors() {
     // Older or partially available hosts can still serve the historical diagram.
     return;
   }
-  if (board && displayAnchors()) updateHUD();
+  if (board?.model && displayAnchors()) board.update({ ...board.model, displayAnchors: firstLightAnchors });
 }
 async function bootstrap() {
   try {
@@ -1527,6 +1533,7 @@ async function bootstrap() {
     );
     for (const [id, edition] of editions) catalogs.set(id, edition);
     tiles = catalogs.get('new-horizons').doc;
+    indexSeasonalTiles(tiles.tiles);
     loadNorthernPreview(tiles.tiles, artReady);
     definitions = catalogs.get('new-horizons').definitions;
     if (modal === 'settings') drawTrailPreview(artDeck());

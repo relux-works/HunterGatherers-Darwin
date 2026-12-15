@@ -113,6 +113,8 @@ The Mac check also relaunches the same QA app in Russian, restores the recorded 
 On a Mac, run `.scripts/apple/check-mac.sh ios-test` to produce the simulator results and PNGs. The original iOS test plan writes `AppleTests.xcresult`. The workflow also uploads this bundle and `RoomUI.xcresult` in **native-apple-xcresults**. Its desktop command, `.scripts/apple/check-mac.sh macos-visual`, requires a fresh GitHub-hosted macOS runner and a dedicated app sandbox. For an ordinary desktop launch, build and run **app-macos** on My Mac as described above. Physical microphone routes, Apple-only SharePlay calls, App Groups on a signed device, notarization and store submission require their own checks.
 
 
+If a Mac window test fails, its job log reports fixed categories from up to four Xcode crash reports, when available. `main` and `fault` show framework or known game areas. `first` is the first reported thread when Xcode does not identify a main thread. The exporter discards raw crash reports. Run `python3 -B .scripts/apple/test-mac-ui-diagnostics.py` to check the diagnostic boundaries.
+
 ## QA app downloads
 
 The **Native Apple game** workflow produces separate QA ZIPs when each corresponding build and verification succeeds. The filenames include the architectures present in the executable. On an Apple silicon Mac, extract the archive that lists arm64, for example `Tundra-Clans-macOS-QA-arm64.zip`. The ordinary `TundraClans.app` uses its normal application identifier and can see that Mac user's existing local game. This ad-hoc-signed build has no Developer ID notarization. Xcode can run a locally built copy on My Mac.

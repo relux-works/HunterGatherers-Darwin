@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+from mac_ui_diagnostics import collect
+
 LOCAL = {"home", "local-setup", "first-turn", "settings", "chronicle", "atelier-aurora"}
 GESTURE = {"local-draft", "local-follower", "ancient-first-light", "ancient-trail-map"}
 SHARED = {"shared-setup", "shared-board", "shared-mismatch", "shared-draft", "shared-committed", "shared-follower", "shared-chat"}
@@ -27,8 +29,13 @@ def export(result, destination, group, complete):
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=result.parent) as tmp:
         tmp = Path(tmp)
+        mac_failure = platform == "macos" and not complete
+        # xcresulttool's normal progress lists raw attachment filenames and descriptions.
+        output = subprocess.DEVNULL if mac_failure else None
         subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", str(result),
-                        "--output-path", str(tmp)], check=True)
+                        "--output-path", str(tmp)], check=True, stdout=output, stderr=output)
+        if mac_failure:
+            print("Mac UI crash evidence " + json.dumps(collect(tmp), sort_keys=True))
         for test in json.loads((tmp / "manifest.json").read_text()):
             for attachment in test.get("attachments", []):
                 name = attachment["suggestedHumanReadableName"]

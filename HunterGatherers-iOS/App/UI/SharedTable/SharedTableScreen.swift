@@ -447,8 +447,6 @@ private struct TableCampfire: View {
     @State private var keyboardVisible = false
     #endif
     private var cannotSend: Bool { !model.conversationReady || model.sendingMessage || model.pendingMessage != nil }
-    private var displayLocale: Locale { language == "system" ? systemLocale : Locale(identifier: language) }
-
     private func words(_ en: String, _ ru: String) -> String { CampStyle.text(locale, en, ru) }
     private var visibleMessages: [TableChatEvent] { model.messages.filter { !hiddenMembers.contains($0.memberId) } }
 

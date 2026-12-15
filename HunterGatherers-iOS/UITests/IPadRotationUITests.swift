@@ -53,10 +53,39 @@ final class IPadRotationUITests: XCTestCase {
             return window
         }
 
-        XCTAssertFalse(element("local.resume").exists, "The disposable iPad must start without a saved match")
-        press("local.entry")
+        let campWindow = app.windows.containing(.button, identifier: "local.entry").firstMatch
+        let local = campWindow.buttons["local.entry"].firstMatch
+        // Both readiness conditions share the original entry timeout. A splash with no Resume is not a fresh Camp.
+        let deadline = ProcessInfo.processInfo.systemUptime + 20
+        guard app.wait(for: .runningForeground, timeout: 20) else {
+            XCTFail("Camp did not reach the foreground.")
+            return
+        }
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        let ready = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"), object: local)
+        guard remaining > 0, await XCTWaiter().fulfillment(of: [ready], timeout: remaining) == .completed else {
+            XCTFail("Camp entry was not ready in the foreground.")
+            return
+        }
+        // A positive query always includes the Local game button; an additional Resume means this is an existing game.
+        let startAndResume = campWindow.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR identifier == %@", "local.entry", "local.resume"))
+        guard startAndResume.count == 1 else {
+            XCTFail("Expected a fresh Camp with only its Local game entry.")
+            return
+        }
+        guard app.state == .runningForeground, local.isEnabled, local.isHittable else {
+            XCTFail("Camp lost input readiness before the local game tap.")
+            return
+        }
+        local.tap()
         let clanField = app.textFields["local.clan.0"].firstMatch
-        XCTAssertTrue(clanField.waitForExistence(timeout: 20))
+        guard clanField.waitForExistence(timeout: 20) else {
+            XCTContext.runActivity(named: "iPad local entry after timeout: " + Self.surface(in: app)) { _ in }
+            XCTFail("The first clan field did not appear after the local game tap.")
+            return
+        }
         let first = try XCTUnwrap((clanField.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines))
         XCTAssertFalse(first.isEmpty)
         XCTAssertNotEqual(first, clanField.placeholderValue)
@@ -106,5 +135,27 @@ final class IPadRotationUITests: XCTestCase {
         XCTFail("Only the disposable simulator is supported.")
         #endif
     }
+
+    // Inspect at most one local window only after a failed tap. No labels, names or raw snapshot are reported.
+    @MainActor private static func surface(in app: XCUIApplication) -> String {
+        guard app.state == .runningForeground else { return "app-not-foreground" }
+        guard let window = try? app.windows.firstMatch.snapshot() else { return "window-unavailable" }
+        let allowed: Set<String> = ["local.entry", "local.start", "local.clan.0", "board.turn"]
+        var seen = Set<String>(), atModal = false
+        var nodes: [any XCUIElementSnapshot] = [window]
+        for _ in 0..<192 {
+            guard let node = nodes.popLast() else { break }
+            if allowed.contains(node.identifier) { seen.insert(node.identifier) }
+            if node.elementType == .alert || node.elementType == .sheet { atModal = true }
+            nodes.append(contentsOf: node.children.prefix(64))
+        }
+        if atModal { return "app-modal" }
+        if seen.contains("local.clan.0") { return "clan-now-present" }
+        if seen.contains("local.start") { return "setup-without-first-clan" }
+        if seen.contains("board.turn") { return "playing" }
+        if seen.contains("local.entry") { return "camp" }
+        return "unclassified"
+    }
+
 }
 #endif

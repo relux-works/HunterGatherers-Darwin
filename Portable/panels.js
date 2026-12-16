@@ -9,7 +9,9 @@ export const esc = (value) =>
 export const modeName = (mode) => (mode === 'hg-classic' ? 'HG Classic' : 'Tundra Clans');
 const show = (text, action, style = 'secondary') =>
   '<button type="button" class="' + style + '" data-do="' + action + '">' + text + '</button>';
+let mountedLobby;
 export function panel(title, body, focus) {
+  mountedLobby = null;
   const d = document.querySelector('#panel');
   document.querySelector('#panel-content').innerHTML =
     '<div class="panel-heading"><h2 class="panel-title" id="panel-title">' +
@@ -289,16 +291,44 @@ export function setup(form, mode, hasLocal, hasRoom) {
     ${local || !hasRoom ? `<div class="step-actions"><button type="submit" class="primary">${icon(local ? 'play' : 'network')}${local ? msg('setup.play') : joining ? msg('setup.join') : msg('setup.host')}</button></div>` : ''}</form>`
   );
 }
-export function lobby(view) {
-  panel(
-    msg('lobby.title'),
-    `${roomPersistence(view)}<p class="panel-lead">${modeName(view.mode)} ${msg('lobby.forFriends')}</p><p class="network-code">${esc(view.code)}</p>
-    <div class="button-row">${show(icon('copy') + msg('lobby.copy'), 'copy-code')}${show(msg('lobby.share'), 'share')}</div>
-    ${view.tableId ? '<button type="button" class="talk-launch" data-table-open>' + msg('table.open') + ' <span data-table-badge hidden></span></button>' : ''}
-    <h3 class="panel-sub">${msg('lobby.players')}</h3>${view.players.map((p, i) => `<div class="lobby-seat"><span><span class="player-color" style="background:${colors[i]}"></span> ${esc(p.name)}${i === view.seat ? ` ${msg('lobby.you')}` : ''}</span><small>${p.connected ? msg('lobby.present') : msg('lobby.away')}</small></div>`).join('')}
-    <p class="field-help">${!view.connected ? connectionNotice(view, 'lobby.offline') : view.host ? msg('lobby.ready') : msg('lobby.wait')}</p>
-    <p class="field-error" id="form-error" role="alert"></p><div class="step-actions">${view.host ? `<button class="primary" data-do="start-room" ${!view.connected || view.players.length < 2 ? 'disabled' : ''}>${msg('action.start')}</button>` : ''}${view.terminal ? '' : show(msg('room.leave'), 'leave-room', 'quiet')}</div>${roomRecovery(view)}`
-  );
+export function lobby(view, starting) {
+  const identity = JSON.stringify([view.invite, view.tableId, view.memberId, view.code, view.mode, currentLanguage()]);
+  const opening = !document.querySelector('#panel').open || mountedLobby?.identity !== identity;
+  if (opening) {
+    panel(
+      msg('lobby.title'),
+      `<div data-lobby="persistence"></div><p class="panel-lead">${modeName(view.mode)} ${msg('lobby.forFriends')}</p><p class="network-code">${esc(view.code)}</p>
+      <div class="button-row">${show(icon('copy') + msg('lobby.copy'), 'copy-code')}${show(msg('lobby.share'), 'share')}</div>
+      ${view.tableId ? '<button type="button" class="talk-launch" data-table-open>' + msg('table.open') + ' <span data-table-badge hidden></span></button>' : ''}
+      <h3 class="panel-sub">${msg('lobby.players')}</h3><div data-lobby="players"></div>
+      <p class="field-help" data-lobby="notice" role="status"></p><p class="field-error" id="form-error" role="alert"></p>
+      <div class="step-actions" data-lobby="actions"></div><div data-lobby="recovery"></div>`
+    );
+    mountedLobby = { identity, parts: {} };
+  }
+
+  // Compare rendered inputs, leaving live controls, disclosures, errors and Campfire unread state in place.
+  const parts = {
+    persistence: roomPersistence(view),
+    players: view.players.map((p, i) => `<div class="lobby-seat"><span><span class="player-color" style="background:${colors[i]}"></span> ${esc(p.name)}${i === view.seat ? ` ${msg('lobby.you')}` : ''}</span><small>${p.connected ? msg('lobby.present') : msg('lobby.away')}</small></div>`).join(''),
+    notice: !view.connected ? connectionNotice(view, 'lobby.offline') : msg(view.host ? 'lobby.ready' : 'lobby.wait'),
+    actions: (view.host ? show(msg('action.start'), 'start-room', 'primary') : '') +
+      (view.terminal ? '' : show(msg('room.leave'), 'leave-room', 'quiet')),
+    recovery: roomRecovery(view)
+  };
+  for (const [part, html] of Object.entries(parts)) {
+    if (mountedLobby.parts[part] === html) continue;
+    document.querySelector(`#panel [data-lobby="${part}"]`).innerHTML = html;
+    mountedLobby.parts[part] = html;
+  }
+  const start = document.querySelector('#panel [data-do="start-room"]');
+  if (start) {
+    const disabled = !view.connected || Boolean(view.terminal) || view.players.length < 2 || starting;
+    if (starting && !start.hasAttribute('aria-busy')) start.setAttribute('aria-busy', 'true');
+    else if (!starting && start.hasAttribute('aria-busy')) start.removeAttribute('aria-busy');
+    if (start.disabled !== disabled) start.disabled = disabled;
+  }
+  return opening;
 }
 export function confirmPanel(title, message, action, label) {
   panel(

@@ -388,7 +388,7 @@ export class TableTalk {
           ).length;
     for (const badge of document.querySelectorAll('[data-table-badge]')) {
       label(badge, unread > 0 ? String(Math.min(99, unread)) : '');
-      badge.hidden = !unread;
+      if (badge.hidden !== !unread) badge.hidden = !unread;
     }
     const mic = this.voice.microphone,
       joined = this.voice.state !== 'left';

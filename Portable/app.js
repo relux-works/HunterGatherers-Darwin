@@ -40,7 +40,7 @@ import {
   roomRecovery,
   connectionNotice,
   setup,
-  lobby,
+  lobby as renderLobby,
   confirmPanel
 } from './panels.js';
 
@@ -225,25 +225,20 @@ function makeClient(endpoint) {
     endpoint: endpoint || undefined,
     tiles,
     onError: (e) => {
-      if (active === 'online' && room?.connected) tell(networkMessage(e));
+      if ((active === 'online' || modal === 'lobby') && room?.connected) tell(networkMessage(e));
     },
     onChange: (view) => {
       room = view;
       tableTalk.update(client, view);
       if (!view) {
-        if (active === 'online') home();
+        if (active === 'online' || modal === 'lobby') home();
         refreshSaved();
         return;
       }
-      if (active === 'online') {
-        if (view.game) {
-          if (modal === 'lobby') dismiss();
-          mountGame();
-        } else if (modal === 'lobby') lobby(view);
-      } else if (modal === 'lobby') {
+      if (modal === 'lobby') {
         if (view.game) openOnline();
         else lobby(view);
-      }
+      } else if (active === 'online' && view.game) mountGame();
       refreshSaved();
       tableTalk.render();
     }
@@ -560,13 +555,17 @@ function openLocal() {
   transition = '';
   mountGame(true);
 }
+function lobby(view) {
+  if (renderLobby(view, client?.requestBusy === true)) tableTalk.render();
+}
 function openOnline() {
   if (!room) return;
   dismiss();
-  active = 'online';
-  transition = '';
-  if (room.game) mountGame(true);
-  else {
+  if (room.game) {
+    active = 'online';
+    transition = '';
+    mountGame(true);
+  } else {
     modal = 'lobby';
     lobby(room);
   }
@@ -1322,16 +1321,19 @@ document.addEventListener('click', async (e) => {
     case 'copy-code':
       await share(true);
       break;
-    case 'start-room':
-      el.disabled = true;
+    case 'start-room': {
+      const current = client;
+      const request = current.start();
+      lobby(room);
       try {
-        await client.start();
-        openOnline();
+        await request;
       } catch (err) {
-        tell(networkMessage(err));
-        if (el.isConnected) el.disabled = false;
+        if (client === current && modal === 'lobby') tell(networkMessage(err));
+      } finally {
+        if (client === current && modal === 'lobby' && room) lobby(room);
       }
       break;
+    }
     case 'forget-room':
       modal = 'confirm';
       confirmPanel(
@@ -1481,10 +1483,10 @@ function connection() {
   clearTimeout(offlineCheck);
   const online = navigator.onLine;
   $('#offline').hidden = online;
-  if (!online && active === 'online' && room?.connected) {
+  if (!online && (active === 'online' || modal === 'lobby') && room?.connected) {
     room = { ...room, connected: false };
-    if (room.game) mountGame();
-    else if (modal === 'lobby') lobby(room);
+    if (modal === 'lobby') lobby(room);
+    else if (room.game) mountGame();
   }
   // An installed page launched offline may miss the subsequent online event.
   // Read only the browser's local signal, without assuming the room has reconnected.
